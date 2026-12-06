@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!--
+  챗봇 화면 뼈대
+  ============================================================
+  - 서버(agent_main.py 의 render_index)가 이 파일을 보낼 때
+    밑줄 두 개로 감싼 자리표시자 두 가지를 바꿔 넣는다.
+    (이 주석 안에는 일부러 밑줄을 빼고 적었다. 적으면 주석까지 바뀐다)
+      MODEL    → 모델 이름 (예: gemma4:latest)
+      VERSION  → style.css · app.js 의 수정 시각
+                 (파일을 고치면 주소가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
+  - 모양은 style.css, 동작은 app.js 에 있다.
+  - 화면 구성 (위 → 아래)
+      ① 헤더      : 제목 · 모델 배지 · 추론 과정 보기 · 새 대화
+      ② 도구 막대  : 웹 검색 스위치 · 참조할 검색 결과 수 · 이전 대화 참조 상태
+      ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — app.js 의 renderWelcome)
+      ④ 입력 폼    : 첨부 미리보기 · + 버튼 · 입력창 · 전송
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__MODEL__ 챗봇</title>
+
+  <!-- 외부 라이브러리 : 마크다운(marked) · 수식(KaTeX) · HTML 정화(DOMPurify) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+
+  <!-- 이 앱의 스타일 -->
+  <link rel="stylesheet" href="/static/style.css?v=__VERSION__">
+</head>
+
+<body>
+  <!-- ① 헤더 -->
+  <header>
+    <h1>__MODEL__ 챗봇</h1>
+    <span class="model">__MODEL__ · Ollama · MCP</span>
+    <span class="spacer"></span>
+    <label><input type="checkbox" id="think" checked> 추론 과정 보기</label>
+    <button id="clear" type="button">새 대화</button>
+  </header>
+
+  <!-- ② 도구 막대 : 웹 검색 켜기/끄기 · 참조할 검색 결과 수(1~20) · 이전 대화 참조 상태 -->
+  <div id="toolbar">
+    <div class="wrap">
+      <label title="대화 · 문서 · 이전 대화에 근거가 없으면 웹을 검색해 답합니다">
+        <input type="checkbox" id="web"> 웹 검색
+      </label>
+      <span class="range" id="rangeBox">
+        <input type="range" id="count" min="1" max="20" step="1" value="5">
+        <span>검색 결과 <b id="countLabel">5</b>개 참조</span>
+      </span>
+      <span class="spacer"></span>
+      <span class="badge" id="dbBadge">이전 대화 참조 끔</span>
+    </div>
+  </div>
+
+  <!-- ③ 대화 영역 : 말풍선이 #list 안에 차례로 쌓인다 -->
+  <div id="chat">
+    <div class="wrap" id="list"></div>
+  </div>
+
+  <!-- ④ 입력 폼 -->
+  <form id="form">
+    <!-- 첨부한 이미지 썸네일 · 문서 칩 (비어 있으면 CSS 로 숨김) -->
+    <div class="wrap" id="previews"></div>
+
+    <div class="wrap">
+      <button id="attach" type="button" title="이미지 · 문서 첨부">+</button>
+      <!-- + 버튼이 대신 눌러 주는 숨은 파일 선택 창.
+           accept 에 확장자와 MIME 을 함께 적어야 휴대폰에서도 문서가 보인다 -->
+      <input id="file" type="file" multiple hidden
+             accept="image/*,.pdf,.docx,.txt,.json,.md,application/pdf,text/plain,application/json,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <textarea id="input" placeholder="메시지를 입력하세요..." autofocus></textarea>
+      <button id="send" type="submit">전송</button>
+    </div>
+  </form>
+
+  <!-- 이 앱의 동작 (DOM 이 다 만들어진 뒤 실행되도록 body 맨 끝에 둔다) -->
+  <script src="/static/app.js?v=__VERSION__"></script>
+</body>
+</html>
