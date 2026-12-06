@@ -1,4 +1,18 @@
-mcp>=2,<3
+# 웹 서버 · Ollama 호출
 fastapi
 uvicorn
 httpx
+python-multipart          # /api/upload 파일 업로드 (UploadFile)
+
+# MCP (agent_main.py ↔ mcp_tools.py)
+mcp>=2,<3
+
+# 첨부 문서 읽기 (read_document)
+pypdf                     # .pdf
+python-docx               # .docx
+
+# 웹 검색 (web_search) : 9.0.x 는 검색어와 무관한 결과를 돌려주므로 9.16 이상
+ddgs>=9.16
+
+# 대화 기록 저장 (PostgreSQL)
+asyncpg
