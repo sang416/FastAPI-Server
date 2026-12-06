@@ -21,9 +21,16 @@ main.py(단순 챗봇)에 'MCP 도구 호출 루프'를 더한 버전이다.
   5. 문서 첨부     : pdf · docx · txt · json · md 파일을 /api/upload 로 uploads/ 에 저장하고,
                     모델이 MCP 도구(notes__read_document)로 읽어 정리한다
                     (이미지는 예전처럼 메시지의 images 필드로 모델에 바로 전달)
+  6. 웹 검색       : 화면의 스위치를 켜면 notes__web_search 도구가 열린다.
+                    참조할 결과 수(1~20, 기본 5)는 슬라이더 값으로 서버가 강제한다.
+  7. 대화 저장     : 질문과 최종 답변을 PostgreSQL(chat_sessions / chat_messages)에 저장한다.
+                    첫 화면에서 '이전 대화 참조'를 켜면 최근 기록을 시스템 프롬프트에 넣고
+                    notes__search_history 도구로 더 오래된 기록도 찾아 답한다.
 
 [실행 방법]
-  pip install "mcp>=2,<3" fastapi uvicorn httpx python-multipart pypdf python-docx
+  pip install "mcp>=2,<3" fastapi uvicorn httpx python-multipart pypdf python-docx asyncpg "ddgs>=9.16"
+  brew install postgresql@17 && brew services start postgresql@17 && createdb chatbot
+  (다른 DB 를 쓰려면 DATABASE_URL=postgresql://user:pass@host:5432/dbname)
   ollama pull gemma4:latest          # tools 를 지원하는 모델이어야 한다
   uvicorn agent_main:app --reload
   → 브라우저에서 http://127.0.0.1:8000 접속
@@ -48,6 +55,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+import asyncpg                                  # PostgreSQL 비동기 드라이버
 from mcp import Client, StdioServerParameters   # MCP 클라이언트 (mcp 2.x)
 from mcp_types import TextContent               # 도구 결과 중 '글' 조각의 타입
 
@@ -67,6 +75,21 @@ SYSTEM_PROMPT = (
     "사용자 메시지에 [첨부 문서] 목록이 있으면 notes__read_document 도구로 그 파일을 읽고 "
     "내용을 근거로 답하세요. 결과 끝에 '다음 offset' 이 있으면 끝까지 이어서 읽으세요. "
     "정리한 내용을 저장해 달라고 하면 notes__save_note 로 .md 파일에 저장하세요."
+)
+# 요청마다 켜고 끄는 기능에 따라 시스템 프롬프트 뒤에 붙는 문장
+PROMPT_WEB_ON = (
+    "\n\n[웹 검색: 켜짐] 답의 근거는 ① 이 대화와 첨부 문서 ② (켜져 있다면) 이전 대화 기록 순서로 찾으세요. "
+    "거기에 근거가 없거나, 최신 정보 · 사실 확인이 필요하면 notes__web_search 로 검색하세요. "
+    "검색 결과로 답할 때는 문장 끝에 [1], [2] 처럼 출처 번호를 달고, 답변 맨 끝에 '출처' 목록(번호 · 제목 · 주소)을 쓰세요."
+)
+PROMPT_WEB_OFF = (
+    "\n\n[웹 검색: 꺼짐] 웹 검색은 쓸 수 없습니다. 대화 · 첨부 문서 · 이전 대화 기록에 근거가 없으면 "
+    "알고 있는 지식으로 답하되, 최신 정보가 아닐 수 있다고 알려 주세요."
+)
+PROMPT_DB_ON = (
+    "\n\n[이전 대화 참조: 켜짐] 아래는 PostgreSQL 에 저장된 이전 대화 중 최근 기록입니다. "
+    "사용자가 예전 이야기를 언급하면 이 기록을 근거로 답하고, 여기 없는 더 오래된 내용은 "
+    "notes__search_history 로 찾아보세요.\n"
 )
 
 # 첨부 문서 : 브라우저가 올린 파일을 저장하는 곳 (mcp_tools.py 의 UPLOAD_DIR 과 같은 폴더)
@@ -89,6 +112,17 @@ MCP_SERVERS: dict[str, StdioServerParameters] = {
     # ),
 }
 
+# 대화 저장 DB (기본: 이 Mac 의 PostgreSQL, 현재 사용자로 unix 소켓 접속)
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql:///chatbot")
+MEMORY_MESSAGES = 20     # '이전 대화 참조'를 켰을 때 시스템 프롬프트에 넣을 최근 메시지 수
+MEMORY_MSG_CHARS = 400   # 그 메시지 하나당 최대 글자 수
+
+# 스위치로 켜고 끄는 도구 : 도구 이름 → ChatRequest 의 어떤 값이 True 일 때 열리는지
+OPTIONAL_TOOLS = {
+    "notes__web_search": "web_search",
+    "notes__search_history": "use_db",
+}
+
 MAX_STEPS = 8            # 한 질문에서 '모델 호출'을 최대 몇 번까지 반복할지 (무한 루프 방지)
 MAX_TOOL_CHARS = 8000    # 도구 결과를 모델에 넘길 때 자르는 길이 (컨텍스트 폭주 방지)
 BLOCKED_TOOLS: set[str] = set()   # 예) {"fs__write_file"} 처럼 막고 싶은 도구 이름
@@ -100,6 +134,26 @@ BLOCKED_TOOLS: set[str] = set()   # 예) {"fs__write_file"} 처럼 막고 싶은
 mcp_clients: dict[str, Client] = {}            # 서버 이름 → 연결된 MCP 클라이언트
 tool_route: dict[str, tuple[str, str]] = {}    # Ollama 에 보인 도구 이름 → (서버 이름, 원래 도구 이름)
 ollama_tools: list[dict] = []                  # Ollama /api/chat 의 "tools" 에 그대로 넣을 목록
+db_pool: asyncpg.Pool | None = None            # PostgreSQL 연결 풀 (연결 실패 시 None → 저장 기능만 꺼짐)
+
+DB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    id         TEXT PRIMARY KEY,                       -- 브라우저가 대화마다 만든 id
+    title      TEXT NOT NULL,                          -- 첫 질문 앞부분
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id         BIGSERIAL PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,                          -- 'user' | 'assistant'
+    content    TEXT NOT NULL,
+    meta       JSONB NOT NULL DEFAULT '{}'::jsonb,     -- 이미지 수, 사용한 도구, 설정값 등
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages (session_id, id);
+CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_at DESC);
+"""
 
 
 @asynccontextmanager
@@ -110,7 +164,17 @@ async def lifespan(app: FastAPI):
     Ollama 의 tools 형식 {"type":"function","function":{name, description, parameters}} 로
     거의 그대로 옮겨 담을 수 있다.  이것이 'MCP 를 붙인다'의 핵심이다.
     """
-    async with AsyncExitStack() as stack:
+    global db_pool
+    try:                                                 # ① PostgreSQL 연결 + 테이블 준비
+        db_pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5, timeout=5)
+        async with db_pool.acquire() as conn:
+            await conn.execute(DB_SCHEMA)
+        print(f"[DB] PostgreSQL 연결됨: {DATABASE_URL}")
+    except Exception as e:                               # DB 가 없어도 챗봇은 동작 (저장만 안 됨)
+        db_pool = None
+        print(f"[DB] 연결 실패 → 대화 저장 · 이전 대화 참조 꺼짐: {e!r}")
+
+    async with AsyncExitStack() as stack:                # ② MCP 서버 연결
         for sname, params in MCP_SERVERS.items():
             try:
                 client = await stack.enter_async_context(Client(params))
@@ -133,6 +197,8 @@ async def lifespan(app: FastAPI):
             print(f"[MCP] '{sname}' 연결됨: {[t.name for t in listed.tools]}")
         yield
     mcp_clients.clear(); tool_route.clear(); ollama_tools.clear()
+    if db_pool:
+        await db_pool.close()
 
 
 app = FastAPI(title=MODEL, lifespan=lifespan)
@@ -150,6 +216,10 @@ class Message(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[Message]
     think: bool = True
+    session_id: str | None = None   # 대화 id (DB 저장용). 없으면 저장하지 않는다
+    web_search: bool = False        # 웹 검색 도구 사용 여부 (화면 스위치)
+    search_count: int = 5           # 웹 검색 결과 참조 개수 1~20 (화면 슬라이더)
+    use_db: bool = False            # 이전 대화(DB) 참조 여부 (첫 화면에서 선택)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -159,21 +229,81 @@ def to_ndjson(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False) + "\n"
 
 
-def build_payload(messages: list[dict], think: bool) -> dict:
-    """Ollama 요청 본문.  main.py 와 달리 'tools' 가 들어간다."""
-    payload = {"model": MODEL, "messages": messages, "stream": True, "think": think}
-    if ollama_tools:
-        payload["tools"] = ollama_tools
+def tool_enabled(name: str, req: ChatRequest) -> bool:
+    """스위치로 켜고 끄는 도구면 해당 스위치가 켜져 있을 때만 True."""
+    flag = OPTIONAL_TOOLS.get(name)
+    if flag == "use_db" and not db_pool:
+        return False
+    return flag is None or bool(getattr(req, flag))
+
+
+def build_payload(messages: list[dict], req: ChatRequest) -> dict:
+    """Ollama 요청 본문.  main.py 와 달리 'tools' 가 들어가고, 꺼진 도구는 목록에서 뺀다."""
+    payload = {"model": MODEL, "messages": messages, "stream": True, "think": req.think}
+    tools = [t for t in ollama_tools if tool_enabled(t["function"]["name"], req)]
+    if tools:
+        payload["tools"] = tools
     return payload
 
 
-async def call_mcp_tool(name: str, args) -> tuple[str, bool]:
+# ──────────────────────────────────────────────────────────────
+# 4-1. 대화 기록 DB (PostgreSQL)
+# ──────────────────────────────────────────────────────────────
+async def load_memory(exclude_session: str | None) -> str:
+    """지금 대화를 뺀 이전 대화 중 최근 MEMORY_MESSAGES 개를 시간 순 글로 만든다."""
+    if not db_pool:
+        return ""
+    rows = await db_pool.fetch(
+        """SELECT m.role, m.content, m.created_at, s.title
+             FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
+            WHERE m.session_id IS DISTINCT FROM $1
+            ORDER BY m.created_at DESC, m.id DESC LIMIT $2""",
+        exclude_session, MEMORY_MESSAGES,
+    )
+    if not rows:
+        return "(저장된 이전 대화가 없습니다)"
+    lines = []
+    for r in reversed(rows):                                    # 오래된 것 → 최근 순으로
+        text = r["content"]
+        if len(text) > MEMORY_MSG_CHARS:
+            text = text[:MEMORY_MSG_CHARS] + "…"
+        who = "사용자" if r["role"] == "user" else "어시스턴트"
+        lines.append(f"[{r['created_at'].astimezone():%Y-%m-%d %H:%M} · '{r['title']}' · {who}] {text}")
+    return "\n".join(lines)
+
+
+async def save_turn(req: ChatRequest, answer: str, meta: dict) -> None:
+    """마지막 사용자 질문과 최종 답변을 DB 에 저장한다. 실패해도 대화는 계속된다."""
+    if not db_pool or not req.session_id or not req.messages:
+        return
+    user = req.messages[-1]
+    title = (user.content.split("\n[첨부 문서]")[0].strip() or "첨부 파일")[:40]
+    user_meta = {"images": len(user.images or [])}
+    try:
+        async with db_pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                """INSERT INTO chat_sessions (id, title) VALUES ($1, $2)
+                   ON CONFLICT (id) DO UPDATE SET updated_at = now()""",
+                req.session_id[:64], title,
+            )
+            await conn.executemany(
+                "INSERT INTO chat_messages (session_id, role, content, meta) VALUES ($1, $2, $3, $4::jsonb)",
+                [(req.session_id[:64], "user", user.content, json.dumps(user_meta)),
+                 (req.session_id[:64], "assistant", answer, json.dumps(meta, ensure_ascii=False))],
+            )
+    except Exception as e:
+        print(f"[DB] 저장 실패: {e!r}")
+
+
+async def call_mcp_tool(name: str, args, req: ChatRequest) -> tuple[str, bool]:
     """모델이 요청한 도구를 MCP 서버에서 실행하고 (결과 글, 오류 여부)를 돌려준다.
 
     오류도 예외로 터뜨리지 않고 글로 돌려준다 → 모델이 오류를 읽고 다른 방법을 시도할 수 있다.
     """
     if name in BLOCKED_TOOLS:
         return f"'{name}' 도구는 관리자가 막아 두었습니다.", True
+    if not tool_enabled(name, req):
+        return f"'{name}' 도구는 지금 꺼져 있습니다 (화면의 스위치로 켤 수 있음).", True
     route = tool_route.get(name)
     if not route:
         return f"'{name}' 라는 도구는 없습니다. 사용 가능: {list(tool_route)}", True
@@ -182,6 +312,9 @@ async def call_mcp_tool(name: str, args) -> tuple[str, bool]:
             args = json.loads(args)
         except json.JSONDecodeError:
             return "도구 인자가 올바른 JSON 이 아닙니다.", True
+    args = dict(args or {})
+    if name == "notes__web_search":            # 결과 개수는 모델이 아니라 화면 슬라이더 값으로 고정
+        args["max_results"] = max(1, min(req.search_count, 20))
 
     sname, tname = route
     try:
@@ -210,8 +343,18 @@ async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
          - 도구 요청이 없으면 → 최종 답변이므로 done 을 보내고 끝
          - 도구 요청이 있으면 → MCP 로 실행하고, 결과를 role="tool" 메시지로 붙여 ①로 돌아간다
     """
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    system = SYSTEM_PROMPT + (PROMPT_WEB_ON if req.web_search else PROMPT_WEB_OFF)
+    if req.use_db and db_pool:
+        try:
+            system += PROMPT_DB_ON + await load_memory(req.session_id)
+        except Exception as e:
+            print(f"[DB] 이전 대화 불러오기 실패: {e!r}")
+    messages = [{"role": "system", "content": system}]
     messages += [m.model_dump(exclude_none=True) for m in req.messages]
+
+    answer = ""                     # 모든 단계의 답변 글을 모은 것 (DB 저장용)
+    used_tools: list[str] = []      # 이번 질문에서 쓴 도구 이름 (DB 저장용)
+    settings = {"web_search": req.web_search, "search_count": req.search_count, "use_db": req.use_db}
 
     try:
         async with httpx.AsyncClient(timeout=None) as client:
@@ -220,7 +363,7 @@ async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
 
                 async with client.stream(                                     # ①
                     "POST", f"{OLLAMA_URL}/api/chat",
-                    json=build_payload(messages, req.think),
+                    json=build_payload(messages, req),
                 ) as resp:
                     if resp.status_code != 200:
                         detail = (await resp.aread()).decode(errors="replace")
@@ -246,8 +389,12 @@ async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
                         if chunk.get("done"):
                             stats = chunk
 
+                if content:
+                    answer += (("\n\n" if answer else "") + content)
+
                 if not tool_calls:                                             # 최종 답변
-                    done = {"done": True, "steps": step}
+                    await save_turn(req, answer, {"steps": step, "tools": used_tools, **settings})
+                    done = {"done": True, "steps": step, "saved": bool(db_pool and req.session_id)}
                     count, duration = stats.get("eval_count"), stats.get("eval_duration")
                     if count and duration:
                         done["tokens_per_sec"] = round(count / duration * 1e9, 1)
@@ -262,12 +409,15 @@ async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
                     fn = tc.get("function", {})
                     name, args = fn.get("name", ""), fn.get("arguments", {})
                     yield to_ndjson({"tool_call": {"name": name, "arguments": args}})
-                    result, is_error = await call_mcp_tool(name, args)
+                    used_tools.append(name)
+                    result, is_error = await call_mcp_tool(name, args, req)
                     yield to_ndjson({"tool_result": {"name": name, "error": is_error,
                                                      "preview": result[:500]}})
                     messages.append({"role": "tool", "tool_name": name, "content": result})
 
             yield to_ndjson({"error": f"도구 호출이 {MAX_STEPS}번을 넘어 멈췄습니다."})
+            if answer:
+                await save_turn(req, answer, {"steps": MAX_STEPS, "tools": used_tools, **settings})
             yield to_ndjson({"done": True, "steps": MAX_STEPS})
 
     except httpx.ConnectError:
@@ -304,6 +454,20 @@ async def upload(file: UploadFile = File(...)):
     return {"name": saved, "original": original, "size": len(data)}
 
 
+@app.get("/api/db/status")
+async def db_status():
+    """첫 화면의 '이전 대화 참조' 상자에 보여 줄 DB 상태."""
+    if not db_pool:
+        return {"available": False}
+    row = await db_pool.fetchrow(
+        """SELECT (SELECT count(*) FROM chat_sessions) AS sessions,
+                  (SELECT count(*) FROM chat_messages) AS messages,
+                  (SELECT max(created_at) FROM chat_messages) AS last_at"""
+    )
+    return {"available": True, "sessions": row["sessions"], "messages": row["messages"],
+            "last_at": row["last_at"].isoformat() if row["last_at"] else None}
+
+
 @app.get("/api/tools")
 async def tools():
     """연결된 MCP 도구 목록 (Ollama 에 넘기는 모양 그대로)."""
@@ -317,7 +481,8 @@ async def health():
             r = await client.get(f"{OLLAMA_URL}/api/tags")
             models = [m["name"] for m in r.json().get("models", [])]
         return {"ollama": "ok", "model": MODEL, "model_installed": MODEL in models,
-                "mcp_servers": list(mcp_clients), "tool_count": len(ollama_tools)}
+                "mcp_servers": list(mcp_clients), "tool_count": len(ollama_tools),
+                "database": "ok" if db_pool else "unavailable"}
     except httpx.HTTPError as e:
         return JSONResponse({"ollama": "unreachable", "error": str(e)}, status_code=503)
 
@@ -509,6 +674,27 @@ HTML_PAGE = r"""<!DOCTYPE html>
                      background: #fff; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
   details.tool.fail { background: #fef2f2; border-color: #fecaca; }
   details.tool.fail summary { color: #b91c1c; }
+
+  /* ===== 9. 도구 막대 : 웹 검색 스위치 · 참조 개수 슬라이더 · DB 참조 표시 ===== */
+  #toolbar { padding: 8px 20px; background: #fff; border-bottom: 1px solid #e5e7eb; font-size: 13px; color: #374151; }
+  #toolbar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  #toolbar label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  #toolbar .range { display: inline-flex; align-items: center; gap: 8px; }
+  #toolbar .range.off { opacity: 0.4; }
+  #toolbar input[type=range] { width: 160px; accent-color: #2563eb; }
+  #toolbar .spacer { flex: 1; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #f0f3f7; color: #6b7280; }
+  .badge.on { background: #dcfce7; color: #166534; }
+
+  /* ===== 10. 첫 화면의 '이전 대화 참조' 선택 상자 ===== */
+  .dbcard {
+    display: inline-block; margin-top: 20px; padding: 14px 18px; min-width: 280px;
+    text-align: left; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; color: #374151;
+  }
+  .dbcard .title { font-weight: 600; margin-bottom: 4px; }
+  .dbcard .info  { font-size: 13px; color: #6b7280; margin-bottom: 10px; }
+  .dbcard label  { font-size: 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .dbcard.disabled label { opacity: 0.4; cursor: default; }
 </style>
 </head>
 
@@ -522,11 +708,24 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <button id="clear" type="button">새 대화</button>
   </header>
 
-  <!-- ② 대화 영역 : 메시지가 #list 안에 차례로 쌓인다 -->
-  <div id="chat">
-    <div class="wrap" id="list">
-      <div class="empty" id="empty">무엇이든 물어보세요. 필요하면 MCP 도구를 씁니다.<br>예) "지금 몇 시야?" · "RAG 개념을 정리해서 rag-basics.md 로 저장해 줘"<br>+ 버튼: 이미지 · PDF · DOCX · TXT · JSON · MD 첨부<br>Enter: 전송 · Shift+Enter: 줄바꿈</div>
+  <!-- ①-1 도구 막대 : 웹 검색 켜기/끄기 · 참조할 검색 결과 수 · DB 참조 상태 -->
+  <div id="toolbar">
+    <div class="wrap">
+      <label title="대화 · 문서 · 이전 대화에 근거가 없으면 웹을 검색해 답합니다">
+        <input type="checkbox" id="web"> 웹 검색
+      </label>
+      <span class="range" id="rangeBox">
+        <input type="range" id="count" min="1" max="20" step="1" value="5">
+        <span>검색 결과 <b id="countLabel">5</b>개 참조</span>
+      </span>
+      <span class="spacer"></span>
+      <span class="badge" id="dbBadge">이전 대화 참조 끔</span>
     </div>
+  </div>
+
+  <!-- ② 대화 영역 : 메시지가 #list 안에 차례로 쌓인다 (첫 화면은 renderWelcome 이 그린다) -->
+  <div id="chat">
+    <div class="wrap" id="list"></div>
   </div>
 
   <!-- ③ 입력 폼 -->
@@ -564,6 +763,22 @@ const DOC_EXT = [".pdf", ".docx", ".txt", ".json", ".md"];
 
 let history = [];        // 대화 기록 [{role, content}, ...] — 요청마다 통째로 서버에 보낸다
 let controller = null;   // 진행 중인 fetch 를 취소하기 위한 AbortController
+
+const webBox     = document.getElementById("web");        // 웹 검색 스위치
+const countRange = document.getElementById("count");      // 검색 결과 참조 개수 슬라이더 (1~20)
+const countLabel = document.getElementById("countLabel");
+const rangeBox   = document.getElementById("rangeBox");
+const dbBadge    = document.getElementById("dbBadge");    // 도구 막대의 'DB 참조' 표시
+
+let sessionId = newSessionId();   // 이 대화의 id — DB 에 이 id 로 묶여 저장된다
+let useDb = false;                // 이전 대화(DB) 참조 여부 — 첫 화면에서 고른다
+let dbAvailable = false;          // 서버가 PostgreSQL 에 연결되어 있는지
+
+/** 대화 id 만들기. crypto.randomUUID 는 https 나 localhost 에서만 있으므로 대신할 방법도 둔다. */
+function newSessionId() {
+  if (window.crypto?.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+}
 
 
 /* =====================================================================
@@ -625,12 +840,13 @@ function createThinkBox(bubble, answer) {
 }
 
 /** 답변이 끝나면 "걸린 시간 · 초당 토큰 수 · 단계 수" 줄을 말풍선 아래에 붙인다. */
-function addMeta(bubble, startedAt, tokensPerSec, steps) {
+function addMeta(bubble, startedAt, tokensPerSec, steps, saved) {
   const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
   const meta = document.createElement("div");
   meta.className = "meta";
   meta.textContent = sec + "초" + (tokensPerSec ? " · " + tokensPerSec + " tok/s" : "")
-                   + (steps > 1 ? " · 모델 호출 " + steps + "회" : "");
+                   + (steps > 1 ? " · 모델 호출 " + steps + "회" : "")
+                   + (saved ? " · DB 저장됨" : "");
   bubble.appendChild(meta);
 }
 
@@ -780,6 +996,72 @@ function renderPreviews() {
   });
 }
 
+/** 첫 화면 : 안내 문구 + '이전 대화(DB) 참조' 선택 상자를 그리고, DB 상태를 서버에서 받아 채운다. */
+function renderWelcome(message) {
+  list.innerHTML = `
+    <div class="empty" id="empty">
+      ${message}<br>
+      예) "지금 몇 시야?" · "RAG 개념을 정리해서 rag-basics.md 로 저장해 줘"<br>
+      + 버튼: 이미지 · PDF · DOCX · TXT · JSON · MD 첨부 · Enter: 전송 · Shift+Enter: 줄바꿈<br>
+      <div class="dbcard" id="dbcard">
+        <div class="title">이전 대화 기록 (PostgreSQL)</div>
+        <div class="info" id="dbinfo">DB 상태 확인 중…</div>
+        <label><input type="checkbox" id="useDb"> 이전 대화를 참조해서 답변하기</label>
+      </div>
+    </div>`;
+  const box = document.getElementById("useDb");
+  box.checked = useDb;
+  box.addEventListener("change", () => {
+    useDb = box.checked;
+    localStorage.setItem("useDb", useDb ? "1" : "0");
+    updateDbBadge();
+  });
+  loadDbStatus();
+}
+
+/** /api/db/status 로 저장된 대화 수를 받아 첫 화면 상자에 표시한다. */
+async function loadDbStatus() {
+  const info = document.getElementById("dbinfo");
+  const card = document.getElementById("dbcard");
+  const box  = document.getElementById("useDb");
+  try {
+    const st = await (await fetch("/api/db/status")).json();
+    dbAvailable = st.available;
+    if (!info) return;                               // 그새 대화가 시작돼 첫 화면이 사라진 경우
+    if (!st.available) {
+      info.textContent = "DB 에 연결되지 않아 대화가 저장되지 않습니다.";
+    } else if (!st.messages) {
+      info.textContent = "아직 저장된 대화가 없습니다. 이번 대화부터 저장됩니다.";
+    } else {
+      const last = new Date(st.last_at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
+      info.textContent = `저장된 대화 ${st.sessions}개 · 메시지 ${st.messages}개 · 마지막 ${last}`;
+    }
+  } catch (e) {
+    dbAvailable = false;
+    if (info) info.textContent = "DB 상태를 확인하지 못했습니다.";
+  }
+  if (!dbAvailable && box) {
+    box.disabled = true; box.checked = false; useDb = false;
+    card.classList.add("disabled");
+  }
+  updateDbBadge();
+}
+
+function updateDbBadge() {
+  const on = useDb && dbAvailable;
+  dbBadge.textContent = on ? "이전 대화 참조 켬" : (dbAvailable ? "이전 대화 참조 끔" : "DB 연결 안 됨");
+  dbBadge.classList.toggle("on", on);
+}
+
+/** 웹 검색 스위치 · 슬라이더 상태를 화면에 반영하고 다음 접속을 위해 저장한다. */
+function updateSearchUi() {
+  countLabel.textContent = countRange.value;
+  countRange.disabled = !webBox.checked;
+  rangeBox.classList.toggle("off", !webBox.checked);
+  localStorage.setItem("web", webBox.checked ? "1" : "0");
+  localStorage.setItem("count", countRange.value);
+}
+
 /** 요소에 빨간 오류 문구를 표시한다. */
 function showError(el, message) {
   el.textContent = message;
@@ -854,7 +1136,14 @@ async function send(text, images = [], docs = []) {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history, think: thinkBox.checked }),
+      body: JSON.stringify({
+        messages: history,
+        think: thinkBox.checked,
+        session_id: sessionId,                   // DB 저장용 대화 id
+        web_search: webBox.checked,              // 웹 검색 사용 여부
+        search_count: Number(countRange.value),  // 참조할 검색 결과 수 (1~20)
+        use_db: useDb && dbAvailable,            // 이전 대화(DB) 참조 여부
+      }),
       signal: controller.signal,
     });
 
@@ -890,7 +1179,7 @@ async function send(text, images = [], docs = []) {
         fillToolBox(toolBox, d.tool_result);
         toolBox = null;
       }
-      if (d.done) addMeta(bubble, startedAt, d.tokens_per_sec, d.steps);   // 마지막 조각
+      if (d.done) addMeta(bubble, startedAt, d.tokens_per_sec, d.steps, d.saved);   // 마지막 조각
       scrollDown();
     }
 
@@ -986,9 +1275,21 @@ clearBtn.addEventListener("click", () => {
   pendingImages = [];
   pendingDocs = [];
   renderPreviews();
-  list.innerHTML = '<div class="empty" id="empty">새 대화를 시작하세요.</div>';
+  sessionId = newSessionId();                    // 새 대화는 DB 에서도 새 묶음으로 저장
+  renderWelcome("새 대화를 시작하세요.");
   input.focus();
 });
+
+// 웹 검색 스위치 · 슬라이더
+webBox.addEventListener("change", updateSearchUi);
+countRange.addEventListener("input", updateSearchUi);
+
+// 페이지 처음 열 때 : 지난번 설정 복원 → 첫 화면 그리기
+webBox.checked = localStorage.getItem("web") === "1";
+countRange.value = localStorage.getItem("count") || "5";
+useDb = localStorage.getItem("useDb") === "1";
+updateSearchUi();
+renderWelcome("무엇이든 물어보세요. 필요하면 MCP 도구를 씁니다.");
 </script>
 </body>
 </html>
