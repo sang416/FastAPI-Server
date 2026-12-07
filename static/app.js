@@ -2,23 +2,45 @@
    챗봇 화면 동작
    --------------------------------------------------------------------------
    서버(agent_main.py)와 주고받는 것
-     POST /api/chat       요청 { messages, think, session_id, web_search, search_count, use_db }
+     GET  /api/config     시작할 때 한 번 : { model, attach_mark, doc_ext, reflect, db_available, switches[] }
+                          switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
+                            { id, label, placement(toolbar|welcome), default, title, card_title,
+                              description, requires, available, slider{label,min,max,default}|null }
+     POST /api/chat       요청 { messages, think, reflect, session_id, switches{id:bool}, sliders{id:int} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {thinking} {content} {tool_call} {tool_result} {error} {done, steps, saved, tokens_per_sec}
+                            {thinking} {content} {tool_call} {tool_result} {check} {error}
+                            tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
+                            check       = { status: running | ok | revise | skipped, issues }
+                            tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
+                            {done, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
-     GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 표시용
+     GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 DB 카드 표시용
 
    한 번의 질문 흐름
-     입력 · 첨부 → send() → /api/chat → readNdjson() 으로 한 줄씩 받으며
-     추론 상자 / 도구 사용 상자 / 답변(마크다운)을 말풍선에 그린다 → history 에 기록
+     입력 · 첨부 → send() → /api/chat → readNdjson() 으로 한 줄씩 받으며 말풍선에 그린다 → history 에 기록
+
+   말풍선 구성 (ReAct)
+     ┌ 진행 과정 ─────────────────────────────┐  도구를 쓰거나 점검을 하면 생긴다
+     │ 1단계  생각 : 도구를 부르며 모델이 쓴 글 · 추론   │
+     │        행동 · 관찰 : 도구 사용 상자 (인자 → 결과)  │
+     │ 2단계  …                                 │
+     │ 점검   통과 / 고칠 점 → 처음 답변(접힘)          │
+     └─────────────────────────────────────┘
+     답변 (마크다운)                               도구를 부르지 않은 마지막 단계의 글
+     정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
+
+   스위치
+     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 도구 막대(toolbar)와
+     첫 화면 카드(welcome)를 만든다. 켜짐 상태 · 슬라이더 값은 기억하지 않고
+     페이지를 열 때마다 mcp_servers.json 의 default 값으로 시작한다.
 
    목차
      1. DOM 요소
      2. 상태
-     3. 말풍선 · 추론 상자 · 도구 상자
+     3. 말풍선 · 추론 상자 · 진행 과정(ReAct 단계 · 도구 상자 · 점검)
      4. 마크다운 + LaTeX 수식 → 안전한 HTML
      5. 첨부 (이미지 · 문서)
-     6. 첫 화면 · 설정 (이전 대화 참조 / 웹 검색)
+     6. 스위치 · 첫 화면
      7. 스트림 읽기 (NDJSON)
      8. 메시지 전송
      9. 이벤트 연결
@@ -28,28 +50,25 @@
 /* =====================================================================
    1. DOM 요소
    ===================================================================== */
-const chatBox    = document.getElementById("chat");       // 스크롤되는 대화 영역
-const list       = document.getElementById("list");       // 말풍선이 쌓이는 곳
-const form       = document.getElementById("form");
-const input      = document.getElementById("input");
-const sendBtn    = document.getElementById("send");
-const clearBtn   = document.getElementById("clear");      // 새 대화
-const thinkBox   = document.getElementById("think");      // "추론 과정 보기" 체크박스
-const attachBtn  = document.getElementById("attach");     // + 버튼
-const fileInput  = document.getElementById("file");       // 숨겨진 파일 선택 창
-const previews   = document.getElementById("previews");   // 첨부 미리보기 영역
-const webBox     = document.getElementById("web");        // 웹 검색 스위치
-const countRange = document.getElementById("count");      // 검색 결과 참조 개수 슬라이더 (1~20)
-const countLabel = document.getElementById("countLabel");
-const rangeBox   = document.getElementById("rangeBox");
-const dbBadge    = document.getElementById("dbBadge");    // 도구 막대의 'DB 참조' 표시
+const chatBox   = document.getElementById("chat");              // 스크롤되는 대화 영역
+const list      = document.getElementById("list");              // 말풍선이 쌓이는 곳
+const form      = document.getElementById("form");
+const input     = document.getElementById("input");
+const sendBtn   = document.getElementById("send");
+const clearBtn  = document.getElementById("clear");             // 새 대화
+const thinkBox  = document.getElementById("think");             // "추론 과정 보기" 체크박스
+const reflectBox = document.getElementById("reflect");          // "답변 점검" 체크박스
+const attachBtn = document.getElementById("attach");            // + 버튼
+const fileInput = document.getElementById("file");              // 숨겨진 파일 선택 창
+const previews  = document.getElementById("previews");          // 첨부 미리보기 영역
+const toolbarSwitches = document.getElementById("toolbarSwitches");  // 도구 막대 왼쪽 : 스위치들
+const badges    = document.getElementById("badges");            // 도구 막대 오른쪽 : 켜짐/끔 배지
 
 
 /* =====================================================================
    2. 상태
    ===================================================================== */
-const DOC_EXT = [".pdf", ".docx", ".txt", ".json", ".md"];   // 서버 DOC_EXT 와 같게
-const ATTACH_MARK = "[첨부 문서]";                            // 서버 ATTACH_MARK 와 같게
+let CFG = null;            // /api/config 응답 (10. 시작에서 채운다)
 
 let history = [];          // 대화 기록 [{role, content, images?}] — 요청마다 통째로 서버에 보낸다
 let controller = null;     // 진행 중인 fetch 를 취소하기 위한 AbortController
@@ -59,12 +78,12 @@ let pendingDocs = [];      // 다음 전송에 함께 보낼 문서 [{name: 서�
 let uploading = 0;         // 업로드 진행 중인 문서 수 (끝나기 전에는 전송을 막는다)
 
 let sessionId = newSessionId();   // 이 대화의 id — DB 에 이 id 로 묶여 저장된다
-let useDb = false;                // 이전 대화(DB) 참조 여부 — 첫 화면에서 고른다
-let dbAvailable = false;          // 서버가 PostgreSQL 에 연결되어 있는지
+const switchOn = {};              // 서버 이름 → 스위치 켜짐 여부
+const sliderVal = {};             // 서버 이름 → 슬라이더 값
 
 
 /* =====================================================================
-   3. 말풍선 · 추론 상자 · 도구 상자
+   3. 말풍선 · 추론 상자 · 진행 과정(ReAct 단계 · 도구 상자 · 점검)
    ===================================================================== */
 
 /** 대화 영역을 맨 아래로 스크롤한다. */
@@ -119,8 +138,75 @@ function createThinkBox(bubble, answer) {
   return { box, text };
 }
 
-/** 말풍선 끝에 '도구 사용' 접이식 상자를 붙인다. 결과가 오면 fillToolBox 로 채운다. */
-function createToolBox(bubble, call) {
+/** 말풍선 안, 답변(answer) 앞에 '진행 과정' 목록을 만들고 그 <ol> 을 돌려준다. */
+function createSteps(bubble, answer) {
+  const box = document.createElement("div");
+  box.className = "steps";
+  const title = document.createElement("div");
+  title.className = "steps-title";
+  title.textContent = "진행 과정 · 생각 → 행동 → 관찰";
+  const ol = document.createElement("ol");
+  box.append(title, ol);
+  bubble.insertBefore(box, answer);
+  return ol;
+}
+
+/** 진행 과정에 단계 하나를 붙인다.
+ *  thought : 이 단계에서 모델이 도구를 부르며 쓴 글,  thinkEl : 이 단계의 추론 상자(있으면 이리로 옮긴다) */
+function createStepItem(ol, n, thought, thinkEl) {
+  const li = document.createElement("li");
+  li.className = "step";
+  const head = document.createElement("div");
+  head.className = "step-head";
+  head.textContent = n + "단계";
+  li.appendChild(head);
+  if (thinkEl) li.appendChild(thinkEl);
+  if (thought.trim()) {
+    const t = document.createElement("div");
+    t.className = "thought md";
+    t.innerHTML = renderMarkdown(thought.trim());
+    li.appendChild(t);
+  }
+  ol.appendChild(li);
+  return li;
+}
+
+/** 점검 항목을 만들거나 고친다.  check : {status, issues},  draft : 고치기 전 답변 (revise 일 때만) */
+function renderCheck(ol, li, check, draft) {
+  if (!li) {
+    li = document.createElement("li");
+    li.className = "step check";
+    ol.appendChild(li);
+  }
+  li.dataset.status = check.status;
+  li.textContent = "";
+  const head = document.createElement("div");
+  head.className = "step-head";
+  head.textContent = "점검";
+  const body = document.createElement("div");
+  body.className = "check-text";
+  body.textContent = {
+    running: "답변을 확인하는 중…",
+    ok: "통과 — 질문 · 도구 결과와 어긋나는 점이 없습니다.",
+    revise: "고칠 점: " + (check.issues || "") + " → 답변을 다시 씁니다.",
+    skipped: "점검하지 못해 처음 답변을 그대로 씁니다.",
+  }[check.status] || check.status;
+  li.append(head, body);
+  if (check.status === "revise" && draft) {          // 고치기 전 답변은 접어서 남겨 둔다
+    const old = document.createElement("details");
+    old.className = "draft";
+    old.innerHTML = "<summary>처음 답변 보기</summary>";
+    const md = document.createElement("div");
+    md.className = "md";
+    md.innerHTML = renderMarkdown(draft);
+    old.appendChild(md);
+    li.appendChild(old);
+  }
+  return li;
+}
+
+/** 단계 항목(parent) 안에 '도구 사용' 접이식 상자를 붙인다 (행동 = 인자, 관찰 = 결과). 결과가 오면 fillToolBox 로 채운다. */
+function createToolBox(parent, call) {
   const box = document.createElement("details");
   box.className = "tool";
   const summary = document.createElement("summary");
@@ -128,26 +214,63 @@ function createToolBox(bubble, call) {
   const pre = document.createElement("pre");
   pre.textContent = "인자: " + JSON.stringify(call.arguments, null, 2);
   box.append(summary, pre);
-  bubble.appendChild(box);
+  parent.appendChild(box);
   return box;
 }
 
+/** 도구 결과로 상자를 채운다 : 결과 글(앞부분) + 이미지 썸네일 + 저장된 파일 칩.
+ *  이미지 · 파일이 있으면 바로 보이도록 상자를 펼친다. */
 function fillToolBox(box, result) {
+  const images = result.images || [], files = result.files || [];
+  const extra = [images.length && "이미지 " + images.length + "장", files.length && "파일 " + files.length + "개"]
+    .filter(Boolean).join(" · ");
   box.querySelector("summary").textContent =
-    "도구 사용: " + result.name + (result.error ? " … 실패" : " … 완료");
+    "도구 사용: " + result.name + (result.error ? " … 실패" : " … 완료") + (extra ? " (" + extra + ")" : "");
   if (result.error) box.classList.add("fail");
   box.querySelector("pre").textContent += "\n\n결과:\n" + result.preview;
+
+  if (images.length) {
+    const wrap = document.createElement("div");
+    wrap.className = "imgs";
+    for (const src of images) {
+      if (!src.startsWith("data:image/")) continue;   // 서버가 만든 data URL 만 그린다
+      const img = document.createElement("img");
+      img.src = src;
+      img.title = "클릭하면 크게 보기";
+      img.onclick = () => {                         // 새 탭에 원본 크기로 (data URL 은 주소창으로 열 수 없어 직접 그린다)
+        const w = window.open();
+        if (!w) return;
+        const big = w.document.createElement("img");
+        big.src = src;
+        w.document.body.appendChild(big);
+      };
+      wrap.appendChild(img);
+    }
+    box.appendChild(wrap);
+  }
+  if (files.length) {
+    const wrap = document.createElement("div");
+    wrap.className = "docs";
+    for (const f of files) wrap.appendChild(makeChip(f.original));
+    box.appendChild(wrap);
+  }
+  if (images.length || files.length) box.open = true;
 }
 
-/** 답변이 끝나면 "걸린 시간 · 초당 토큰 수 · 모델 호출 수 · DB 저장" 줄을 말풍선 아래에 붙인다. */
-function addMeta(bubble, startedAt, tokensPerSec, steps, saved) {
-  const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+/** 답변이 끝나면 말풍선 아래에 정보 한 줄을 붙인다.
+ *  예) "3.2초 · 41.7 tok/s · 모델 호출 2회 · 입력 5,120토큰 · 옛 메시지 4개 제외 · 점검 통과 · DB 저장됨"
+ *  done : 서버의 마지막 이벤트 {steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec} */
+function addMeta(bubble, startedAt, done) {
+  const parts = [((Date.now() - startedAt) / 1000).toFixed(1) + "초"];
+  if (done.tokens_per_sec) parts.push(done.tokens_per_sec + " tok/s");
+  if (done.steps > 1)      parts.push("모델 호출 " + done.steps + "회");
+  if (done.prompt_tokens)  parts.push("입력 " + done.prompt_tokens.toLocaleString() + "토큰");
+  if (done.dropped)        parts.push("옛 메시지 " + done.dropped + "개 제외");   // 토큰 예산 초과로 빼고 보냄
+  if (done.check_status)   parts.push({ ok: "점검 통과", revise: "점검 후 고쳐 씀", skipped: "점검 못 함" }[done.check_status] || "");
+  if (done.saved)          parts.push("DB 저장됨");
   const meta = document.createElement("div");
   meta.className = "meta";
-  meta.textContent = sec + "초"
-                   + (tokensPerSec ? " · " + tokensPerSec + " tok/s" : "")
-                   + (steps > 1 ? " · 모델 호출 " + steps + "회" : "")
-                   + (saved ? " · DB 저장됨" : "");
+  meta.textContent = parts.join(" · ");
   bubble.appendChild(meta);
 }
 
@@ -200,10 +323,34 @@ function renderMarkdown(src) {
   return DOMPurify.sanitize(html);
 }
 
+// 답변 속 링크(출처 등)는 새 탭에서 연다 → 눌러도 대화 화면이 사라지지 않는다.
+// 정화(sanitize)가 끝난 뒤 붙이므로 target 을 허용 목록에 넣을 필요가 없다. noopener 로 새 탭이 이 창을 건드리지 못하게 한다.
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "A" && node.getAttribute("href")) {
+    node.setAttribute("target", "_blank");
+    node.setAttribute("rel", "noopener noreferrer");
+  }
+});
+
 
 /* =====================================================================
    5. 첨부 : 이미지(base64 로 바로 전송) · 문서(서버에 업로드 후 이름만 전송)
    ===================================================================== */
+
+/** 확장자 → MIME. 파일 선택 창의 accept 에 둘 다 적어야 휴대폰에서도 문서가 보인다. */
+const DOC_MIME = {
+  ".pdf":  "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".txt":  "text/plain",
+  ".json": "application/json",
+  ".md":   "text/markdown",
+};
+
+/** 파일 선택 창에서 고를 수 있는 형식 : 이미지 + config 의 doc_ext (확장자 · MIME). */
+function fileAccept() {
+  const mimes = CFG.doc_ext.map((e) => DOC_MIME[e]).filter(Boolean);
+  return ["image/*", ...CFG.doc_ext, ...mimes].join(",");
+}
 
 /** 이미지 파일을 읽어 (긴 변 최대 1280px 로 줄인 뒤) JPEG base64 문자열로 돌려준다.
  *  휴대폰 사진은 수 MB 라서 그대로 보내면 느리고, 모델도 어차피 작게 줄여 본다.
@@ -229,10 +376,10 @@ function fileToBase64(file, maxSide = 1280) {
   });
 }
 
-/** 확장자로 첨부 문서인지 판단한다. */
+/** 확장자로 첨부 문서인지 판단한다 (config 의 doc_ext). */
 function isDoc(file) {
   const lower = file.name.toLowerCase();
-  return DOC_EXT.some((e) => lower.endsWith(e));
+  return CFG.doc_ext.some((e) => lower.endsWith(e));
 }
 
 /** 문서 파일을 서버(/api/upload)에 올리고 {name, original, size} 를 돌려받는다. */
@@ -313,7 +460,7 @@ async function addFiles(files) {
           uploading--;
         }
       } else {
-        throw new Error(file.name + ": 지원하지 않는 형식입니다 (이미지, " + DOC_EXT.join(", ") + ")");
+        throw new Error(file.name + ": 지원하지 않는 형식입니다 (이미지, " + CFG.doc_ext.join(", ") + ")");
       }
     } catch (e) {
       alert(e.message);
@@ -325,7 +472,12 @@ async function addFiles(files) {
 
 
 /* =====================================================================
-   6. 첫 화면 · 설정 (이전 대화 참조 / 웹 검색)
+   6. 스위치 · 첫 화면
+   ---------------------------------------------------------------------
+   CFG.switches 의 각 스위치를
+     placement "toolbar" → 도구 막대의 체크박스 (+ 슬라이더)
+     placement "welcome" → 첫 화면 카드의 체크박스 + 도구 막대 오른쪽의 켜짐/끔 배지
+   로 그린다.  available=false (서버 연결 실패 · DB 없음) 면 끈 채로 막아 둔다.
    ===================================================================== */
 
 /** 대화 id 만들기. crypto.randomUUID 는 https 나 localhost 에서만 있으므로 대신할 방법도 둔다. */
@@ -334,72 +486,182 @@ function newSessionId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
 }
 
-/** 첫 화면 : 안내 문구 + '이전 대화(DB) 참조' 선택 상자를 그리고, DB 상태를 서버에서 받아 채운다.
- *  message 는 코드 안의 고정 문구만 넘긴다 (innerHTML 로 들어가므로 사용자 입력을 넘기지 말 것). */
+/** 예전 버전이 localStorage 에 기억해 두던 스위치 · 슬라이더 값을 지운다 (지금은 기억하지 않는다). */
+function forgetOldSettings() {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("switch:") || key.startsWith("slider:") || ["web", "count", "useDb"].includes(key)) {
+      localStorage.removeItem(key);
+    }
+  }
+}
+
+/** 슬라이더 값을 min~max 로 맞춘다. */
+function clampSlider(slider, value) {
+  return Math.min(slider.max, Math.max(slider.min, Number(value)));
+}
+
+/** 시작할 때 : 스위치 · 슬라이더를 기본값(mcp_servers.json 의 default)으로 맞춘다 (쓸 수 없는 스위치는 끔). */
+function loadSwitchState() {
+  for (const sw of CFG.switches) {
+    switchOn[sw.id] = sw.available && sw.default;
+    if (sw.slider) sliderVal[sw.id] = clampSlider(sw.slider, sw.slider.default);
+  }
+}
+
+/** 스위치를 켜거나 끄고, 화면(배지 · 슬라이더)을 맞춘다. */
+function setSwitch(id, on) {
+  switchOn[id] = on;
+  updateBadges();
+  document.getElementById("range-" + id)?.classList.toggle("off", !on);
+  const range = document.querySelector(`#range-${id} input`);
+  if (range) range.disabled = !on;
+}
+
+/** 슬라이더 문구 : label 의 {n} 을 현재 값으로. */
+function sliderText(sw) {
+  return sw.slider.label.replace("{n}", sliderVal[sw.id]);
+}
+
+/** 도구 막대 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
+function makeToolbarSwitch(sw) {
+  const group = document.createElement("span");
+  group.className = "switch-group";
+
+  const label = document.createElement("label");
+  label.title = sw.available ? sw.title : "서버에 연결되지 않아 쓸 수 없습니다";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = switchOn[sw.id];
+  box.disabled = !sw.available;
+  box.addEventListener("change", () => setSwitch(sw.id, box.checked));
+  label.append(box, " " + sw.label);
+  group.appendChild(label);
+
+  if (sw.slider) {
+    const wrap = document.createElement("span");
+    wrap.className = "range" + (switchOn[sw.id] ? "" : " off");   // 꺼져 있으면 흐리게
+    wrap.id = "range-" + sw.id;
+    const range = document.createElement("input");
+    range.type = "range";
+    range.min = sw.slider.min;
+    range.max = sw.slider.max;
+    range.step = 1;
+    range.value = sliderVal[sw.id];
+    range.disabled = !switchOn[sw.id];
+    const text = document.createElement("span");
+    text.textContent = sliderText(sw);
+    range.addEventListener("input", () => {
+      sliderVal[sw.id] = Number(range.value);
+      text.textContent = sliderText(sw);
+    });
+    wrap.append(range, text);
+    group.appendChild(wrap);
+  }
+  return group;
+}
+
+/** 도구 막대 : 왼쪽 toolbar 스위치들, 오른쪽 welcome 스위치들의 배지. */
+function renderToolbar() {
+  toolbarSwitches.innerHTML = "";
+  badges.innerHTML = "";
+  for (const sw of CFG.switches) {
+    if (sw.placement === "toolbar") {
+      toolbarSwitches.appendChild(makeToolbarSwitch(sw));
+    } else {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.id = "badge-" + sw.id;
+      badges.appendChild(badge);
+    }
+  }
+  updateBadges();
+}
+
+/** welcome 스위치 배지 글자 · 색을 지금 상태에 맞춘다. */
+function updateBadges() {
+  for (const sw of CFG.switches) {
+    const badge = document.getElementById("badge-" + sw.id);
+    if (!badge) continue;
+    const on = switchOn[sw.id];
+    badge.textContent = !sw.available ? sw.label + " 불가" : sw.label + (on ? " 켬" : " 끔");
+    badge.classList.toggle("on", on);
+  }
+}
+
+/** 첫 화면 카드 하나 : 제목 · 상태 글 · 체크박스. */
+function makeWelcomeCard(sw) {
+  const card = document.createElement("div");
+  card.className = "switch-card" + (sw.available ? "" : " disabled");
+
+  const title = document.createElement("div");
+  title.className = "title";
+  title.textContent = sw.card_title;
+
+  const info = document.createElement("div");
+  info.className = "info";
+  info.id = "info-" + sw.id;
+  if (!sw.available) {
+    info.textContent = sw.requires === "db" ? "DB 에 연결되지 않아 쓸 수 없습니다." : "서버에 연결되지 않아 쓸 수 없습니다.";
+  } else if (sw.requires === "db") {
+    info.textContent = "DB 상태 확인 중…";               // loadDbStatus 가 채운다
+  }
+
+  const label = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = switchOn[sw.id];
+  box.disabled = !sw.available;
+  box.addEventListener("change", () => setSwitch(sw.id, box.checked));
+  label.append(box, " " + sw.description);
+
+  card.append(title, info, label);
+  return card;
+}
+
+/** 첫 화면 : 안내 문구 + welcome 스위치 카드들.  message 는 첫 줄 문구. */
 function renderWelcome(message) {
-  list.innerHTML = `
-    <div class="empty" id="empty">
-      ${message}<br>
-      예) "지금 몇 시야?" · "RAG 개념을 정리해서 rag-basics.md 로 저장해 줘"<br>
-      + 버튼: 이미지 · PDF · DOCX · TXT · JSON · MD 첨부 · Enter: 전송 · Shift+Enter: 줄바꿈<br>
-      <div class="dbcard" id="dbcard">
-        <div class="title">이전 대화 기록 (PostgreSQL)</div>
-        <div class="info" id="dbinfo">DB 상태 확인 중…</div>
-        <label><input type="checkbox" id="useDb"> 이전 대화를 참조해서 답변하기</label>
-      </div>
-    </div>`;
-  const box = document.getElementById("useDb");
-  box.checked = useDb;
-  box.addEventListener("change", () => {
-    useDb = box.checked;
-    localStorage.setItem("useDb", useDb ? "1" : "0");
-    updateDbBadge();
-  });
+  const empty = document.createElement("div");
+  empty.className = "empty";
+  empty.id = "empty";
+  const lines = [
+    message,
+    '예) "지금 몇 시야?" · "RAG 개념을 정리해서 rag-basics.md 로 저장해 줘"',
+    "+ 버튼: 이미지 · " + CFG.doc_ext.map((e) => e.slice(1).toUpperCase()).join(" · ")
+      + " 첨부 · Enter: 전송 · Shift+Enter: 줄바꿈",
+  ];
+  for (const line of lines) {
+    empty.append(line, document.createElement("br"));
+  }
+  for (const sw of CFG.switches.filter((s) => s.placement === "welcome")) {
+    empty.appendChild(makeWelcomeCard(sw));
+  }
+  list.innerHTML = "";
+  list.appendChild(empty);
   loadDbStatus();
 }
 
-/** /api/db/status 로 저장된 대화 수를 받아 첫 화면 상자에 표시한다. DB 가 없으면 선택을 막는다. */
+/** DB 가 필요한 카드에 저장된 대화 수를 표시한다 (/api/db/status). */
 async function loadDbStatus() {
-  const info = document.getElementById("dbinfo");
-  const card = document.getElementById("dbcard");
-  const box  = document.getElementById("useDb");
+  const dbCards = CFG.switches.filter((s) => s.placement === "welcome" && s.requires === "db" && s.available);
+  if (!dbCards.length) return;
+  let text;
   try {
     const st = await (await fetch("/api/db/status")).json();
-    dbAvailable = st.available;
-    if (!info) return;                               // 그새 대화가 시작돼 첫 화면이 사라진 경우
     if (!st.available) {
-      info.textContent = "DB 에 연결되지 않아 대화가 저장되지 않습니다.";
+      text = "DB 에 연결되지 않아 대화가 저장되지 않습니다.";
     } else if (!st.messages) {
-      info.textContent = "아직 저장된 대화가 없습니다. 이번 대화부터 저장됩니다.";
+      text = "아직 저장된 대화가 없습니다. 이번 대화부터 저장됩니다.";
     } else {
       const last = new Date(st.last_at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
-      info.textContent = `저장된 대화 ${st.sessions}개 · 메시지 ${st.messages}개 · 마지막 ${last}`;
+      text = `저장된 대화 ${st.sessions}개 · 메시지 ${st.messages}개 · 마지막 ${last}`;
     }
   } catch (e) {
-    dbAvailable = false;
-    if (info) info.textContent = "DB 상태를 확인하지 못했습니다.";
+    text = "DB 상태를 확인하지 못했습니다.";
   }
-  if (!dbAvailable && box) {
-    box.disabled = true; box.checked = false; useDb = false;
-    card.classList.add("disabled");
+  for (const sw of dbCards) {
+    const info = document.getElementById("info-" + sw.id);   // 그새 대화가 시작돼 카드가 없을 수 있다
+    if (info) info.textContent = text;
   }
-  updateDbBadge();
-}
-
-/** 도구 막대 오른쪽의 '이전 대화 참조 켬/끔' 표시를 갱신한다. */
-function updateDbBadge() {
-  const on = useDb && dbAvailable;
-  dbBadge.textContent = on ? "이전 대화 참조 켬" : (dbAvailable ? "이전 대화 참조 끔" : "DB 연결 안 됨");
-  dbBadge.classList.toggle("on", on);
-}
-
-/** 웹 검색 스위치 · 슬라이더 상태를 화면에 반영하고 다음 접속을 위해 저장한다. */
-function updateSearchUi() {
-  countLabel.textContent = countRange.value;
-  countRange.disabled = !webBox.checked;
-  rangeBox.classList.toggle("off", !webBox.checked);
-  localStorage.setItem("web", webBox.checked ? "1" : "0");
-  localStorage.setItem("count", countRange.value);
 }
 
 
@@ -435,10 +697,10 @@ async function* readNdjson(response) {
    ===================================================================== */
 
 /** 모델에게 보낼 사용자 메시지 글.  문서는 내용 대신 '서버에 저장된 파일 이름' 목록만 붙인다
- *  → 모델이 MCP 도구(notes__read_document)로 필요한 만큼 읽는다. */
+ *  → 모델이 docs 서버의 도구로 필요한 만큼 읽는다 (어떤 도구를 쓸지는 서버 프롬프트가 알려 준다). */
 function withAttachmentList(text, docs) {
   if (!docs.length) return text;
-  return text + "\n\n" + ATTACH_MARK + " (notes__read_document 도구의 name 으로 사용)\n"
+  return text + "\n\n" + CFG.attach_mark + "\n"
        + docs.map((d) => "- " + d.name + "  (원래 이름: " + d.original + ")").join("\n");
 }
 
@@ -447,10 +709,10 @@ function chatRequestBody() {
   return {
     messages: history,
     think: thinkBox.checked,
-    session_id: sessionId,                   // DB 저장용 대화 id
-    web_search: webBox.checked,              // 웹 검색 사용 여부
-    search_count: Number(countRange.value),  // 참조할 검색 결과 수 (1~20)
-    use_db: useDb && dbAvailable,            // 이전 대화(DB) 참조 여부
+    reflect: reflectBox.checked,    // 답변 점검
+    session_id: sessionId,          // DB 저장용 대화 id
+    switches: { ...switchOn },      // 서버 이름 → 켜짐 여부
+    sliders: { ...sliderVal },      // 서버 이름 → 슬라이더 값
   };
 }
 
@@ -463,17 +725,20 @@ async function send(text, images = [], docs = []) {
   history.push(userMsg);
   addMessage("user", text, images, docs);
 
-  // (2) 모델의 빈 말풍선을 먼저 만들어 두고 "생각 중..." 표시
+  // (2) 모델의 말풍선 : [진행 과정] + [답변]. 처음에는 답변 칸에 "생각 중..." 표시
   const bubble = addMessage("assistant", "");
-  let answer = document.createElement("div");     // 도구 호출이 끼면 새 답변 칸으로 바뀌므로 let
+  const answer = document.createElement("div");
   answer.className = "md";                        // 마크다운 렌더링 영역
   answer.textContent = "생각 중...";
   bubble.appendChild(answer);
 
-  let think = null;          // 추론 상자 { box, text } — 단계마다 새로 만든다
-  let answerText = "";       // 지금 단계에서 받은 답변
-  let full = "";             // 앞 단계들에서 받은 답변 (도구 호출 전 "확인해 볼게요" 같은 말)
+  let think = null;          // 지금 단계의 추론 상자 { box, text }
+  let answerText = "";       // 지금 단계에서 받은 글. 도구를 부르면 그 단계의 '생각'으로 옮겨 가고, 아니면 최종 답변
+  let steps = null;          // 진행 과정 목록 <ol> (첫 도구 호출이나 점검 때 만든다)
+  let stepItem = null;       // 지금 단계의 항목 { step: 서버 단계 번호, li }
+  let stepCount = 0;         // 화면에 보이는 단계 번호 (빈 답 재시도 등으로 서버 번호가 건너뛸 수 있어 따로 센다)
   let toolBox = null;        // 결과를 기다리는 도구 상자
+  let checkItem = null;      // 점검 항목
   const startedAt = Date.now();
 
   sendBtn.disabled = true;
@@ -493,40 +758,52 @@ async function send(text, images = [], docs = []) {
         showError(answer, d.error);
         continue;
       }
-      if (d.thinking) {                          // 추론 조각
+      if (d.thinking) {                          // 추론 조각 → 답변 바로 위 추론 상자에
         if (!think) {
           think = createThinkBox(bubble, answer);
-          answer.textContent = "";               // "생각 중..." 지우기
+          if (!answerText) answer.textContent = "";   // "생각 중..." 지우기
         }
         think.text.textContent += d.thinking;
       }
-      if (d.content) {                           // 답변 조각
-        if (!answerText && think) think.box.open = false;   // 답변이 시작되면 추론 상자를 접는다
+      if (d.content) {                           // 글 조각 (도구를 부르면 생각, 아니면 답변이 된다)
+        if (!answerText && think) think.box.open = false;   // 글이 시작되면 추론 상자를 접는다
         answerText += d.content;
         answer.innerHTML = renderMarkdown(answerText);       // 마크다운 + 수식 렌더링
       }
-      if (d.tool_call) {                         // 모델이 도구를 요청함
-        if (think) think.box.open = false;
-        if (answerText) { full += answerText + "\n\n"; answerText = ""; }
-        else answer.remove();                    // 비어 있는 "생각 중..." 칸은 치운다
-        toolBox = createToolBox(bubble, d.tool_call);
-        answer = document.createElement("div");  // 도구 상자 아래에 새 답변 칸
-        answer.className = "md";
+      if (d.tool_call) {                         // [행동] 모델이 도구를 요청함
+        if (!steps) steps = createSteps(bubble, answer);
+        if (!stepItem || stepItem.step !== d.tool_call.step) {
+          // 새 단계 : 지금까지 받은 글 · 추론을 이 단계의 '생각'으로 옮긴다
+          if (think) think.box.open = false;
+          stepItem = { step: d.tool_call.step,
+                       li: createStepItem(steps, ++stepCount, answerText, think && think.box) };
+          answerText = "";
+          think = null;
+        }
+        toolBox = createToolBox(stepItem.li, d.tool_call);
         answer.textContent = "도구 결과를 읽는 중...";
-        bubble.appendChild(answer);
-        think = null;                            // 다음 단계의 추론은 새 상자에
       }
-      if (d.tool_result && toolBox) {            // 도구 실행 결과
+      if (d.tool_result && toolBox) {            // [관찰] 도구 실행 결과
         fillToolBox(toolBox, d.tool_result);
         toolBox = null;
       }
-      if (d.done) addMeta(bubble, startedAt, d.tokens_per_sec, d.steps, d.saved);   // 마지막 조각
+      if (d.check) {                             // 답변 점검
+        if (!steps) steps = createSteps(bubble, answer);
+        checkItem = renderCheck(steps, checkItem, d.check, answerText);
+        if (d.check.status === "revise") {       // 초안은 점검 항목 안에 접어 두고, 고쳐 쓴 답을 새로 받는다
+          if (think) { checkItem.appendChild(think.box); think.box.open = false; think = null; }
+          answerText = "";
+          answer.textContent = "답변을 고쳐 쓰는 중...";
+          stepItem = null;
+        }
+      }
+      if (d.done) addMeta(bubble, startedAt, d);   // 마지막 조각
       scrollDown();
     }
 
     // (4) 답변을 받았으면 기록에 남기고, 못 받았으면 방금 질문을 기록에서 뺀다
-    //     도구 호출 과정은 서버가 한 질문 안에서만 쓰고, 기록에는 최종 답변 글만 남긴다
-    if (full || answerText) history.push({ role: "assistant", content: full + answerText });
+    //     진행 과정(생각 · 도구 · 점검)은 서버가 한 질문 안에서만 쓰고, 기록에는 최종 답변 글만 남긴다
+    if (answerText) history.push({ role: "assistant", content: answerText });
     else history.pop();
 
   } catch (e) {
@@ -542,6 +819,8 @@ async function send(text, images = [], docs = []) {
 }
 
 
+
+
 /* =====================================================================
    9. 이벤트 연결
    ===================================================================== */
@@ -549,6 +828,7 @@ async function send(text, images = [], docs = []) {
 // 전송 버튼 / 폼 제출
 form.addEventListener("submit", (e) => {
   e.preventDefault();                            // 페이지 새로고침 막기
+  if (!CFG) return;                              // 설정을 아직 못 받았으면 무시
   const text = input.value.trim();
   const images = pendingImages;
   const docs = pendingDocs;
@@ -584,10 +864,6 @@ fileInput.addEventListener("change", async () => {
   input.focus();
 });
 
-// 웹 검색 스위치 · 슬라이더
-webBox.addEventListener("change", updateSearchUi);
-countRange.addEventListener("input", updateSearchUi);
-
 // 새 대화 : 진행 중인 요청을 취소하고 기록과 화면을 비운다
 clearBtn.addEventListener("click", () => {
   controller?.abort();
@@ -596,16 +872,29 @@ clearBtn.addEventListener("click", () => {
   pendingDocs = [];
   renderPreviews();
   sessionId = newSessionId();                    // 새 대화는 DB 에서도 새 묶음으로 저장
-  renderWelcome("새 대화를 시작하세요.");
+  if (CFG) renderWelcome("새 대화를 시작하세요.");
   input.focus();
 });
 
 
 /* =====================================================================
-   10. 시작 : 지난번 설정 복원 → 첫 화면 그리기
+   10. 시작 : 설정 받기 → 스위치 상태 복원 → 도구 막대 · 첫 화면 그리기
    ===================================================================== */
-webBox.checked = localStorage.getItem("web") === "1";
-countRange.value = localStorage.getItem("count") || "5";
-useDb = localStorage.getItem("useDb") === "1";
-updateSearchUi();
-renderWelcome("무엇이든 물어보세요. 필요하면 MCP 도구를 씁니다.");
+async function init() {
+  try {
+    const res = await fetch("/api/config");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    CFG = await res.json();
+  } catch (e) {
+    list.textContent = "서버 설정을 불러오지 못했습니다: " + e.message;
+    return;
+  }
+  fileInput.accept = fileAccept();
+  reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
+  forgetOldSettings();
+  loadSwitchState();
+  renderToolbar();
+  renderWelcome("무엇이든 물어보세요. 필요하면 MCP 도구를 씁니다.");
+}
+
+init();

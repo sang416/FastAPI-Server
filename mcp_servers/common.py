@@ -1,0 +1,36 @@
+"""MCP 도구 서버들이 함께 쓰는 도우미."""
+
+import logging
+from datetime import timedelta, timezone
+from pathlib import Path
+
+from mcp.server.mcpserver.exceptions import ToolError   # 모델에게 보여 줄 오류 메시지
+
+KST = timezone(timedelta(hours=9))
+
+
+def safe_path(name: str, folder: Path, allowed_ext: set[str] | list[str]) -> Path:
+    """파일 이름을 folder 바로 아래의 경로로 바꾼다.
+    폴더 밖을 가리키거나(../, 하위 폴더, 절대 경로) 확장자가 allowed_ext 에 없으면 ToolError."""
+    p = (folder / name).resolve()
+    if p.parent != folder.resolve():
+        raise ToolError(f"{folder.name} 폴더 바로 아래의 파일 이름만 쓸 수 있습니다.")
+    if p.suffix.lower() not in allowed_ext:
+        raise ToolError(f"확장자는 {sorted(allowed_ext)} 중 하나여야 합니다.")
+    return p
+
+
+def list_files(folder: Path, newest_first: bool = False) -> str:
+    """폴더 안 파일의 '이름 (크기 bytes)' 목록. 비어 있으면 빈 문자열."""
+    files = [f for f in folder.iterdir() if f.is_file() and not f.name.startswith(".")]
+    if newest_first:
+        files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    else:
+        files.sort()
+    return "\n".join(f"{f.name} ({f.stat().st_size} bytes)" for f in files)
+
+
+def quiet_loggers(*names: str) -> None:
+    """라이브러리가 요청마다 남기는 INFO 로그가 서버 콘솔을 덮지 않게 WARNING 이상만 남긴다."""
+    for name in names:
+        logging.getLogger(name).setLevel(logging.WARNING)

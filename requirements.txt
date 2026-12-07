@@ -4,15 +4,21 @@ uvicorn
 httpx
 python-multipart          # /api/upload 파일 업로드 (UploadFile)
 
-# MCP (agent_main.py ↔ mcp_tools.py)
+# MCP (agent_main.py ↔ mcp_servers/*.py)
 mcp>=2,<3
 
-# 첨부 문서 읽기 (read_document)
+# 첨부 문서 읽기 (docs 서버의 read_document)
 pypdf                     # .pdf
 python-docx               # .docx
 
-# 웹 검색 (web_search) : 9.0.x 는 검색어와 무관한 결과를 돌려주므로 9.16 이상
+# 웹 검색 (web 서버의 search) : 9.0.x 는 검색어와 무관한 결과를 돌려주므로 9.16 이상
 ddgs>=9.16
+
+# 양력 ↔ 음력 변환 (lunar 서버) : 한국천문연구원 데이터 기준, 1000 ~ 2050년
+korean-lunar-calendar
 
 # 대화 기록 저장 (PostgreSQL)
 asyncpg
+
+# 도구 결과 이미지 중 Ollama 가 못 읽는 형식(BMP · TIFF 등)을 PNG 로 바꿀 때 (없으면 그런 이미지는 안내 글로만 넘김)
+Pillow

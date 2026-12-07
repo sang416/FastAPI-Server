@@ -1,0 +1,107 @@
+{
+  "_설명": [
+    "MCP 서버 목록. 서버를 추가 · 제거하려면 이 파일만 고치고 서버를 재시작하면 된다.",
+    "",
+    "servers.<이름>        : 이름은 도구 이름 앞에 붙는다 (예: docs 서버의 read_document → docs__read_document)",
+    "  enabled            : false 면 띄우지 않는다 (기본 true)",
+    "  command · args     : 실행 방법. {python} = 이 앱의 파이썬, {base} = 이 폴더 경로. 실행 위치(cwd)는 이 폴더",
+    "  env                : 서버에 더 넘길 환경변수 (선택)",
+    "  prompt             : 이 서버의 도구를 쓸 수 있을 때 시스템 프롬프트에 붙일 안내 (줄 목록)",
+    "  prompt_off         : 스위치가 꺼져 있거나 서버에 연결하지 못했을 때 붙일 안내 (선택)",
+    "                       prompt 안의 {tool:이름} → 이 서버의 전체 도구 이름, {attach_mark} → 첨부 목록 머리말, {now} → 요청 시각 (요청마다 바뀌므로 되도록 config.json 의 system_tail 에만 쓴다)",
+    "  switch             : 있으면 화면에 켜기/끄기 스위치가 생기고, 꺼져 있을 때 이 서버의 도구를 모델에게 숨긴다",
+    "    label            : 스위치 이름 (도구 막대 체크박스 · 배지에 쓰임)",
+    "    placement        : toolbar = 헤더 아래 도구 막대, welcome = 첫 화면 카드 (대화 시작 전에 고름)",
+    "    default          : 페이지를 열 때의 켜짐 여부 (페이지를 열 때마다 이 값으로 시작한다)",
+    "    title            : (toolbar) 마우스를 올렸을 때 설명",
+    "    card_title · description : (welcome) 카드 제목 · 체크박스 문구",
+    "    requires         : \"db\" 면 DB 에 연결됐을 때만 켤 수 있다",
+    "    inject_memory    : true 면 켜졌을 때 DB 의 최근 대화를 시스템 프롬프트에 넣는다",
+    "    slider           : 도구 인자 하나를 화면 슬라이더 값으로 고정 (tool 의 arg 를 min~max 로)",
+    "                       label 의 {n} 은 현재 값"
+  ],
+
+  "servers": {
+    "notes": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.notes"],
+      "prompt": [
+        "현재 시각 · 오늘 날짜 · 요일을 묻거나 계산에 필요하면 매번 {tool:now} 를 호출하세요. 대화나 이전 기록에 적힌 시각은 과거의 것이니 답으로 쓰지 마세요.",
+        "정리한 내용을 저장해 달라고 하면 {tool:save_note} 로 .md 파일에 저장하세요."
+      ]
+    },
+
+    "lunar": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.lunar"],
+      "prompt": [
+        "양력 날짜를 음력으로 바꾸려면 {tool:solar_to_lunar}, 음력 날짜를 양력으로 바꾸려면 {tool:lunar_to_solar} 를 쓰세요. 직접 계산하지 마세요.",
+        "설날(음력 1월 1일) · 정월대보름(1월 15일) · 부처님오신날(4월 8일) · 단오(5월 5일) · 추석(8월 15일) 같은 음력 명절의 양력 날짜도 웹 검색 대신 {tool:lunar_to_solar} 로 구하세요.",
+        "윤달 날짜면 leap_month 를 true 로 주세요. '올해 추석' · '내 음력 생일'처럼 연도가 빠졌으면 '요청을 받은 시각'의 연도를 기준으로 변환하세요."
+      ]
+    },
+
+    "docs": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.docs"],
+      "prompt": [
+        "사용자 메시지나 도구 결과에 {attach_mark} 목록이 있으면, 목록의 파일 이름을 name 으로 넘겨 {tool:read_document} 로 읽고 내용을 근거로 답하세요.",
+        "결과 끝에 '다음 offset' 이 있으면 끝까지 이어서 읽으세요."
+      ]
+    },
+
+    "web": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.web"],
+      "switch": {
+        "label": "웹 검색",
+        "placement": "toolbar",
+        "default": true,
+        "title": "대화 · 문서 · 이전 대화에 근거가 없으면 웹을 검색해 답합니다",
+        "slider": {
+          "tool": "search",
+          "arg": "max_results",
+          "label": "검색 결과 {n}개 참조",
+          "min": 1,
+          "max": 20,
+          "default": 10
+        }
+      },
+      "prompt": [
+        "[웹 검색: 켜짐] 답의 근거는 ① 이 대화와 첨부 문서 ② (켜져 있다면) 이전 대화 기록 순서로 찾으세요.",
+        "거기에 근거가 없거나, 최신 정보 · 사실 확인이 필요하면 {tool:search} 로 검색하세요.",
+        "검색 결과로 답할 때는 문장 끝에 [1], [2] 처럼 출처 번호를 달고, 답변 맨 끝에 '출처' 목록을 쓰세요.",
+        "출처 목록의 각 줄에는 검색 결과의 '주소'를 줄이지 말고 전체 URL 그대로 넣어 '[1] [제목](https://전체 주소)' 형식의 링크로 쓰세요. 도메인 이름(예: github.com)만 쓰면 안 됩니다."
+      ],
+      "prompt_off": [
+        "[웹 검색: 꺼짐] 웹 검색은 쓸 수 없습니다. 대화 · 첨부 문서 · 이전 대화 기록에 근거가 없으면 알고 있는 지식으로 답하되, 최신 정보가 아닐 수 있다고 알려 주세요."
+      ]
+    },
+
+    "history": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.history"],
+      "switch": {
+        "label": "이전 대화 참조",
+        "placement": "welcome",
+        "default": true,
+        "card_title": "이전 대화 기록 (PostgreSQL)",
+        "description": "이전 대화를 참조해서 답변하기",
+        "requires": "db",
+        "inject_memory": true
+      },
+      "prompt": [
+        "[이전 대화 참조: 켜짐] 아래는 PostgreSQL 에 저장된 이전 대화 중 최근 기록입니다.",
+        "사용자가 예전 이야기를 언급하면 이 기록을 근거로 답하고, 여기 없는 더 오래된 내용은 {tool:search} 로 찾아보세요."
+      ]
+    },
+
+    "fetch": {
+      "_설명": "공개 MCP 서버를 붙이는 예시 (uv 설치 후 enabled 를 true 로). 이 앱에서 실행 검증은 하지 않았다",
+      "enabled": false,
+      "command": "uvx",
+      "args": ["mcp-server-fetch"],
+      "prompt": ["웹 페이지 본문이 필요하면 {tool:fetch} 로 주소의 내용을 읽으세요."]
+    }
+  }
+}

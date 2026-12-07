@@ -10,8 +10,9 @@
                  (파일을 고치면 주소가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
   - 모양은 style.css, 동작은 app.js 에 있다.
   - 화면 구성 (위 → 아래)
-      ① 헤더      : 제목 · 모델 배지 · 추론 과정 보기 · 새 대화
-      ② 도구 막대  : 웹 검색 스위치 · 참조할 검색 결과 수 · 이전 대화 참조 상태
+      ① 헤더      : 제목 · 모델 배지 · 답변 점검 · 추론 과정 보기 · 새 대화
+      ② 도구 막대  : 스위치 · 슬라이더 · 상태 배지 — 내용은 app.js 가 /api/config 의
+                    스위치 목록(mcp_servers.json)으로 채운다
       ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — app.js 의 renderWelcome)
       ④ 입력 폼    : 첨부 미리보기 · + 버튼 · 입력창 · 전송
 -->
@@ -37,22 +38,19 @@
     <h1>__MODEL__ 챗봇</h1>
     <span class="model">__MODEL__ · Ollama · MCP</span>
     <span class="spacer"></span>
-    <label><input type="checkbox" id="think" checked> 추론 과정 보기</label>
+    <!-- 답변 점검 : 최종 답 전에 같은 모델이 질문 · 도구 결과와 맞는지 한 번 더 확인 (처음 값은 config.json 의 agent.reflect) -->
+    <label title="답하기 전에 질문 · 도구 결과와 맞는지 한 번 더 확인합니다 (1~2초 더 걸림)"><input type="checkbox" id="reflect"> 답변 점검</label>
+    <label><input type="checkbox" id="think"> 추론 과정 보기</label>
     <button id="clear" type="button">새 대화</button>
   </header>
 
-  <!-- ② 도구 막대 : 웹 검색 켜기/끄기 · 참조할 검색 결과 수(1~20) · 이전 대화 참조 상태 -->
+  <!-- ② 도구 막대 : 왼쪽 = placement "toolbar" 스위치들, 오른쪽 = placement "welcome" 스위치의 켜짐/끔 배지
+       (둘 다 app.js 의 renderToolbar 가 채운다) -->
   <div id="toolbar">
     <div class="wrap">
-      <label title="대화 · 문서 · 이전 대화에 근거가 없으면 웹을 검색해 답합니다">
-        <input type="checkbox" id="web"> 웹 검색
-      </label>
-      <span class="range" id="rangeBox">
-        <input type="range" id="count" min="1" max="20" step="1" value="5">
-        <span>검색 결과 <b id="countLabel">5</b>개 참조</span>
-      </span>
+      <span class="switches" id="toolbarSwitches"></span>
       <span class="spacer"></span>
-      <span class="badge" id="dbBadge">이전 대화 참조 끔</span>
+      <span class="badges" id="badges"></span>
     </div>
   </div>
 
@@ -69,9 +67,8 @@
     <div class="wrap">
       <button id="attach" type="button" title="이미지 · 문서 첨부">+</button>
       <!-- + 버튼이 대신 눌러 주는 숨은 파일 선택 창.
-           accept 에 확장자와 MIME 을 함께 적어야 휴대폰에서도 문서가 보인다 -->
-      <input id="file" type="file" multiple hidden
-             accept="image/*,.pdf,.docx,.txt,.json,.md,application/pdf,text/plain,application/json,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+           accept 는 app.js 가 config 의 doc_ext 로 채운다 (확장자 + MIME 을 함께 적어야 휴대폰에서도 문서가 보인다) -->
+      <input id="file" type="file" multiple hidden accept="image/*">
       <textarea id="input" placeholder="메시지를 입력하세요..." autofocus></textarea>
       <button id="send" type="submit">전송</button>
     </div>
