@@ -43,7 +43,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;        /* 헤더 / 도구 막대 / 대화 / 입력 폼을 위에서 아래로 */
   font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -94,7 +94,7 @@ header button  { font-size: 13px; padding: 5px 10px; border: 1px solid var(--bor
 
 
 /* ===== 4. 대화 영역 · 첫 화면 ===== */
-#chat  { flex: 0.9 1 0; overflow-y: auto; padding: 20px; }   /* 남은 높이의 90%만 차지, 넘치면 스크롤 */
+#chat  { flex: 1 1 0; overflow-y: auto; padding: 20px; }   /* 남은 높이의 90%만 차지, 넘치면 스크롤 */
 .empty { text-align: center; color: var(--text-faint); margin-top: 15vh; }   /* 첫 화면 안내 */
 
 /* 첫 화면의 스위치 카드 (예: '이전 대화 기록 (PostgreSQL)') */

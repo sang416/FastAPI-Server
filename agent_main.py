@@ -68,7 +68,7 @@
   pip install -r requirements.txt
   brew install postgresql@17 && brew services start postgresql@17 && createdb chatbot
   ollama pull gemma4:latest          # tools 를 지원하는 모델이어야 한다
-  uvicorn agent_main:app --host 0.0.0.0 --port 8000 --reload
+  uvicorn agent_main:app --host 127.0.0.1 --port 8000 --reload
   → 브라우저에서 http://127.0.0.1:8000 접속
 """
 
