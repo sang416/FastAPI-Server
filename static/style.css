@@ -133,6 +133,10 @@ header button  { font-size: 13px; padding: 5px 10px; border: 1px solid var(--bor
 .assistant .bubble { background: var(--bg-panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 .meta  { font-size: 11px; color: var(--text-faint); margin-top: 6px; }   /* "3.2초 · 41.7 tok/s · DB 저장됨" */
 .error { color: var(--error); }
+.notice {                                    /* 서버 안내 (예: 모델이 이미지를 볼 수 없음) */
+  margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid #d29922;
+  background: rgba(210, 153, 34, .12); font-size: .9em;
+}
 
 
 /* ===== 6. 마크다운으로 렌더링된 답변 (app.js 의 renderMarkdown) ===== */

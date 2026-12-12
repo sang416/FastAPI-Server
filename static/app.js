@@ -8,7 +8,7 @@
                               description, requires, available, slider{label,min,max,default}|null }
      POST /api/chat       요청 { messages, think, reflect, session_id, switches{id:bool}, sliders{id:int} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {thinking} {content} {tool_call} {tool_result} {check} {error}
+                            {thinking} {content} {tool_call} {tool_result} {check} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
                             check       = { status: running | ok | revise | skipped, issues }
                             tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
@@ -69,6 +69,14 @@ const badges    = document.getElementById("badges");            // 도구 막대
    2. 상태
    ===================================================================== */
 let CFG = null;            // /api/config 응답 (10. 시작에서 채운다)
+
+// 로그인이 풀렸으면(서버가 401) 로그인 화면으로 보낸다 — 모든 fetch 에 적용
+const rawFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const res = await rawFetch(...args);
+  if (res.status === 401) location.href = "/login";
+  return res;
+};
 
 let history = [];          // 대화 기록 [{role, content, images?}] — 요청마다 통째로 서버에 보낸다
 let controller = null;     // 진행 중인 fetch 를 취소하기 위한 AbortController
@@ -754,6 +762,13 @@ async function send(text, images = [], docs = []) {
     });
 
     for await (const d of readNdjson(res)) {
+      if (d.notice) {                            // 서버가 보낸 안내 (예: 모델이 이미지를 볼 수 없음) → 답변 위에 표시
+        const note = document.createElement("div");
+        note.className = "notice";
+        note.textContent = d.notice;
+        answer.before(note);
+        continue;
+      }
       if (d.error) {                             // 서버가 보낸 오류
         showError(answer, d.error);
         continue;

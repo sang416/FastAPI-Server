@@ -46,6 +46,11 @@
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
+  GET  /login          비밀번호 입력 화면  /  POST /login 로그인  /  GET /logout 로그아웃
+
+[접속 비밀번호]  (11-0. 로그인)
+  APP_PASSWORD 환경변수나 .env 파일의 APP_PASSWORD=... 가 있으면 모든 주소에 로그인이 필요하다.
+  없으면 비밀번호 없이 열리지만, Cloudflare 터널을 거쳐 온 요청(Cf-Connecting-Ip 헤더)은 막는다.
 
 [/api/chat 가 보내는 NDJSON 이벤트]
   {"thinking": "..."}                     추론 조각 (think=true 일 때)
@@ -56,6 +61,7 @@
                                           files = uploads/ 에 저장한 파일 {name, original, size})
   {"check": {status, issues}}             답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)
+  {"notice": "..."}                       안내 (예: 지금 모델이 이미지를 볼 수 없어 이미지를 빼고 보냄)
   {"error": "..."}                        오류
   {"done": true, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}   끝
                                           dropped = 토큰 예산 때문에 빼고 보낸 옛 메시지 수
@@ -75,13 +81,19 @@
 # ──────────────────────────────────────────────────────────────
 # 0. 모듈 import
 # ──────────────────────────────────────────────────────────────
+import asyncio
 import base64
 import binascii
+import hashlib
+import hmac
 import io
 import json
 import os
 import re
+import struct
 import sys
+import time
+import zlib
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
@@ -91,8 +103,8 @@ from urllib.parse import urlparse
 
 import asyncpg                                  # PostgreSQL 비동기 드라이버
 import httpx                                    # Ollama 호출 (스트리밍)
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -619,6 +631,66 @@ async def ensure_ollama_context() -> None:
         print(f"[Ollama] 컨텍스트 확인 실패 (Ollama 가 꺼져 있나요?): {e!r}")
 
 
+# ── 8-1. 모델이 이미지를 정말 보는지 확인 ─────────────────────────
+# Ollama 의 capabilities 에 'vision' 이 있어도 실제로는 이미지를 버리는 모델이 있다
+# (예: 비전 부분이 빠진 MLX 변환 모델). 이런 모델에 이미지를 보내면 오류 없이 내용을 지어낸다.
+# → 처음 이미지가 들어올 때 단색 이미지 두 장으로 시험해 보고, 결과를 모델 이름별로 기억한다.
+VISION_PROBES = (((220, 30, 30), "red"), ((30, 60, 220), "blue"))   # (RGB, 정답) — 둘 다 맞혀야 통과
+vision_cache: dict[str, bool] = {}
+vision_lock = asyncio.Lock()
+
+
+def solid_png_b64(rgb: tuple[int, int, int], size: int = 64) -> str:
+    """한 가지 색으로 채운 PNG (base64). Pillow 없이 표준 라이브러리로 만든다."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + bytes(rgb) * size for _ in range(size))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return base64.b64encode(png).decode()
+
+
+async def model_sees_images(client: httpx.AsyncClient) -> bool:
+    """지금 모델(OLLAMA.model)이 이미지를 실제로 보는지. 처음 한 번만 시험하고 기억한다."""
+    async with vision_lock:
+        if OLLAMA.model in vision_cache:
+            return vision_cache[OLLAMA.model]
+        try:
+            r = await client.post(f"{OLLAMA.url}/api/show", json={"model": OLLAMA.model})
+            ok = "vision" in (r.json().get("capabilities") or [])
+            for rgb, color in VISION_PROBES if ok else ():
+                r = await client.post(f"{OLLAMA.url}/api/chat", json={
+                    "model": OLLAMA.model, "stream": False, "think": False,
+                    "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0},
+                    "messages": [{"role": "user", "images": [solid_png_b64(rgb)],
+                                  "content": "What single color fills this image? Answer with one English word."}]})
+                reply = r.json().get("message", {}).get("content", "").lower()
+                if color not in reply:
+                    print(f"[이미지] 시험 실패: {color} 이미지에 '{reply.strip()[:40]}' 라고 답함")
+                    ok = False
+                    break
+        except (httpx.HTTPError, ValueError) as e:
+            print(f"[이미지] 시험 실패, 이번에는 이미지를 그대로 보냅니다: {e!r}")
+            return True                              # 시험을 못 했을 때는 막지 않는다 (기억하지 않음)
+        vision_cache[OLLAMA.model] = ok
+        print(f"[이미지] {OLLAMA.model} : 이미지를 {'볼 수 있음' if ok else '볼 수 없음 → 이미지를 빼고 보냅니다'}")
+        return ok
+
+
+def no_vision_note(count: int) -> str:
+    """이미지를 볼 수 없는 모델에 이미지 대신 넣는 안내."""
+    return (f"[이미지 {count}장이 첨부되었지만, 지금 모델({OLLAMA.model})은 이미지를 볼 수 없어 전달되지 않았습니다. "
+            "이미지 내용을 추측하거나 지어내지 말고, 이미지를 볼 수 없다고 솔직히 말하세요.]")
+
+
+def strip_images(msg: dict) -> dict:
+    """메시지에서 images 를 빼고 그 자리에 안내 글을 붙인다."""
+    images = msg.pop("images", None)
+    if images:
+        msg["content"] = ((msg.get("content") or "") + "\n\n" + no_vision_note(len(images))).strip()
+    return msg
+
+
 # ──────────────────────────────────────────────────────────────
 # 9. 서버 시작 / 종료
 # ──────────────────────────────────────────────────────────────
@@ -640,12 +712,160 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title=OLLAMA.model, lifespan=lifespan)
 
 
+# ── 11-0. 로그인 (접속 비밀번호) ────────────────────────────────
+# Cloudflare Quick Tunnel 로 밖에 열면 주소를 아는 누구나 들어올 수 있다 → 앱이 직접 비밀번호를 묻는다.
+#   비밀번호 : APP_PASSWORD 환경변수 → 없으면 .env 파일의 APP_PASSWORD=...
+#   로그인하면 쿠키(비밀번호로 만든 HMAC)를 30일 동안 준다. 비밀번호를 바꾸면 모두 다시 로그인해야 한다.
+#   로그인 실패는 접속 IP 별로 LOGIN_MAX_FAILS 번까지 (LOGIN_WINDOW 초 동안) → 비밀번호 무작위 대입을 늦춘다.
+AUTH_COOKIE = "chat_auth"
+AUTH_MAX_AGE = 30 * 24 * 3600
+LOGIN_MAX_FAILS, LOGIN_WINDOW = 5, 600
+AUTH_OPEN_PATHS = {"/login", "/logout"}
+login_fails: dict[str, list[float]] = {}     # IP → 최근 실패 시각들
+
+
+def read_app_password() -> str:
+    if os.getenv("APP_PASSWORD"):
+        return os.environ["APP_PASSWORD"]
+    env_file = Path(__file__).parent / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and key.strip() == "APP_PASSWORD":
+                return value.strip().strip("\"'")
+    return ""
+
+
+APP_PASSWORD = read_app_password()
+AUTH_TOKEN = hmac.new(APP_PASSWORD.encode(), b"chatbot-login-v1", hashlib.sha256).hexdigest() if APP_PASSWORD else ""
+print("[로그인] " + ("접속 비밀번호 사용" if APP_PASSWORD else
+                     "APP_PASSWORD 가 없어 비밀번호 없이 엽니다 (Cloudflare 터널로 온 요청은 막음)"), flush=True)
+
+
+def client_ip(request: Request) -> str:
+    """실제 접속 IP. 터널을 거치면 request.client 는 127.0.0.1 이라 Cloudflare 가 붙인 헤더를 쓴다."""
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+
+
+def is_logged_in(request: Request) -> bool:
+    return hmac.compare_digest(request.cookies.get(AUTH_COOKIE, ""), AUTH_TOKEN)
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    """로그인하지 않은 요청 : 화면(/)은 로그인 화면으로 보내고, 그 밖(API · 파일)은 401."""
+    if not APP_PASSWORD:
+        if "cf-connecting-ip" in request.headers:
+            return JSONResponse({"detail": "서버에 APP_PASSWORD 를 설정해야 외부에서 접속할 수 있습니다."}, 403)
+        return await call_next(request)
+    if request.url.path in AUTH_OPEN_PATHS or is_logged_in(request):
+        return await call_next(request)
+    if request.method == "GET" and request.url.path == "/":
+        return RedirectResponse("/login", 303)
+    return JSONResponse({"detail": "로그인이 필요합니다."}, 401)
+
+
+LOGIN_HTML = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인</title><style>
+body{font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;background:#f4f5f7}
+form{background:#fff;padding:28px;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.08);width:min(320px,86vw)}
+h1{font-size:1.2em;margin:0 0 16px}input,button{width:100%;box-sizing:border-box;padding:10px;font-size:1em;border-radius:8px}
+input{border:1px solid #ccc;margin-bottom:12px}button{border:0;background:#2563eb;color:#fff;cursor:pointer}
+p{color:#c0392b;font-size:.9em;margin:0 0 12px}
+</style></head><body><form method="post" action="/login">
+<h1>__TITLE__</h1>__ERROR__
+<input type="password" name="password" placeholder="비밀번호" autofocus required autocomplete="current-password">
+<button type="submit">로그인</button></form></body></html>"""
+
+
+def login_page(error: str = "", status: int = 200) -> HTMLResponse:
+    html = LOGIN_HTML.replace("__TITLE__", "챗봇 로그인").replace("__ERROR__", f"<p>{error}</p>" if error else "")
+    return HTMLResponse(html, status, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_form(request: Request):
+    if not APP_PASSWORD or is_logged_in(request):
+        return RedirectResponse("/", 303)
+    return login_page()
+
+
+@app.post("/login")
+async def login(request: Request, password: str = Form("")):
+    if not APP_PASSWORD:
+        return RedirectResponse("/", 303)
+    ip, now = client_ip(request), time.monotonic()
+    fails = [t for t in login_fails.get(ip, []) if now - t < LOGIN_WINDOW]
+    if len(fails) >= LOGIN_MAX_FAILS:
+        login_fails[ip] = fails
+        return login_page(f"로그인 실패가 너무 많습니다. {LOGIN_WINDOW // 60}분 뒤에 다시 시도하세요.", 429)
+    if not hmac.compare_digest(password.encode(), APP_PASSWORD.encode()):
+        login_fails[ip] = fails + [now]
+        print(f"[로그인] 실패: {ip}", flush=True)
+        return login_page("비밀번호가 틀렸습니다.", 401)
+    login_fails.pop(ip, None)
+    resp = RedirectResponse("/", 303)
+    https = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
+    resp.set_cookie(AUTH_COOKIE, AUTH_TOKEN, max_age=AUTH_MAX_AGE, httponly=True, samesite="lax", secure=https)
+    return resp
+
+
+@app.get("/logout")
+async def logout():
+    resp = RedirectResponse("/login", 303)
+    resp.delete_cookie(AUTH_COOKIE)
+    return resp
+
+
 # ──────────────────────────────────────────────────────────────
 # 10. 에이전트 루프  (이 파일의 핵심)
 # ──────────────────────────────────────────────────────────────
 def to_ndjson(data: dict) -> str:
     """dict → NDJSON 한 줄."""
     return json.dumps(data, ensure_ascii=False) + "\n"
+
+
+HEARTBEAT_SEC = 5   # 이만큼 보낼 것이 없으면 빈 줄을 보낸다
+
+
+async def with_heartbeat(stream: AsyncIterator[str], interval: float = HEARTBEAT_SEC) -> AsyncIterator[str]:
+    """stream 이 interval 초 동안 아무것도 내지 않으면 빈 줄("\n")을 끼워 보낸다.
+    모델이 긴 프롬프트를 읽거나 도구 · 점검이 오래 걸리는 동안 연결이 조용하면
+    공유기 포트포워딩 · 모바일망 · 모바일 브라우저가 연결을 끊는다 → 화면에 'network error'.
+    화면(readNdjson)은 빈 줄을 건너뛰므로 다른 처리는 필요 없다.
+    (asyncio.wait 로 기다린다. wait_for 는 시간이 지나면 진행 중인 단계를 취소해 버린다)"""
+    it = stream.__aiter__()
+    pending: asyncio.Task | None = None
+    started, sent, finished = asyncio.get_running_loop().time(), 0, False
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(it.__anext__())
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield "\n"
+                continue
+            task, pending = pending, None
+            try:
+                chunk = task.result()
+            except StopAsyncIteration:
+                finished = True
+                return
+            sent += len(chunk.encode())
+            yield chunk
+    finally:
+        if not finished:   # 끝까지 보내기 전에 연결이 끊김 → 언제 · 얼마나 보냈는지 남긴다 (원인 찾기용)
+            elapsed = asyncio.get_running_loop().time() - started
+            print(f"[chat] 연결 끊김: {elapsed:.0f}초 뒤, {sent:,} bytes 보낸 상태", flush=True)
+        # 브라우저가 연결을 끊은 경우 : 기다리던 단계를 취소하고 생성기를 닫는다 (Ollama 호출도 함께 정리된다)
+        if pending is not None and not pending.done():
+            pending.cancel()
+            try:
+                await pending
+            except (asyncio.CancelledError, StopAsyncIteration):
+                pass
+        await stream.aclose()
 
 
 def build_payload(messages: list[dict], req: ChatRequest) -> dict:
@@ -711,11 +931,17 @@ def check_input(conversation: list[dict], turn_start: int, draft: str) -> str:
         parts.append("[이전 대화]\n" + "\n".join(
             f"{'사용자' if m['role'] == 'user' else '어시스턴트'}: {clip(m.get('content') or '', 500)}" for m in before))
     parts.append("[질문]\n" + question.get("content", "")
-                 + (f"\n(사용자가 이미지 {len(question['images'])}장을 함께 보냄)" if question.get("images") else ""))
+                 + (f"\n(사용자가 이미지 {len(question['images'])}장을 함께 보냄 — 이 메시지에 첨부됨)" if question.get("images") else ""))
     parts.append("[도구 결과]\n" + ("\n\n".join(
         f"- {m['tool_name']}:\n{clip(m['content'], AGENT.check_tool_chars)}" for m in tools) or "(이번 질문에서 부른 도구 없음)"))
     parts.append("[답변 초안]\n" + draft)
     return "\n\n".join(parts)
+
+
+def check_images(conversation: list[dict], turn_start: int) -> list[str]:
+    """점검자에게도 보여 줄 이미지 : 이번 질문과 이번 질문의 도구 결과에 붙은 이미지.
+    (점검자가 이미지를 못 보면 '답변자도 못 봤다'고 잘못 판단해 멀쩡한 답을 고치게 만든다)"""
+    return [img for m in conversation[turn_start:] if m["role"] in ("user", "tool") for img in m.get("images") or []]
 
 
 async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
@@ -725,10 +951,12 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
     tool_list = "\n".join(f"- {t['function']['name']}: {t['function']['description'].splitlines()[0]}"
                           for t in enabled_tools(req)) or "(없음)"
     system = render_prompt(CONFIG.prompts.check).replace("{tools}", tool_list)
+    user = {"role": "user", "content": check_input(conversation, turn_start, draft)}
+    if images := check_images(conversation, turn_start):
+        user["images"] = images
     payload = {"model": OLLAMA.model, "stream": False, "think": False, "format": CHECK_SCHEMA,
                "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0},
-               "messages": [{"role": "system", "content": system},
-                            {"role": "user", "content": check_input(conversation, turn_start, draft)}]}
+               "messages": [{"role": "system", "content": system}, user]}
     try:
         resp = await client.post(f"{OLLAMA.url}/api/chat", json=payload)
         resp.raise_for_status()
@@ -771,9 +999,17 @@ async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
     dropped = 0                     # 토큰 예산 때문에 빼고 보낸 옛 메시지 수
     retried_empty = False           # 빈 답 때문에 다시 부른 적이 있는지 (한 번만 다시 부른다)
     can_save = bool(db_pool and req.session_id)
+    sees_images: bool | None = None # 모델이 이미지를 보는지 (이미지가 처음 나올 때 확인한다)
 
     try:
         async with httpx.AsyncClient(timeout=None) as client:
+            # 이미지를 볼 수 없는 모델이면 이미지를 빼고 '볼 수 없다'는 안내를 넣는다 → 내용을 지어내지 않게
+            if any(m.get("images") for m in conversation):
+                sees_images = await model_sees_images(client)
+                if not sees_images:
+                    conversation = [strip_images(m) for m in conversation]
+                    yield to_ndjson({"notice": f"지금 모델({OLLAMA.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
+                                               "이미지를 보려면 config.json 의 ollama.model 을 비전 모델로 바꾸세요."})
             for step in range(1, AGENT.max_steps + 1):
                 # ① 모델 호출 ------------------------------------------------
                 history, dropped = fit_history(conversation, turn_start)
@@ -852,6 +1088,10 @@ async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
                     tool_msg = {"role": "tool", "tool_name": name, "content": result.text}
                     if result.images:
                         tool_msg["images"] = [b64 for _, b64 in result.images]
+                        if sees_images is None:
+                            sees_images = await model_sees_images(client)
+                        if not sees_images:
+                            strip_images(tool_msg)
                     conversation.append(tool_msg)
 
             # max_steps 를 다 쓰도록 최종 답변이 나오지 않은 경우 (점검 뒤 고친 답이 안 나왔으면 처음 답변을 남긴다)
@@ -910,7 +1150,7 @@ async def ui_config():
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    return StreamingResponse(stream_agent(req), media_type="application/x-ndjson")
+    return StreamingResponse(with_heartbeat(stream_agent(req)), media_type="application/x-ndjson")
 
 
 @app.post("/api/upload")
