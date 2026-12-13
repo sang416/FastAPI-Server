@@ -88,6 +88,7 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import os
 import re
 import struct
@@ -120,6 +121,30 @@ except ImportError:
     PILImage = None
 
 from config import BASE_DIR, CONFIG, TOOL_SEP, McpServerConfig, load_mcp_servers, tool_full_name
+
+
+# 로그 앞에 시각을 붙인다 :  "2026-12-12 14:03:05 INFO:     112.158.x.x:0 - "POST /api/chat ..." 200 OK"
+LOG_TIME_FMT = "%Y-%m-%d %H:%M:%S"
+
+
+def log(*args, **kwargs) -> None:
+    """print 와 같지만 앞에 시각을 붙인다 (uvicorn 로그와 같은 모양)."""
+    print(time.strftime(LOG_TIME_FMT), *args, **kwargs)
+
+
+def add_time_to_uvicorn_logs() -> None:
+    """uvicorn 이 이미 달아 둔 로그 형식(INFO: ... · 접속 로그) 앞에 %(asctime)s 를 붙인다.
+    uvicorn 은 이 파일을 불러오기 전에 로그 설정을 마치므로, 여기서 바꿔도 그대로 적용된다 (--reload 포함)."""
+    for name in ("uvicorn", "uvicorn.access"):
+        for handler in logging.getLogger(name).handlers:
+            old = handler.formatter
+            if old is None or "%(asctime)s" in old._fmt:
+                continue
+            handler.setFormatter(type(old)(fmt="%(asctime)s " + old._fmt, datefmt=LOG_TIME_FMT,
+                                           use_colors=getattr(old, "use_colors", None)))
+
+
+add_time_to_uvicorn_logs()
 
 
 # ──────────────────────────────────────────────────────────────
@@ -196,9 +221,9 @@ async def connect_db() -> asyncpg.Pool | None:
         async with pool.acquire() as conn:
             await conn.execute(DB_SCHEMA)
     except Exception as e:
-        print(f"[DB] 연결 실패 → 대화 저장 · 이전 대화 참조 꺼짐: {e!r}")
+        log(f"[DB] 연결 실패 → 대화 저장 · 이전 대화 참조 꺼짐: {e!r}")
         return None
-    print(f"[DB] PostgreSQL 연결됨: {DB.url}")
+    log(f"[DB] PostgreSQL 연결됨: {DB.url}")
     return pool
 
 
@@ -252,7 +277,7 @@ async def save_turn(req: ChatRequest, answer: str, meta: dict) -> None:
                  (req.session_id, "assistant", answer, json.dumps(meta, ensure_ascii=False))],
             )
     except Exception as e:
-        print(f"[DB] 저장 실패: {e!r}")
+        log(f"[DB] 저장 실패: {e!r}")
 
 
 # ──────────────────────────────────────────────────────────────
@@ -283,7 +308,7 @@ async def connect_mcp_servers(stack: AsyncExitStack) -> None:
             client = await stack.enter_async_context(Client(server_params(cfg)))
             listed = await client.list_tools()
         except Exception as e:                       # 서버 하나가 실패해도 나머지는 계속
-            print(f"[MCP] '{sname}' 연결 실패: {e!r}")
+            log(f"[MCP] '{sname}' 연결 실패: {e!r}")
             continue
 
         mcp_clients[sname] = client
@@ -298,7 +323,7 @@ async def connect_mcp_servers(stack: AsyncExitStack) -> None:
                     "parameters": t.input_schema or {"type": "object", "properties": {}},
                 },
             })
-        print(f"[MCP] '{sname}' 연결됨: {[t.name for t in listed.tools]}")
+        log(f"[MCP] '{sname}' 연결됨: {[t.name for t in listed.tools]}")
 
 
 def switch_available(sname: str) -> bool:
@@ -560,7 +585,7 @@ async def build_system_prompt(req: ChatRequest) -> str:
             try:
                 part += "\n" + await load_memory(req.session_id)
             except Exception as e:
-                print(f"[DB] 이전 대화 불러오기 실패: {e!r}")
+                log(f"[DB] 이전 대화 불러오기 실패: {e!r}")
         parts.append(part)
     if CONFIG.prompts.system_tail:
         parts.append(render_prompt(CONFIG.prompts.system_tail))
@@ -626,9 +651,9 @@ async def ensure_ollama_context() -> None:
         if ctx and ctx != OLLAMA.num_ctx:
             async with httpx.AsyncClient(timeout=30) as client:
                 await client.post(f"{OLLAMA.url}/api/generate", json={"model": OLLAMA.model, "keep_alive": 0})
-            print(f"[Ollama] {OLLAMA.model} 컨텍스트 {ctx} → {OLLAMA.num_ctx} 로 바꾸기 위해 모델을 내렸습니다.")
+            log(f"[Ollama] {OLLAMA.model} 컨텍스트 {ctx} → {OLLAMA.num_ctx} 로 바꾸기 위해 모델을 내렸습니다.")
     except httpx.HTTPError as e:
-        print(f"[Ollama] 컨텍스트 확인 실패 (Ollama 가 꺼져 있나요?): {e!r}")
+        log(f"[Ollama] 컨텍스트 확인 실패 (Ollama 가 꺼져 있나요?): {e!r}")
 
 
 # ── 8-1. 모델이 이미지를 정말 보는지 확인 ─────────────────────────
@@ -666,14 +691,14 @@ async def model_sees_images(client: httpx.AsyncClient) -> bool:
                                   "content": "What single color fills this image? Answer with one English word."}]})
                 reply = r.json().get("message", {}).get("content", "").lower()
                 if color not in reply:
-                    print(f"[이미지] 시험 실패: {color} 이미지에 '{reply.strip()[:40]}' 라고 답함")
+                    log(f"[이미지] 시험 실패: {color} 이미지에 '{reply.strip()[:40]}' 라고 답함")
                     ok = False
                     break
         except (httpx.HTTPError, ValueError) as e:
-            print(f"[이미지] 시험 실패, 이번에는 이미지를 그대로 보냅니다: {e!r}")
+            log(f"[이미지] 시험 실패, 이번에는 이미지를 그대로 보냅니다: {e!r}")
             return True                              # 시험을 못 했을 때는 막지 않는다 (기억하지 않음)
         vision_cache[OLLAMA.model] = ok
-        print(f"[이미지] {OLLAMA.model} : 이미지를 {'볼 수 있음' if ok else '볼 수 없음 → 이미지를 빼고 보냅니다'}")
+        log(f"[이미지] {OLLAMA.model} : 이미지를 {'볼 수 있음' if ok else '볼 수 없음 → 이미지를 빼고 보냅니다'}")
         return ok
 
 
@@ -738,7 +763,7 @@ def read_app_password() -> str:
 
 APP_PASSWORD = read_app_password()
 AUTH_TOKEN = hmac.new(APP_PASSWORD.encode(), b"chatbot-login-v1", hashlib.sha256).hexdigest() if APP_PASSWORD else ""
-print("[로그인] " + ("접속 비밀번호 사용" if APP_PASSWORD else
+log("[로그인] " + ("접속 비밀번호 사용" if APP_PASSWORD else
                      "APP_PASSWORD 가 없어 비밀번호 없이 엽니다 (Cloudflare 터널로 온 요청은 막음)"), flush=True)
 
 
@@ -802,7 +827,7 @@ async def login(request: Request, password: str = Form("")):
         return login_page(f"로그인 실패가 너무 많습니다. {LOGIN_WINDOW // 60}분 뒤에 다시 시도하세요.", 429)
     if not hmac.compare_digest(password.encode(), APP_PASSWORD.encode()):
         login_fails[ip] = fails + [now]
-        print(f"[로그인] 실패: {ip}", flush=True)
+        log(f"[로그인] 실패: {ip}", flush=True)
         return login_page("비밀번호가 틀렸습니다.", 401)
     login_fails.pop(ip, None)
     resp = RedirectResponse("/", 303)
@@ -857,7 +882,7 @@ async def with_heartbeat(stream: AsyncIterator[str], interval: float = HEARTBEAT
     finally:
         if not finished:   # 끝까지 보내기 전에 연결이 끊김 → 언제 · 얼마나 보냈는지 남긴다 (원인 찾기용)
             elapsed = asyncio.get_running_loop().time() - started
-            print(f"[chat] 연결 끊김: {elapsed:.0f}초 뒤, {sent:,} bytes 보낸 상태", flush=True)
+            log(f"[chat] 연결 끊김: {elapsed:.0f}초 뒤, {sent:,} bytes 보낸 상태", flush=True)
         # 브라우저가 연결을 끊은 경우 : 기다리던 단계를 취소하고 생성기를 닫는다 (Ollama 호출도 함께 정리된다)
         if pending is not None and not pending.done():
             pending.cancel()
@@ -963,7 +988,7 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
         verdict = json.loads(resp.json()["message"]["content"])
         issues = str(verdict.get("issues") or "").strip()
     except Exception as e:
-        print(f"[점검] 실패, 초안을 그대로 씁니다: {e!r}")
+        log(f"[점검] 실패, 초안을 그대로 씁니다: {e!r}")
         return {"status": "skipped", "issues": ""}
     if issues.lower() in ("none", "없음", "-"):                    # '문제 없음'을 글로 적는 경우
         issues = ""

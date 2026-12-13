@@ -879,6 +879,17 @@ fileInput.addEventListener("change", async () => {
   input.focus();
 });
 
+// 클립보드 붙여넣기 : 이미지가 있으면 첨부 (스크린샷, '이미지 복사' 등)
+//   글(text/plain)도 함께 있으면 글 붙여넣기로 둔다 — 엑셀 · 워드에서 복사하면 글과 함께 그림판이 딸려 오기 때문
+input.addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  if (!data || data.getData("text/plain")) return;
+  const images = [...data.files].filter((f) => f.type.startsWith("image/"));
+  if (!images.length) return;
+  e.preventDefault();
+  addFiles(images);
+});
+
 // 새 대화 : 진행 중인 요청을 취소하고 기록과 화면을 비운다
 clearBtn.addEventListener("click", () => {
   controller?.abort();
@@ -889,6 +900,18 @@ clearBtn.addEventListener("click", () => {
   sessionId = newSessionId();                    // 새 대화는 DB 에서도 새 묶음으로 저장
   if (CFG) renderWelcome("새 대화를 시작하세요.");
   input.focus();
+});
+
+// 새 대화 단축키 (버튼을 누른 것과 같다)
+//   Ctrl + N         : 맥용 (맥에서는 ⌘N 이 새 창이라 Ctrl+N 이 비어 있다)
+//   Ctrl + Shift + O : Windows 용 (Windows 브라우저는 Ctrl+N 을 먼저 가로채 새 창을 연다)
+//   e.code 로 본다 — 한글 입력 중이면 e.key 가 'ㅜ' · 'ㅐ' 로 오기 때문
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((!e.shiftKey && e.code === "KeyN") || (e.shiftKey && e.code === "KeyO")) {
+    e.preventDefault();
+    clearBtn.click();
+  }
 });
 
 
