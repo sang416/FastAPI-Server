@@ -1,0 +1,23 @@
+"""
+챗봇 서버의 부품들.  agent_main.py(웹 주소)가 이것들을 조립한다.
+
+  질문 하나가 지나가는 순서
+    agent_main.py → agent.py → prompts.py (시스템 프롬프트)
+                             → tokens.py  (컨텍스트에 맞게 줄이기)
+                             → ollama.py  (모델 호출)
+                             → mcp_hub.py → tool_result.py (도구 실행 → 결과 변환)
+                             → review.py  (답변 점검, 켰을 때만)
+                             → database.py (저장)
+
+  고치고 싶은 것          볼 파일
+  ─────────────────────  ──────────────────────────────────
+  답변하는 순서 · 규칙     agent.py
+  모델 호출 · 오류 · 시간   ollama.py
+  도구 켜기/끄기 · 실행    mcp_hub.py
+  도구의 이미지 · 파일     tool_result.py · uploads.py
+  대화가 길 때 줄이는 법   tokens.py
+  모델에게 주는 안내       prompts.py (글 자체는 config.json · mcp_servers.json)
+  답변 점검               review.py
+  대화 저장 · 이전 대화    database.py
+  비밀번호                auth.py
+"""

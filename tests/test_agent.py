@@ -1,0 +1,170 @@
+"""chatbot/agent.py : 가짜 Ollama · 가짜 MCP · 가짜 DB 로 질문 하나를 끝까지 돌려 본다."""
+
+import asyncio
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+from mcp_types import TextContent
+
+from chatbot import agent, mcp_hub
+from chatbot.database import db
+from chatbot.mcp_hub import hub
+from chatbot.schema import ChatRequest
+from config import CONFIG
+
+READ, SEARCH = "docs__read_document", "web__search"
+
+
+def say(text):
+    return [{"message": {"content": text}}, {"done": True}]
+
+
+def use(*names):
+    return [{"message": {"tool_calls": [{"function": {"name": n, "arguments": {}}} for n in names]}}, {"done": True}]
+
+
+class BrokenStream(httpx.AsyncByteStream):
+    """글 한 조각을 보낸 뒤 끊기는 응답."""
+    async def __aiter__(self):
+        yield json.dumps({"message": {"content": "앞부분"}}).encode() + b"\n"
+        raise httpx.ReadError("끊김")
+
+
+class FakeMcpClient:
+    def __init__(self, delay=0):
+        self.delay, self.calls = delay, []
+
+    async def call_tool(self, name, args):
+        self.calls.append(name)
+        await asyncio.sleep(self.delay)
+        return SimpleNamespace(is_error=False, content=[TextContent(type="text", text="결과")], structured_content=None)
+
+
+class FakePool:
+    """저장한 내용을 모은다. broken 이면 연결부터 실패한다."""
+    def __init__(self, broken=False):
+        self.broken, self.saved = broken, []
+
+    def acquire(self):
+        if self.broken:
+            raise OSError("DB 끊김")
+        return self
+
+    def transaction(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def execute(self, *_):
+        pass
+
+    async def executemany(self, _sql, rows):
+        self.saved += rows
+
+    async def fetch(self, *_):
+        return []
+
+
+class AgentTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.mcp = FakeMcpClient()
+        hub.clients.update(docs=self.mcp, web=self.mcp)
+        for name in (READ, SEARCH):
+            hub.routes[name] = tuple(name.split("__"))
+            hub.tools.append({"type": "function", "function": {"name": name, "description": "", "parameters": {}}})
+        self.addCleanup(hub.clear)
+        db.pool = self.pool = FakePool()
+        self.addCleanup(setattr, db, "pool", None)
+
+    async def ask(self, *replies, reflect=False):
+        """replies : 모델이 차례로 낼 응답. 마지막 것은 되풀이된다.  이벤트 목록을 돌려준다."""
+        self.requests = []
+
+        def ollama(request):
+            self.requests.append(json.loads(request.content))
+            reply = replies[min(len(self.requests), len(replies)) - 1]
+            if isinstance(reply, Exception):
+                raise reply
+            if isinstance(reply, list):
+                return httpx.Response(200, text="".join(json.dumps(c) + "\n" for c in reply))
+            if isinstance(reply, dict):
+                return httpx.Response(200, json=reply)
+            return httpx.Response(200, stream=reply)
+
+        real = httpx.AsyncClient
+        with patch.object(agent.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(ollama))):
+            req = ChatRequest(messages=[{"role": "user", "content": "질문"}], session_id="s", reflect=reflect)
+            return [json.loads(line) async for line in agent.stream_agent(req)]
+
+    def tool_names(self, i):
+        return [t["function"]["name"] for t in self.requests[i].get("tools", [])]
+
+    async def test_answer_is_saved(self):
+        events = await self.ask(use(READ), say("답"))
+        self.assertTrue(events[-1]["done"] and events[-1]["saved"])
+        self.assertEqual([row[2] for row in self.pool.saved], ["질문", "답"])
+
+    async def test_document_can_be_read_more_than_three_times(self):
+        await self.ask(*[use(READ)] * 5, say("답"))
+        self.assertEqual(self.mcp.calls, ["read_document"] * 5)
+
+    async def test_web_search_stops_at_limit(self):
+        limit = CONFIG.agent.tool_limits[SEARCH]
+        events = await self.ask(use(*[SEARCH] * (limit + 1)), say("답"))
+        self.assertEqual(len(self.mcp.calls), limit)
+        self.assertTrue([e for e in events if "tool_result" in e][-1]["tool_result"]["error"])
+        self.assertEqual(self.tool_names(1), [READ])          # 다 쓴 도구는 더 보여 주지 않는다
+
+    async def test_last_step_has_no_tools_so_model_must_answer(self):
+        steps = CONFIG.agent.max_steps
+        events = await self.ask(*[use(READ)] * (steps - 1), say("답"))
+        self.assertEqual(self.tool_names(steps - 1), [])
+        self.assertEqual(events[-1]["steps"], steps)
+        self.assertTrue(events[-1]["saved"])
+
+    async def test_error_in_the_middle_of_stream(self):
+        for reply in ([{"message": {"content": "앞"}}, {"error": "out of memory"}],   # 오류 조각
+                      BrokenStream(),                                                  # 연결 끊김
+                      [{"message": {"content": "앞"}}],                                # done 없이 끝남
+                      httpx.ReadTimeout("느림"), httpx.ConnectError("꺼짐")):
+            with self.subTest(reply=reply):
+                events = await self.ask(reply)
+                self.assertIn("error", events[-1])
+                self.assertEqual(self.pool.saved, [])
+
+    async def test_empty_answer_is_an_error_and_not_saved(self):
+        events = await self.ask(say(""))
+        self.assertEqual(len(self.requests), 2)               # 한 번 다시 불러 본다
+        self.assertIn("error", events[-2])
+        self.assertFalse(events[-1]["saved"])
+        self.assertEqual(self.pool.saved, [])
+
+    async def test_failed_save_is_reported(self):
+        self.pool.broken = True
+        events = await self.ask(say("답"))
+        self.assertIs(events[-1]["saved"], False)
+
+    async def test_slow_tool_times_out(self):
+        self.mcp.delay = 5
+        with patch.object(mcp_hub.AGENT, "tool_timeout_sec", 0.05):
+            events = await self.ask(use(READ), say("답"))
+        self.assertTrue(next(e for e in events if "tool_result" in e)["tool_result"]["error"])
+        self.assertTrue(events[-1]["saved"])
+
+    async def test_review_rewrites_answer(self):
+        verdict = {"message": {"content": json.dumps({"issues": "틀림", "ok": False})}}
+        await self.ask(say("초안"), verdict, say("고친 답"), reflect=True)
+        self.assertEqual(self.pool.saved[-1][2], "고친 답")
+
+    async def test_draft_is_kept_when_rewrite_is_empty(self):
+        verdict = {"message": {"content": json.dumps({"issues": "틀림", "ok": False})}}
+        events = await self.ask(say("초안"), verdict, say(""), reflect=True)
+        self.assertEqual(self.pool.saved[-1][2], "초안")
+        self.assertEqual(events[-2], {"content": "초안"})

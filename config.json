@@ -12,7 +12,9 @@
       "                     (num_ctx - max_history_tokens 가 시스템 프롬프트 · 도구 설명 · 답변 몫)",
       "토큰 수는 어림값 : ASCII 는 ascii_chars_per_token 글자당 1토큰, 한글 등은 글자당 non_ascii_tokens_per_char 토큰",
       "                  (gemma4 실측: 일반 글은 실제보다 20~30% 많게, JSON·URL 은 20% 적게 잡힌다)",
-      "image_tokens       : 이미지 한 장의 토큰 수 (gemma4 실측 약 540)"
+      "image_tokens       : 이미지 한 장의 토큰 수 (gemma4 실측 약 540)",
+      "answer_tokens      : 답변(추론 포함) 몫으로 비워 둘 토큰 수. 도구 결과가 많아 이 자리를 침범하면 오래된 결과부터 줄여 보낸다",
+      "read_timeout_sec   : 모델이 이 시간(초) 동안 아무것도 보내지 않으면 멈춘 것으로 보고 오류를 낸다 (모델을 처음 올리는 시간 포함)"
     ],
     "url": "http://localhost:11434",
     "model": "qwen4:35b-a3b-nvfp4",
@@ -20,22 +22,26 @@
     "max_history_tokens": 16000,
     "ascii_chars_per_token": 4,
     "non_ascii_tokens_per_char": 1.0,
-    "image_tokens": 550
+    "image_tokens": 550,
+    "answer_tokens": 4096,
+    "read_timeout_sec": 300
   },
 
   "agent": {
-    "_설명": "max_steps: 한 질문에서 모델 호출 최대 횟수 / max_tool_chars: 도구 결과를 모델에 넘길 때 자르는 길이 / tool_preview_chars: 화면 '도구 사용' 상자에 보일 길이 / max_tool_images: 도구 결과 하나에서 모델에 넘길 이미지 최대 수 (이미지 하나 ≈ image_tokens 토큰) / reflect: '답변 점검' 체크박스의 처음 값 (최종 답 전에 같은 모델이 한 번 더 확인) / check_tool_chars: 점검할 때 도구 결과 하나를 보여 줄 길이 / blocked_tools: 항상 막을 도구 (예: \"fs__write_file\")",
+    "_설명": "max_steps: 한 질문에서 모델 호출 최대 횟수 (마지막 한 번은 도구 없이 답하게 한다) / max_tool_chars: 도구 결과를 모델에 넘길 때 자르는 길이 / tool_preview_chars: 화면 '도구 사용' 상자에 보일 길이 / max_tool_images: 도구 결과 하나에서 모델에 넘길 이미지 최대 수 (이미지 하나 ≈ image_tokens 토큰) / reflect: '답변 점검' 체크박스의 처음 값 (최종 답 전에 같은 모델이 한 번 더 확인) / check_tool_chars: 점검할 때 도구 결과 하나를 보여 줄 길이 / blocked_tools: 항상 막을 도구 (예: \"fs__write_file\") / tool_limits: 한 답변에서 부를 수 있는 최대 횟수를 도구별로 정한다 (안 적은 도구는 제한 없음 — max_steps 안에서) / tool_timeout_sec: 도구 하나가 이 시간(초) 안에 안 끝나면 멈춘다. 답변 점검은 한 답변에 1번만 한다",
     "max_steps": 8,
     "max_tool_chars": 8000,
     "tool_preview_chars": 500,
     "max_tool_images": 4,
-    "reflect": true,
+    "reflect": false,
     "check_tool_chars": 3000,
-    "blocked_tools": []
+    "blocked_tools": [],
+    "tool_limits": {"web__search": 3},
+    "tool_timeout_sec": 60
   },
 
   "upload": {
-    "_설명": "채팅창에서 첨부한 문서. agent_main.py(저장)와 mcp_servers/docs.py(읽기)가 함께 쓴다. attach_mark: 사용자 메시지 끝에 붙는 첨부 목록의 머리말",
+    "_설명": "채팅창에서 첨부한 문서. chatbot/uploads.py(저장)와 mcp_servers/docs.py(읽기)가 함께 쓴다. attach_mark: 사용자 메시지 끝에 붙는 첨부 목록의 머리말",
     "dir": "uploads",
     "doc_ext": [".pdf", ".docx", ".txt", ".json", ".md"],
     "max_mb": 20,
@@ -43,7 +49,7 @@
   },
 
   "database": {
-    "_설명": "대화 기록 저장소. memory_*: '이전 대화 참조'를 켰을 때 시스템 프롬프트에 넣을 최근 메시지 수 · 메시지당 글자 수",
+    "_설명": "대화 기록 저장소. memory_*: 시스템 프롬프트에 넣을 최근 메시지 수 · 메시지당 글자 수",
     "url": "postgresql:///chatbot",
     "memory_messages": 20,
     "memory_msg_chars": 400
@@ -82,6 +88,7 @@
     "system": [
       "You are a helpful assistant that can use tools.",
       "사용자가 한국어로 물으면 한국어로 답하세요.",
+      "한국어로 답할 때는 중국어 · 한자(예: 防寒, 预计) · 불필요한 영어 단어를 섞지 말고 자연스러운 한국어 단어로 쓰세요. 고유명사 · 전문용어 · 사용자가 요청한 표기는 예외입니다.",
       "도구가 필요할 때만 호출하고, 도구 결과를 근거로 답하세요.",
       "답하기 전에 먼저 쓸 수 있는 도구 목록을 살펴보세요. 도구로 알 수 있는 정보(현재 시각 · 날짜, 파일 내용, 최신 정보 등)는 추측하거나 기억 · 앞선 답변 · 이전 대화 기록에서 가져오지 말고, 물을 때마다 도구를 새로 호출해 확인하세요.",
       "사용자가 앞선 답이 틀렸다고 하거나 같은 질문을 다시 하면, 같은 답을 되풀이하지 말고 도구로 다시 확인하세요.",
@@ -101,6 +108,7 @@
       "3. 아래 도구로 확인했어야 할 정보(현재 시각 · 날짜, 최신 정보, 파일 내용 등)를 도구 없이 추측했다.",
       "4. 웹 검색 결과를 근거로 썼는데 출처 목록에 전체 URL 이 없다.",
       "5. 이미지가 첨부되어 있다면(답변 작성자도 같은 이미지를 봅니다) 초안이 이미지에 없는 내용을 지어냈거나 이미지와 다르게 말했다.",
+      "6. 한국어 답변에 중국어 · 한자 단어(예: 防寒, 预计)나 한국어로 써도 되는 영어 단어(예: OUTER)가 섞였다. 고유명사 · 전문용어 · 사용자가 요청한 표기는 문제로 보지 마세요.",
       "말투 · 길이 · 형식 같은 사소한 것, 일반 상식으로 충분한 답은 문제로 보지 마세요. 이미지는 직접 보고 판단하고, '이미지를 볼 수 없었을 것'이라고 짐작하지 마세요.",
       "먼저 issues 에 문제를 적고(없으면 빈 문자열), issues 에 문제를 하나라도 적었다면 ok 는 false 입니다.",
       "요청을 받은 시각: {now}",

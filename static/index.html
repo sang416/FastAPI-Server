@@ -6,14 +6,14 @@
     밑줄 두 개로 감싼 자리표시자 두 가지를 바꿔 넣는다.
     (이 주석 안에는 일부러 밑줄을 빼고 적었다. 적으면 주석까지 바뀐다)
       MODEL    → 모델 이름 (예: gemma4:latest)
-      VERSION  → style.css · app.js 의 수정 시각
+      VERSION  → static/ 파일 중 가장 최근 수정 시각
                  (파일을 고치면 주소가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
-  - 모양은 style.css, 동작은 app.js 에 있다.
+  - 모양은 style.css, 동작은 js/ 에 있다 (파일별 역할은 js/app.js 맨 위).
   - 화면 구성 (위 → 아래)
       ① 헤더      : 제목 · 모델 배지 · 답변 점검 · 추론 과정 보기 · 새 대화
-      ② 도구 막대  : 스위치 · 슬라이더 · 상태 배지 — 내용은 app.js 가 /api/config 의
+      ② 도구 막대  : 스위치 · 슬라이더 · 상태 배지 — 내용은 js/switches.js 가 /api/config 의
                     스위치 목록(mcp_servers.json)으로 채운다
-      ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — app.js 의 renderWelcome)
+      ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — js/switches.js 의 renderWelcome)
       ④ 입력 폼    : 첨부 미리보기 · + 버튼 · 입력창 · 전송
 -->
 <html lang="ko">
@@ -45,7 +45,7 @@
   </header>
 
   <!-- ② 도구 막대 : 왼쪽 = placement "toolbar" 스위치들, 오른쪽 = placement "welcome" 스위치의 켜짐/끔 배지
-       (둘 다 app.js 의 renderToolbar 가 채운다) -->
+       (둘 다 js/switches.js 의 renderToolbar 가 채운다) -->
   <div id="toolbar">
     <div class="wrap">
       <span class="switches" id="toolbarSwitches"></span>
@@ -75,6 +75,11 @@
   </form>
 
   <!-- 이 앱의 동작 (DOM 이 다 만들어진 뒤 실행되도록 body 맨 끝에 둔다) -->
-  <script src="/static/app.js?v=__VERSION__"></script>
+  <script src="/static/js/state.js?v=__VERSION__"></script>
+  <script src="/static/js/bubbles.js?v=__VERSION__"></script>
+  <script src="/static/js/markdown.js?v=__VERSION__"></script>
+  <script src="/static/js/attachments.js?v=__VERSION__"></script>
+  <script src="/static/js/switches.js?v=__VERSION__"></script>
+  <script src="/static/js/app.js?v=__VERSION__"></script>
 </body>
 </html>

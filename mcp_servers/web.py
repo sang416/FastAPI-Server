@@ -7,7 +7,7 @@ MCP 서버 'web' : 웹 전체 검색  (화면의 '웹 검색' 스위치를 켰�
 
 - ddgs 로 여러 검색 엔진을 API 키 없이 쓴다. 같은 요청도 가끔 '결과 없음'이 나므로
   config.json 의 tools.web.attempts 에 적힌 (엔진, 지역)을 차례로 바꿔 가며 시도한다.
-- max_results 는 agent_main.py 가 화면 슬라이더 값으로 덮어써서 보낸다.
+- 한 답변에서 부를 수 있는 횟수는 config.json 의 agent.tool_limits 가 정한다.
 """
 
 import time
@@ -59,7 +59,7 @@ def _format_results(query: str, results: list[dict]) -> str:
 
 
 @mcp.tool()
-def search(query: str, max_results: int = 5) -> str:
+def search(query: str, max_results: int = 10) -> str:
     """웹 전체를 검색해 상위 결과의 제목 · 주소 · 요약을 돌려준다.
     대화 · 첨부 문서 · 이전 대화 기록에 근거가 없거나 최신 정보가 필요할 때 사용한다.
     query 는 핵심 단어 위주로 짧게 쓴다 (예: '2026 노벨 물리학상 수상자')."""

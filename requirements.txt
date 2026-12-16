@@ -4,7 +4,7 @@ uvicorn
 httpx
 python-multipart          # /api/upload 파일 업로드 (UploadFile)
 
-# MCP (agent_main.py ↔ mcp_servers/*.py)
+# MCP (chatbot/mcp_hub.py ↔ mcp_servers/*.py)
 mcp>=2,<3
 
 # 첨부 문서 읽기 (docs 서버의 read_document)

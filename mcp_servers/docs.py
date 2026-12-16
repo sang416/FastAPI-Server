@@ -6,7 +6,7 @@ MCP 서버 'docs' : 채팅창에서 첨부한 문서 읽기 (uploads/ 폴더, �
   list_uploads()                첨부된 문서 목록 (최근 것부터)
   read_document(name, offset)   pdf · docx · txt · json · md 에서 글을 뽑아 일정 길이씩 돌려준다
 
-- 저장은 agent_main.py 의 /api/upload 가 한다 (같은 config.upload 설정을 쓴다)
+- 저장은 chatbot/uploads.py 가 한다 (같은 config.upload 설정을 쓴다)
 - 긴 문서는 tools.docs.chunk_chars 글자씩 잘라 주고, 이어 읽을 offset 을 알려 준다
 - pypdf · python-docx 는 함수 안에서 import 한다 (없어도 서버는 켜지고, 그 형식만 오류)
 """

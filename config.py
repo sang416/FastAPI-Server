@@ -3,8 +3,8 @@
 ======================================================================
 
 - 이 모듈이 처음 import 될 때 config.json 을 한 번만 읽어 CONFIG 에 담는다.
-  agent_main.py 와 mcp_servers/*.py (자식 프로세스) 가 모두 이것을 import 해서 같은 값을 쓴다.
-- mcp_servers.json 은 agent_main.py 만 필요하므로 load_mcp_servers() 를 불렀을 때 읽는다.
+  agent_main.py · chatbot/*.py 와 mcp_servers/*.py (자식 프로세스) 가 모두 이것을 import 해서 같은 값을 쓴다.
+- mcp_servers.json 은 chatbot/mcp_hub.py 만 필요하므로 load_mcp_servers() 를 불렀을 때 읽는다.
 - pydantic 으로 검사한다 : 모르는 키(오타)나 잘못된 타입이 있으면 서버가 켜질 때 바로 오류가 난다.
 - '_' 로 시작하는 키는 설명(주석)용이라 검사 전에 지운다.
 - 환경변수가 있으면 파일 값보다 우선 : OLLAMA_URL · MODEL · DATABASE_URL
@@ -44,11 +44,13 @@ class OllamaConfig(_Strict):
     ascii_chars_per_token: float = Field(4, gt=0)
     non_ascii_tokens_per_char: float = Field(1.0, gt=0)
     image_tokens: int = Field(550, ge=0)
+    answer_tokens: int = Field(4096, gt=0)        # 답변(추론 포함) 몫으로 비워 둘 토큰
+    read_timeout_sec: float = Field(300, gt=0)    # 이 시간 동안 아무 조각도 안 오면 멈춘 것으로 본다
 
     @model_validator(mode="after")
     def _history_fits(self):
-        if self.max_history_tokens >= self.num_ctx:
-            raise ValueError("max_history_tokens 는 num_ctx 보다 작아야 합니다 (나머지가 시스템 프롬프트 · 답변 몫)")
+        if self.max_history_tokens + self.answer_tokens >= self.num_ctx:
+            raise ValueError("max_history_tokens + answer_tokens 는 num_ctx 보다 작아야 합니다 (나머지가 시스템 프롬프트 · 도구 설명 몫)")
         return self
 
 
@@ -57,9 +59,11 @@ class AgentConfig(_Strict):
     max_tool_chars: int = Field(gt=0)
     tool_preview_chars: int = Field(gt=0)
     max_tool_images: int = Field(default=4, ge=0)
-    reflect: bool = True
+    reflect: bool = False
     check_tool_chars: int = Field(default=3000, gt=0)
     blocked_tools: list[str] = []
+    tool_limits: dict[str, int] = {}              # 도구 전체 이름 → 한 답변에서 부를 수 있는 최대 횟수
+    tool_timeout_sec: float = Field(default=60, gt=0)
 
 
 class UploadConfig(_Strict):
@@ -162,8 +166,6 @@ class SwitchConfig(_Strict):
     title: str = ""
     card_title: str = ""
     description: str = ""
-    requires: Literal["db"] | None = None
-    inject_memory: bool = False
     slider: SliderConfig | None = None
 
 
@@ -174,6 +176,8 @@ class McpServerConfig(_Strict):
     env: dict[str, str] | None = None
     prompt: list[str] = []
     prompt_off: list[str] = []
+    requires: Literal["db"] | None = None   # "db" 면 DB 에 연결됐을 때만 쓴다
+    inject_memory: bool = False              # true 면 DB 의 최근 대화를 시스템 프롬프트에 넣는다
     switch: SwitchConfig | None = None
 
 
