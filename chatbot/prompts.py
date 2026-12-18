@@ -28,7 +28,7 @@ def render_prompt(lines: list[str], server: str | None = None) -> str:
     return text
 
 
-async def build_system_prompt(req: ChatRequest) -> str:
+async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
     """기본 프롬프트 + 서버마다 (켜짐 → prompt / 꺼짐·연결 안 됨 → prompt_off) + 이전 대화 기록 + system_tail.
 
     순서 : 매번 같은 부분을 앞에, 바뀌는 부분(이전 대화 기록 · 요청 시각)을 뒤에 둔다.
@@ -45,7 +45,7 @@ async def build_system_prompt(req: ChatRequest) -> str:
         part = render_prompt(lines, sname)
         if active and cfg.inject_memory:     # 최근 대화 기록을 안내 바로 뒤에
             try:
-                part += "\n" + await db.load_memory(req.session_id)
+                part += "\n" + await db.load_memory(user_id, req.session_id)
             except Exception as e:
                 log(f"[DB] 이전 대화 불러오기 실패: {e!r}")
         parts.append(part)

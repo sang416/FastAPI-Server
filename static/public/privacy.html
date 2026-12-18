@@ -1,0 +1,117 @@
+<p class="date">시행일: 2026년 12월 18일</p>
+<p><a href="#english" lang="en">English version</a></p>
+<p>홈 챗봇(이하 "서비스", <a href="https://chat.home-chatbot.win">https://chat.home-chatbot.win</a>)은 개인이 운영하는 AI 챗봇입니다. 이 문서는 서비스가 어떤 정보를 받아 어디에 쓰고, 어떻게 지울 수 있는지 설명합니다.</p>
+
+<h2>1. 처리하는 정보와 목적</h2>
+<table>
+<tr><th>정보</th><th>쓰는 곳</th></tr>
+<tr><td>Google 계정 번호, 이메일 주소, 이름</td><td>로그인, 사용자 구분, 이용 권한 확인</td></tr>
+<tr><td>질문과 답변, 대화 제목, 사용한 기능과 시각</td><td>답변 생성, 이전 대화 참조와 검색</td></tr>
+<tr><td>첨부한 문서, 챗봇에 저장을 요청한 노트</td><td>문서를 읽고 답변하기, 노트 보관</td></tr>
+<tr><td>첨부한 이미지</td><td>답변 생성에만 쓰며 저장하지 않습니다. 대화 기록에는 이미지 개수만 남깁니다.</td></tr>
+<tr><td>접속 IP 주소, 접속 시각, 요청한 주소</td><td>보안, 오류 확인</td></tr>
+</table>
+<p>이 정보를 광고에 쓰거나 판매하지 않으며, AI 모델을 학습시키는 데도 쓰지 않습니다.</p>
+
+<h2>2. Google 사용자 데이터</h2>
+<ul>
+<li><b>받는 데이터:</b> Google 로그인에서 기본 프로필 권한(openid, email, profile)만 요청합니다. 이 가운데 계정 번호, 이메일 주소, 이름만 사용하고 저장하며, 프로필 사진은 저장하지 않습니다. Gmail, 드라이브, 연락처, 캘린더 등 다른 Google 데이터를 볼 권한은 요청하지 않습니다.</li>
+<li><b>사용 목적:</b> 본인 확인, 사용자별 데이터 구분, 이용 권한 확인, 화면에 로그인한 계정 표시에만 씁니다. 광고, 프로필 분석, AI 모델 학습에는 쓰지 않으며 AI 모델에 전달하지도 않습니다.</li>
+<li><b>저장과 보호:</b> 운영자가 관리하는 컴퓨터의 데이터베이스와 이용자 브라우저의 로그인 쿠키에 저장합니다. Google 비밀번호는 서비스에 전달되지 않고, 로그인 과정에서 받은 Google 토큰은 확인 후 버립니다.</li>
+<li><b>공유:</b> 판매하거나 제3자에게 제공하지 않습니다. 다만 화면과 서버 사이의 통신은 4번에 적은 Cloudflare를 거칩니다.</li>
+<li><b>보관과 삭제:</b> 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관합니다. 삭제 방법은 7번에 있습니다.</li>
+</ul>
+<p>서비스는 Google API에서 받은 정보를 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 서비스 사용자 데이터 정책</a>(제한적 사용 요건 포함)에 따라 사용합니다.</p>
+
+<h2>3. 저장 위치와 보관 기간</h2>
+<ul>
+<li>대화, 문서, 노트와 계정 정보는 운영자가 관리하는 컴퓨터에 저장됩니다.</li>
+<li>AI 답변도 같은 컴퓨터에서 만들며, 대화를 외부 AI 회사로 보내지 않습니다.</li>
+<li>저장된 정보는 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관하고, 그 뒤에는 복구할 수 없게 지웁니다. 법령이 보관을 요구하는 정보는 그 기간 동안 보관합니다.</li>
+</ul>
+
+<h2>4. 외부 서비스로 전달되는 정보</h2>
+<p>서비스를 제공하는 과정에서 아래 외부 서비스로 정보가 전달됩니다. 이 업체들의 서버는 국외에 있을 수 있습니다.</p>
+<table>
+<tr><th>받는 곳</th><th>전달되는 정보</th><th>이유</th></tr>
+<tr><td>Cloudflare</td><td>접속 IP 주소와 서비스와 주고받는 모든 통신 내용</td><td>인터넷 연결과 보안</td></tr>
+<tr><td>Google</td><td>로그인할 때의 접속 정보</td><td>본인 확인</td></tr>
+<tr><td>웹 검색 사이트 (DuckDuckGo, Yahoo, Brave, Startpage, Mojeek, Wikipedia 등)</td><td>챗봇이 질문을 바탕으로 만든 검색어. 검색은 운영자의 컴퓨터에서 요청하며 이용자의 계정 정보나 IP 주소는 보내지 않습니다.</td><td>웹 검색</td></tr>
+<tr><td>jsDelivr</td><td>접속 IP 주소, 브라우저 정보</td><td>화면 표시용 프로그램과 글꼴 내려받기</td></tr>
+</table>
+<p>웹 검색은 채팅 화면의 "웹 검색" 스위치로 끌 수 있습니다. 법령에 따른 요구가 있는 경우를 빼고는 이 밖의 제3자에게 정보를 제공하지 않습니다.</p>
+
+<h2>5. 정보를 볼 수 있는 사람</h2>
+<p>다른 이용자는 내 대화, 문서, 노트를 볼 수 없습니다. 서버를 관리하는 운영자는 저장된 내용에 기술적으로 접근할 수 있습니다. 주민등록번호, 비밀번호, 금융 정보, 건강 정보 같은 민감한 내용은 입력하지 마세요.</p>
+
+<h2>6. 쿠키</h2>
+<ul>
+<li>로그인 상태를 유지하는 쿠키(최대 30일)와 Google 로그인 중에만 쓰는 쿠키(최대 10분)를 사용합니다.</li>
+<li>Cloudflare가 보안 확인을 위한 쿠키를 추가로 쓸 수 있습니다.</li>
+<li>광고나 방문 분석용 쿠키는 쓰지 않습니다. 쿠키를 막으면 로그인할 수 없습니다.</li>
+</ul>
+
+<h2>7. 이용자의 권리와 삭제 요청</h2>
+<p>이용자는 자신의 정보를 보거나, 고치거나, 지우거나, 처리를 멈추도록 요청할 수 있습니다. 로그인에 쓰는 이메일 주소로 아래 문의처에 요청하면 본인인지 확인한 뒤 10일 이내에 처리하고 결과를 알려 드립니다.</p>
+<p><a href="https://myaccount.google.com/connections">Google 계정의 연결된 앱 설정</a>에서 서비스와의 연결을 끊을 수 있습니다. 연결을 끊어도 이미 저장된 대화는 지워지지 않으므로, 삭제를 원하면 따로 요청해 주세요.</p>
+
+<h2>8. 안전 조치</h2>
+<p>인터넷 구간의 통신을 암호화하고, 사용자별로 데이터를 나누어 다른 이용자의 접근을 막고, 위조할 수 없도록 서명한 로그인 쿠키를 사용합니다.</p>
+
+<h2>9. 만 14세 미만 아동</h2>
+<p>서비스는 만 14세 미만 아동을 대상으로 하지 않습니다. 만 14세 미만 아동의 정보가 저장된 것을 알게 되면 바로 지웁니다.</p>
+
+<h2>10. 문의처</h2>
+<p>개인정보 보호 담당: 홈 챗봇 운영자<br>연락처: __CONTACT__</p>
+<p>개인정보 침해에 관한 상담은 개인정보침해신고센터(국번 없이 118, <a href="https://privacy.kisa.or.kr">privacy.kisa.or.kr</a>)에서도 받을 수 있습니다.</p>
+
+<h2>11. 변경 안내</h2>
+<p>이 방침이 바뀌면 이 페이지에 새 내용과 시행일을 올립니다.</p>
+
+<section id="english" lang="en">
+<h1>Privacy Policy (English)</h1>
+<p class="date">Effective date: December 18, 2026</p>
+<p>Home Chatbot (홈 챗봇, the "Service", <a href="https://chat.home-chatbot.win">https://chat.home-chatbot.win</a>) is a free AI chatbot operated by an individual. This policy explains what we collect, why, and how you can have it deleted.</p>
+
+<h2>1. Information we process</h2>
+<ul>
+<li><b>Google account ID, email address and name:</b> to sign you in, keep your data separate from other users' data, and check access.</li>
+<li><b>Your questions, the answers, conversation titles, features used and timestamps:</b> to generate answers and let you refer back to past conversations.</li>
+<li><b>Documents you upload and notes you ask the chatbot to save:</b> to answer questions about them and store them for you.</li>
+<li><b>Images you attach:</b> used only to generate the answer and not stored. We keep only the number of images.</li>
+<li><b>IP address, access time and requested URL:</b> for security and troubleshooting.</li>
+</ul>
+<p>We do not sell this information, use it for advertising, or use it to train AI models.</p>
+
+<h2>2. Google user data</h2>
+<ul>
+<li><b>Data accessed:</b> we request only the basic sign-in scopes (openid, email, profile) and use only your Google account ID, email address and name. We do not store your profile picture, and we do not request access to Gmail, Drive, Contacts, Calendar or any other Google data.</li>
+<li><b>Data use:</b> only to verify who you are, separate data by user, check access and show which account is signed in. We do not use it for advertising, profiling or AI training, and do not pass it to the AI model.</li>
+<li><b>Storage and protection:</b> stored in a database on a computer managed by the operator and in the signed sign-in cookie in your browser. We never receive your Google password, and Google tokens are discarded after sign-in.</li>
+<li><b>Data sharing:</b> we do not sell it or provide it to third parties. Traffic between your browser and our server passes through Cloudflare, as described in section 4.</li>
+<li><b>Retention and deletion:</b> kept until you ask us to delete it or the Service ends. See section 6.</li>
+</ul>
+<p>Our use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>3. Storage and retention</h2>
+<p>Conversations, documents, notes and account information are stored on a computer managed by the operator. AI answers are generated on the same computer, and conversations are not sent to outside AI companies. Data is kept until you request deletion or the Service ends, unless the law requires longer retention.</p>
+
+<h2>4. External services</h2>
+<ul>
+<li><b>Cloudflare:</b> relays and protects all traffic between you and the Service, including your IP address.</li>
+<li><b>Google:</b> receives connection information when you sign in.</li>
+<li><b>Web search sites (DuckDuckGo, Yahoo, Brave, Startpage, Mojeek, Wikipedia and others):</b> receive search terms the chatbot creates from your question, sent from the operator's computer without your account information or IP address. You can turn web search off in the chat screen.</li>
+<li><b>jsDelivr:</b> receives your IP address and browser information when a page loads display libraries or fonts.</li>
+</ul>
+<p>These services may process data outside your country. Other than this, we disclose information only when required by law.</p>
+
+<h2>5. Who can see your data, security and cookies</h2>
+<p>Other users cannot see your conversations, documents or notes. The operator has technical access to stored data, so please do not enter sensitive information. We encrypt internet traffic, separate data by user, and use signed sign-in cookies. We use a sign-in cookie (up to 30 days) and a temporary Google sign-in cookie (up to 10 minutes). Cloudflare may set security cookies. We use no advertising or analytics cookies.</p>
+
+<h2>6. Your rights and deletion</h2>
+<p>You may ask to access, correct or delete your data, or to stop its processing. Contact us from the email address you sign in with. After confirming your identity, we will respond within 10 days. You can also disconnect the Service in your <a href="https://myaccount.google.com/connections">Google Account connections</a>; this does not delete data already stored, so please request deletion separately.</p>
+
+<h2>7. Children, changes and contact</h2>
+<p>The Service is not intended for children under 14. Changes to this policy are posted on this page with a new effective date.</p>
+<p>Contact: __CONTACT__</p>
+</section>

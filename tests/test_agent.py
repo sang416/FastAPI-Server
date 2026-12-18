@@ -37,8 +37,9 @@ class FakeMcpClient:
     def __init__(self, delay=0):
         self.delay, self.calls = delay, []
 
-    async def call_tool(self, name, args):
+    async def call_tool(self, name, args, meta=None):
         self.calls.append(name)
+        self.meta = meta
         await asyncio.sleep(self.delay)
         return SimpleNamespace(is_error=False, content=[TextContent(type="text", text="결과")], structured_content=None)
 
@@ -62,8 +63,8 @@ class FakePool:
     async def __aexit__(self, *_):
         return False
 
-    async def execute(self, *_):
-        pass
+    async def fetchval(self, *_):                   # 대화 저장 : 주인이 맞음
+        return True
 
     async def executemany(self, _sql, rows):
         self.saved += rows
@@ -101,7 +102,7 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         real = httpx.AsyncClient
         with patch.object(agent.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(ollama))):
             req = ChatRequest(messages=[{"role": "user", "content": "질문"}], session_id="s", reflect=reflect)
-            return [json.loads(line) async for line in agent.stream_agent(req)]
+            return [json.loads(line) async for line in agent.stream_agent(req, "g-1")]
 
     def tool_names(self, i):
         return [t["function"]["name"] for t in self.requests[i].get("tools", [])]
@@ -168,3 +169,19 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         events = await self.ask(say("초안"), verdict, say(""), reflect=True)
         self.assertEqual(self.pool.saved[-1][2], "초안")
         self.assertEqual(events[-2], {"content": "초안"})
+
+    async def test_length_cap_is_sent_and_noticed(self):
+        cut = [{"message": {"content": "같은 말 같은 말"}}, {"done": True, "done_reason": "length"}]
+        events = await self.ask(cut)
+        self.assertEqual(self.requests[0]["options"]["num_predict"], CONFIG.ollama.num_predict)
+        self.assertTrue(any("길이 상한" in e.get("notice", "") for e in events))
+        self.assertTrue(events[-1]["saved"])                  # 잘린 답이라도 보여 주고 저장한다
+
+    async def test_review_has_its_own_cap(self):
+        verdict = {"message": {"content": json.dumps({"issues": "", "ok": True})}}
+        await self.ask(say("초안"), verdict, reflect=True)
+        self.assertEqual(self.requests[1]["options"]["num_predict"], agent.ollama.ASK_TOKENS)
+
+    async def test_tools_are_told_who_is_asking(self):
+        await self.ask(use(READ), say("답"))
+        self.assertEqual(self.mcp.meta, {"chatbot/user_id": "g-1"})

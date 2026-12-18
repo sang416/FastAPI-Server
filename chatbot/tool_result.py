@@ -89,7 +89,7 @@ def add_image(out: ToolOutput, data_b64: str, mime: str | None, label: str) -> s
     return f"[{label}: 이미지 {len(out.images)}번째 — 이 메시지에 첨부됨]"
 
 
-def convert_resource(contents, out: ToolOutput) -> str:
+def convert_resource(contents, out: ToolOutput, user_id: str) -> str:
     """리소스 내용 하나(글 또는 blob)를 안내 글로 바꾸고, 이미지 · 파일이면 out 에 담는다."""
     uri, mime = str(contents.uri), contents.mime_type
     label = f"리소스 {uri}"
@@ -100,7 +100,7 @@ def convert_resource(contents, out: ToolOutput) -> str:
         # 길면 문서로 저장 → 모델이 read_document 로 offset 을 옮겨 가며 끝까지 읽을 수 있다
         original, ext = resource_name(uri, mime)
         ext = ext if ext in (".md", ".json", ".txt") else ".txt"
-        out.files.append(save_upload(text.encode("utf-8"), Path(original).stem + ext, ext))
+        out.files.append(save_upload(user_id, text.encode("utf-8"), Path(original).stem + ext, ext))
         return f"[{label}: 글이 {len(text):,}자로 길어 파일로 저장함 — 아래 첨부 목록 참고]"
 
     if isinstance(contents, BlobResourceContents):
@@ -112,28 +112,28 @@ def convert_resource(contents, out: ToolOutput) -> str:
             return f"[{label}: 데이터가 올바른 base64 가 아님]"
         original, ext = resource_name(uri, mime)
         if ext in UPLOAD.doc_ext and len(data) <= UPLOAD.max_bytes:
-            out.files.append(save_upload(data, original, ext))
+            out.files.append(save_upload(user_id, data, original, ext))
             return f"[{label}: 파일 {original} ({len(data):,}바이트) 을 저장함 — 아래 첨부 목록 참고]"
         return f"[{label}: 읽을 수 없는 파일 ({mime or '종류 모름'}, {len(data):,}바이트)]"
 
     return f"[{label}: 알 수 없는 리소스 형식]"
 
 
-async def convert_block(client, block, out: ToolOutput) -> str:
+async def convert_block(client, block, out: ToolOutput, user_id: str) -> str:
     """도구 결과 조각 하나를 안내 글로 바꾸고, 이미지 · 파일이면 out 에 담는다 (위 표 참고)."""
     if isinstance(block, TextContent):
         return block.text
     if isinstance(block, ImageContent):
         return add_image(out, block.data, block.mime_type, "이미지")
     if isinstance(block, EmbeddedResource):
-        return convert_resource(block.resource, out)
+        return convert_resource(block.resource, out, user_id)
     if isinstance(block, ResourceLink):
         title = block.title or block.name
         try:
             read = await client.read_resource(str(block.uri))
         except Exception as e:
             return f"[리소스 링크 {title} ({block.uri}): 읽지 못함 — {e!r}]"
-        parts = [convert_resource(c, out) for c in read.contents]
+        parts = [convert_resource(c, out, user_id) for c in read.contents]
         head = f"[리소스 링크 {title}" + (f": {block.description}" if block.description else "") + "]"
         return "\n".join([head, *parts])
     if isinstance(block, AudioContent):
@@ -141,12 +141,12 @@ async def convert_block(client, block, out: ToolOutput) -> str:
     return f"[알 수 없는 결과 조각: {type(block).__name__}]"
 
 
-async def convert_result(client, result) -> ToolOutput:
-    """도구 결과 전체를 ToolOutput 으로 바꾼다.  client : 리소스 링크를 읽어 올 MCP 클라이언트."""
+async def convert_result(client, result, user_id: str) -> ToolOutput:
+    """도구 결과 전체를 ToolOutput 으로 바꾼다.  client : 리소스 링크를 읽어 올 MCP 클라이언트,  user_id : 파일을 저장할 사용자."""
     out = ToolOutput(error=bool(result.is_error))
     parts: list[str] = []
     for block in result.content:
-        parts.append(await convert_block(client, block, out))
+        parts.append(await convert_block(client, block, out, user_id))
     text = "\n".join(p for p in parts if p)
     if not text and result.structured_content is not None:
         text = json.dumps(result.structured_content, ensure_ascii=False)

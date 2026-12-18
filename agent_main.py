@@ -29,7 +29,7 @@
   "switch" 를 넣으면 화면에 켜기/끄기 스위치가 저절로 생긴다 (코드 수정 없음).
 
 [API]
-  GET  /               화면 (static/index.html)
+  GET  /               화면 (static/index.html). 로그인하지 않았으면 소개 화면 (static/public/home.html)
   GET  /static/...     style.css · js/
   GET  /api/config     화면이 쓸 설정 (스위치 목록 · 첨부 규칙 등)
   POST /api/chat       대화 → NDJSON 스트림
@@ -37,11 +37,14 @@
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
-  GET  /login          비밀번호 입력 화면  /  POST /login 로그인  /  GET /logout 로그아웃
+  GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
+  GET  /auth/google/login · /auth/google/callback   Google 로그인
+  GET  /privacy · /terms   개인정보처리방침 · 서비스 약관 (로그인 없이 열림)
 
-[접속 비밀번호]  (chatbot/auth.py)
-  APP_PASSWORD 환경변수나 .env 파일의 APP_PASSWORD=... 가 있으면 모든 주소에 로그인이 필요하다.
-  없으면 비밀번호 없이 열리지만, Cloudflare 터널을 거쳐 온 요청(Cf-Connecting-Ip 헤더)은 막는다.
+[로그인 · 사용자 구분]  (chatbot/auth.py · chatbot/google_login.py)
+  .env 에 GOOGLE_CLIENT_ID · GOOGLE_CLIENT_SECRET 을 넣으면 Google 계정으로 로그인한다 (다른 항목은 auth.py 맨 위).
+  대화 기록 · 노트 · 첨부 문서는 사용자마다 나뉜다. 사용자 id 는 로그인 쿠키 → current_user → stream_agent
+  → DB 조건(user_id) · MCP 호출의 meta 순서로 전달된다.
 
 [/api/chat 가 보내는 NDJSON 이벤트]
   {"thinking": "..."}                     추론 조각 (think=true 일 때)
@@ -70,16 +73,18 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from chatbot import auth
+from chatbot import auth, google_login
 from chatbot.agent import stream_agent, with_heartbeat
+from chatbot.auth import User, current_user
 from chatbot.database import db
 from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
+from chatbot.public_pages import home_page, router as public_router
 from chatbot.schema import ChatRequest
 from chatbot.uploads import save_upload
 from config import BASE_DIR, CONFIG, TOOL_SEP
@@ -109,6 +114,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title=OLLAMA.model, lifespan=lifespan)
 app.middleware("http")(auth.require_login)           # 모든 요청이 로그인 검사를 거친다
 app.include_router(auth.router)                      # /login · /logout
+app.include_router(google_login.router)              # /auth/google/...
+app.include_router(public_router)                    # /privacy · /terms · /logo.png
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style.css · js/
 
 
@@ -127,13 +134,15 @@ def render_index() -> str:
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index():
+async def index(request: Request, user: User | None = Depends(current_user)):
+    if user is None:                                 # 비밀번호도 쓸 수 있는 곳(localhost)이면 로그인 화면으로 보낸다
+        return home_page("/login" if auth.password_allowed(request) else "/auth/google/login")
     # index.html 자체는 캐시하지 않게 해야 ?v= 가 바뀐 새 주소를 브라우저가 받아 간다
     return HTMLResponse(render_index(), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/config")
-async def ui_config():
+async def ui_config(user: User = Depends(current_user)):
     """화면이 시작할 때 받아 가는 설정. 스위치 목록은 mcp_servers.json 에서 만들어진다."""
     switches = []
     for sname, cfg in hub.servers.items():
@@ -148,6 +157,7 @@ async def ui_config():
         })
     return {"model": OLLAMA.model, "attach_mark": UPLOAD.attach_mark, "doc_ext": UPLOAD.doc_ext,
             "reflect": CONFIG.agent.reflect,
+            "user": {"email": user.email, "name": user.name},
             "db_available": db.available, "switches": switches}
 
 
@@ -155,13 +165,13 @@ async def ui_config():
 # 대화 · 첨부 · 상태
 # ──────────────────────────────────────────────────────────────
 @app.post("/api/chat")
-async def chat(req: ChatRequest):
-    return StreamingResponse(with_heartbeat(stream_agent(req)), media_type="application/x-ndjson")
+async def chat(req: ChatRequest, user: User = Depends(current_user)):
+    return StreamingResponse(with_heartbeat(stream_agent(req, user.id)), media_type="application/x-ndjson")
 
 
 @app.post("/api/upload")
-async def upload(file: UploadFile = File(...)):
-    """첨부 문서를 uploads/ 에 저장하고, 모델이 read_document 에 넘길 파일 이름을 돌려준다."""
+async def upload(file: UploadFile = File(...), user: User = Depends(current_user)):
+    """첨부 문서를 사용자의 첨부 폴더에 저장하고, 모델이 read_document 에 넘길 파일 이름을 돌려준다."""
     original = Path(file.filename or "file").name
     ext = Path(original).suffix.lower()
     if ext not in UPLOAD.doc_ext:
@@ -171,12 +181,12 @@ async def upload(file: UploadFile = File(...)):
     if len(data) > UPLOAD.max_bytes:
         raise HTTPException(413, f"파일이 {UPLOAD.max_mb}MB 를 넘습니다.")
 
-    return save_upload(data, original, ext)
+    return save_upload(user.id, data, original, ext)
 
 
 @app.get("/api/db/status")
-async def db_status():
-    return await db.status()
+async def db_status(user: User = Depends(current_user)):
+    return await db.status(user.id)
 
 
 @app.get("/api/tools")

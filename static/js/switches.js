@@ -156,6 +156,10 @@ function renderWelcome(message) {
   for (const sw of CFG.switches.filter((s) => s.placement === "welcome")) {
     empty.appendChild(makeWelcomeCard(sw));
   }
+  const legal = document.createElement("p");
+  legal.className = "legal";
+  legal.innerHTML = '<a href="/privacy" target="_blank">개인정보처리방침</a> · <a href="/terms" target="_blank">서비스 약관</a>';
+  empty.appendChild(legal);
   list.innerHTML = "";
   list.appendChild(empty);
   loadDbStatus();

@@ -1,13 +1,12 @@
-"""uploads/ 폴더에 파일 저장 : 화면 첨부(/api/upload)와 도구 결과의 파일이 함께 쓴다."""
+"""uploads/ 의 사용자 폴더에 파일 저장 : 화면 첨부(/api/upload)와 도구 결과의 파일이 함께 쓴다."""
 
 import re
 from datetime import datetime
 from pathlib import Path
 
-from config import CONFIG
+from config import CONFIG, user_folder
 
 UPLOAD = CONFIG.upload
-UPLOAD.path.mkdir(exist_ok=True)
 
 
 def upload_file_name(original: str, ext: str) -> str:
@@ -18,9 +17,9 @@ def upload_file_name(original: str, ext: str) -> str:
     return f"{datetime.now():%Y%m%d-%H%M%S}_{stem}{ext}"
 
 
-def save_upload(data: bytes, original: str, ext: str) -> dict:
-    """uploads/ 에 파일을 저장하고 {name: 저장 이름, original, size} 를 돌려준다.
+def save_upload(user_id: str, data: bytes, original: str, ext: str) -> dict:
+    """사용자의 첨부 폴더에 파일을 저장하고 {name: 저장 이름, original, size} 를 돌려준다.
     화면 첨부(/api/upload)와 도구 결과의 파일이 함께 쓴다."""
     saved = upload_file_name(original, ext)
-    (UPLOAD.path / saved).write_bytes(data)
+    (user_folder(UPLOAD.path, user_id) / saved).write_bytes(data)
     return {"name": saved, "original": original, "size": len(data)}

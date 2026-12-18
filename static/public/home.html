@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<!-- 로그인하지 않았을 때의 첫 화면(소개).  chatbot/public_pages.py 가 자리표시자를 채운다. -->
+<html lang="ko">
+<head>
+__HEAD__
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<style>
+__THEME__
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+
+  /* 헤더 */
+  header{position:sticky;top:0;z-index:10;backdrop-filter:saturate(180%) blur(14px);-webkit-backdrop-filter:saturate(180%) blur(14px);
+         background:rgba(247,248,252,.7);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;justify-content:space-between;height:68px}
+
+  /* 히어로 */
+  .hero{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;padding:88px 0 72px}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);
+         font-size:13px;font-weight:600;color:var(--brand);box-shadow:0 2px 10px rgba(79,70,229,.08)}
+  .badge i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 4px rgba(34,197,94,.18)}
+  h1{font-size:clamp(44px,7vw,76px);font-weight:900;letter-spacing:-.045em;line-height:1.05;margin:20px 0 18px}
+  h1 span{background:linear-gradient(110deg,var(--brand) 0%,var(--brand2) 55%,var(--accent) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:clamp(17px,2vw,20px);color:var(--sub);max-width:520px;letter-spacing:-.01em}
+  .cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:32px}
+  .ghost{font-size:15px;font-weight:600;color:var(--ink);text-decoration:none;padding:12px 6px}
+  .ghost:hover{color:var(--brand)}
+
+  /* 채팅 목업 */
+  .mock{position:relative;background:var(--card);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+        border:1px solid rgba(255,255,255,.9);border-radius:28px;padding:22px;box-shadow:0 30px 60px -20px rgba(30,40,90,.25)}
+  .mock-top{display:flex;align-items:center;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:16px}
+  .mock-top img{width:28px;height:28px;border-radius:8px}
+  .mock-top b{font-size:14px}.mock-top small{margin-left:auto;font-size:12px;color:#22c55e;font-weight:600}
+  .msg{max-width:86%;padding:11px 15px;border-radius:18px;font-size:14px;margin-bottom:10px;animation:pop .5s both}
+  .me{margin-left:auto;background:linear-gradient(135deg,var(--brand),#7c3aed);color:#fff;border-bottom-right-radius:6px}
+  .bot{background:#fff;border:1px solid var(--line);border-bottom-left-radius:6px}
+  .bot em{display:inline-block;margin-top:6px;font-style:normal;font-size:12px;color:var(--brand);background:#eef2ff;padding:2px 8px;border-radius:6px}
+  .msg:nth-child(2){animation-delay:.2s}.msg:nth-child(3){animation-delay:.6s}.msg:nth-child(4){animation-delay:1s}
+  .typing{display:inline-flex;gap:4px;padding:12px 15px}
+  .typing span{width:6px;height:6px;border-radius:50%;background:#a5b4fc;animation:blink 1.2s infinite}
+  .typing span:nth-child(2){animation-delay:.2s}.typing span:nth-child(3){animation-delay:.4s}
+  @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+  @keyframes blink{0%,80%,100%{opacity:.3}40%{opacity:1}}
+
+  /* 섹션 */
+  section{padding:56px 0}
+  .eyebrow{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--brand);margin-bottom:10px}
+  h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;letter-spacing:-.035em;line-height:1.25;margin-bottom:12px}
+  .desc{color:var(--sub);font-size:16.5px;max-width:640px}
+
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:32px}
+  .card{background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.9);
+        border-radius:22px;padding:24px;box-shadow:0 1px 2px rgba(15,18,34,.04);transition:transform .25s,box-shadow .25s}
+  .card:hover{transform:translateY(-4px);box-shadow:0 18px 40px -16px rgba(30,40,90,.25)}
+  .ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:22px;margin-bottom:16px}
+  .card h3{font-size:17px;font-weight:700;letter-spacing:-.02em;margin-bottom:6px}
+  .card p{font-size:14.5px;color:var(--sub)}
+  .warn{margin-top:20px;font-size:14px;color:var(--sub);display:flex;gap:8px;align-items:center}
+
+  footer{margin-top:40px;border-top:1px solid var(--line);padding:32px 0 48px}
+  .foot{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
+  .foot h4{font-size:14px;font-weight:700;margin-bottom:4px}
+  .foot a{text-decoration:none;font-size:14px;color:var(--brand)}
+  .foot nav{display:flex;gap:20px}
+  .foot nav a{color:var(--sub)}.foot nav a:hover{color:var(--ink)}
+
+  @media (max-width:860px){
+    .hero{grid-template-columns:1fr;padding:56px 0 40px;gap:36px}
+    .grid{grid-template-columns:1fr 1fr}
+  }
+  @media (max-width:540px){
+    .grid{grid-template-columns:1fr}
+    .nav .gbtn span{font-size:13px}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+<header>
+  <div class="wrap nav">
+    <a class="logo" href="/"><img src="__LOGO_URL__" alt="홈 챗봇 아이콘">홈 챗봇</a>
+    <a class="gbtn" href="__LOGIN_URL__">
+      __GOOGLE_ICON__
+      <span>Google 계정으로 로그인</span>
+    </a>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- 히어로 -->
+  <div class="hero">
+    <div>
+      <div class="badge"><i></i>무료 · 개인 운영 AI 챗봇</div>
+      <h1><span>홈 챗봇</span></h1>
+      <p class="lead">문서를 읽고, 웹을 검색하고, 지난 대화를 기억해 질문에 답하는 AI 챗봇입니다.</p>
+      <div class="cta">
+        <a class="gbtn lg" href="__LOGIN_URL__">
+          __GOOGLE_ICON__
+          Google 계정으로 로그인
+        </a>
+        <a class="ghost" href="#features">무엇을 하나요? →</a>
+      </div>
+      <p class="note">💡 무료입니다. 카카오톡 같은 앱 안에서는 Google 로그인이 막히니 Safari나 Chrome으로 열어 주세요.</p>
+    </div>
+
+    <div class="mock" aria-hidden="true">
+      <div class="mock-top"><img src="__LOGO_URL__" alt=""><b>홈 챗봇</b><small>● 온라인</small></div>
+      <div class="msg me">이번 주말 날씨 알려줘</div>
+      <div class="msg bot">토요일은 맑고, 일요일 오후부터 비 소식이 있어요.<br><em>🔗 출처 2개</em></div>
+      <div class="msg me">음력 1월 1일은 양력으로 언제야?</div>
+      <div class="msg bot typing"><span></span><span></span><span></span></div>
+    </div>
+  </div>
+
+  <!-- 기능 -->
+  <section id="features">
+    <p class="eyebrow">Features</p>
+    <h2>홈 챗봇은 무엇을 하나요?</h2>
+    <p class="desc">홈 챗봇은 일상과 공부에서 생기는 질문을 대화로 풀 수 있게 돕는 개인 운영 서비스입니다.</p>
+    <div class="grid">
+      <div class="card"><div class="ic" style="background:#eef2ff">💬</div><h3>질문과 답변</h3><p>궁금한 것을 한국어로 묻고 답을 받습니다.</p></div>
+      <div class="card"><div class="ic" style="background:#ecfeff">📄</div><h3>문서와 이미지</h3><p>PDF, DOCX, TXT, JSON, MD 문서와 사진을 올리고 내용을 묻습니다.</p></div>
+      <div class="card"><div class="ic" style="background:#f0fdf4">🌐</div><h3>웹 검색</h3><p>최신 정보가 필요하면 웹에서 찾아 출처와 함께 답합니다.</p></div>
+      <div class="card"><div class="ic" style="background:#fff7ed">📝</div><h3>노트</h3><p>정리한 내용을 노트로 저장하고 다시 불러옵니다.</p></div>
+      <div class="card"><div class="ic" style="background:#fdf2f8">🕘</div><h3>이전 대화</h3><p>예전에 나눈 대화를 찾아 이어서 답합니다.</p></div>
+      <div class="card"><div class="ic" style="background:#f5f3ff">📅</div><h3>날짜 계산</h3><p>양력과 음력 날짜를 서로 바꿉니다.</p></div>
+    </div>
+    <p class="warn">⚠️ AI 답변은 틀릴 수 있으니 중요한 내용은 직접 확인하세요.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <h4>문의 · Contact</h4>
+      __CONTACT__
+    </div>
+    <nav><a href="/privacy">개인정보처리방침</a><a href="/terms">서비스 약관</a></nav>
+  </div>
+</footer>
+</body>
+</html>

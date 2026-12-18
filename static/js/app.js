@@ -10,7 +10,7 @@
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
 
    서버(agent_main.py)와 주고받는 것
-     GET  /api/config     시작할 때 한 번 : { model, attach_mark, doc_ext, reflect, db_available, switches[] }
+     GET  /api/config     시작할 때 한 번 : { model, user{email,name}, attach_mark, doc_ext, reflect, db_available, switches[] }
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
                             { id, label, placement(toolbar|welcome), default, title, card_title,
                               description, requires, available, slider{label,min,max,default}|null }
@@ -100,6 +100,34 @@ async function errorText(res) {
   return (typeof detail === "string" ? detail : "서버가 요청을 처리하지 못했습니다") + " (HTTP " + res.status + ")";
 }
 
+/** 답변 칸에 마크다운을 그리는 일을 묶어서 한다.
+ *  글 조각이 올 때마다 답변 전체를 다시 그리면, 답변이 길어질수록 한 번 그리는 데 드는 시간이
+ *  조각이 오는 간격(약 20ms)보다 길어져 화면이 점점 밀린다 (8,000자 답변에서 실측 21초).
+ *  → 조각이 오면 글만 기억해 두고, 다음 그리기는 '지난번 그리는 데 걸린 시간의 2배' 뒤에 한 번만 한다.
+ *    그리기가 무거워질수록 자동으로 덜 자주 그리므로 밀리지 않는다.
+ *  set(text) : 그릴 글을 바꾼다   flush() : 기다리는 것을 바로 그린다   cancel() : 기다리는 것을 버린다
+ *  (답변 칸에 다른 글을 직접 쓰기 전에는 cancel() — 늦게 온 그리기가 덮어쓰지 않게) */
+function markdownPainter(el) {
+  let text = "";
+  let timer = null;
+  let cost = 0;                                  // 지난번 그리는 데 걸린 시간 (ms)
+  function paint() {
+    timer = null;
+    const t0 = performance.now();
+    el.innerHTML = renderMarkdown(text);         // 마크다운 + 수식 렌더링
+    cost = performance.now() - t0;
+    scrollDown();
+  }
+  return {
+    set(t) {
+      text = t;
+      if (!timer) timer = setTimeout(paint, Math.max(16, cost * 2));
+    },
+    flush() { if (timer) { clearTimeout(timer); paint(); } },
+    cancel() { clearTimeout(timer); timer = null; },
+  };
+}
+
 async function send(text, images = [], docs = []) {
   // (1) 사용자 메시지를 기록하고 화면에 표시
   //     이미지는 Ollama 형식대로 메시지의 images 필드에 넣는다 → 모델이 글+이미지를 함께 본다.
@@ -115,6 +143,7 @@ async function send(text, images = [], docs = []) {
   answer.className = "md";                        // 마크다운 렌더링 영역
   answer.textContent = "생각 중...";
   bubble.appendChild(answer);
+  const painter = markdownPainter(answer);
 
   let think = null;          // 지금 단계의 추론 상자 { box, text }
   let answerText = "";       // 지금 단계에서 받은 글. 도구를 부르면 그 단계의 '생각'으로 옮겨 가고, 아니면 최종 답변
@@ -150,20 +179,22 @@ async function send(text, images = [], docs = []) {
       }
       if (d.error) {                             // 서버가 보낸 오류
         failed = true;
+        painter.cancel();
         showError(answer, d.error);
         continue;
       }
       if (d.thinking) {                          // 추론 조각 → 답변 바로 위 추론 상자에
         if (!think) {
           think = createThinkBox(bubble, answer);
-          if (!answerText) answer.textContent = "";   // "생각 중..." 지우기
+          think.node = think.text.appendChild(document.createTextNode(""));
+          if (!answerText) { painter.cancel(); answer.textContent = ""; }   // "생각 중..." 지우기
         }
-        think.text.textContent += d.thinking;
+        think.node.appendData(d.thinking);       // 이어 붙이기 (textContent += 는 매번 전체를 다시 만든다)
       }
       if (d.content) {                           // 글 조각 (도구를 부르면 생각, 아니면 답변이 된다)
         if (!answerText && think) think.box.open = false;   // 글이 시작되면 추론 상자를 접는다
         answerText += d.content;
-        answer.innerHTML = renderMarkdown(answerText);       // 마크다운 + 수식 렌더링
+        painter.set(answerText);                             // 바로 그리지 않고 묶어서 그린다
       }
       if (d.tool_call) {                         // [행동] 모델이 도구를 요청함
         if (!steps) steps = createSteps(bubble, answer);
@@ -176,6 +207,7 @@ async function send(text, images = [], docs = []) {
           think = null;
         }
         toolBox = createToolBox(stepItem.li, d.tool_call);
+        painter.cancel();
         answer.textContent = "도구 결과를 읽는 중...";
       }
       if (d.tool_result && toolBox) {            // [관찰] 도구 실행 결과
@@ -183,17 +215,20 @@ async function send(text, images = [], docs = []) {
         toolBox = null;
       }
       if (d.check) {                             // 답변 점검
+        painter.flush();                         // 점검 받는 초안을 끝까지 그려 둔다
         if (!steps) steps = createSteps(bubble, answer);
         checkItem = renderCheck(steps, checkItem, d.check, answerText);
         if (d.check.status === "revise") {       // 초안은 점검 항목 안에 접어 두고, 고쳐 쓴 답을 새로 받는다
           if (think) { checkItem.appendChild(think.box); think.box.open = false; think = null; }
           answerText = "";
+          painter.cancel();
           answer.textContent = "답변을 고쳐 쓰는 중...";
           stepItem = null;
         }
       }
       if (d.done) {                              // 마지막 조각
         finished = true;
+        painter.flush();                         // 남은 글을 마저 그린다
         addMeta(bubble, startedAt, d);
       }
       scrollDown();
@@ -208,6 +243,7 @@ async function send(text, images = [], docs = []) {
 
   } catch (e) {
     // "새 대화"로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
+    painter.cancel();
     if (e.name !== "AbortError") showError(answer, "요청 실패: " + e.message);
     history.pop();
 
@@ -313,6 +349,9 @@ async function init() {
     return;
   }
   fileInput.accept = fileAccept();
+  const userName = document.getElementById("userName");     // 로그인한 계정
+  userName.textContent = CFG.user.email || CFG.user.name;
+  userName.title = CFG.user.email;
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
   forgetOldSettings();
   loadSwitchState();

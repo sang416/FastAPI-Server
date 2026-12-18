@@ -18,7 +18,9 @@ from config import CONFIG
 
 OLLAMA = CONFIG.ollama
 # read : 다음 조각이 이 시간 동안 안 오면 멈춘 것으로 본다 (답변 전체 시간이 아니다)
+#        조각이 계속 오는 한 끝나지 않으므로, 답변 길이는 num_predict 로 따로 막는다
 TIMEOUT = httpx.Timeout(OLLAMA.read_timeout_sec, connect=10)
+ASK_TOKENS = 1024        # ask() 로 받는 짧은 답의 최대 토큰 (점검 JSON · 이미지 시험)
 
 
 class OllamaError(Exception):
@@ -30,7 +32,7 @@ async def chat_stream(client: httpx.AsyncClient, messages: list[dict], tools: li
                       think: bool) -> AsyncIterator[dict]:
     """/api/chat 을 스트리밍으로 부르고 조각(dict)을 하나씩 돌려준다. 마지막 조각은 done=true."""
     payload = {"model": OLLAMA.model, "messages": messages, "stream": True, "think": think,
-               "options": {"num_ctx": OLLAMA.num_ctx}}
+               "options": {"num_ctx": OLLAMA.num_ctx, "num_predict": OLLAMA.num_predict}}
     if tools:
         payload["tools"] = tools
     try:
@@ -58,10 +60,14 @@ async def chat_stream(client: httpx.AsyncClient, messages: list[dict], tools: li
 
 
 async def ask(client: httpx.AsyncClient, messages: list[dict], **extra) -> str:
-    """짧은 확인용 질문 (스트리밍 · 추론 없이, 늘 같은 답이 나오게 temperature 0). 답변 글만 돌려준다."""
+    """짧은 확인용 질문 (스트리밍 · 추론 없이, 늘 같은 답이 나오게 temperature 0). 답변 글만 돌려준다.
+    스트리밍이 아니라 답 전체를 한 번에 받으므로 시간 제한이 곧 전체 시간 제한이다 → agent.check_timeout_sec.
+    format(JSON 강제)을 쓰면 모델이 공백만 끝없이 내는 일이 있어 길이도 ASK_TOKENS 로 막는다.
+    시간 초과 · 연결 실패는 httpx.HTTPError 로 던진다."""
     resp = await client.post(f"{OLLAMA.url}/api/chat", json={
         "model": OLLAMA.model, "messages": messages, "stream": False, "think": False,
-        "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0}, **extra})
+        "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0, "num_predict": ASK_TOKENS}, **extra},
+        timeout=httpx.Timeout(CONFIG.agent.check_timeout_sec, connect=10))
     resp.raise_for_status()
     return resp.json().get("message", {}).get("content", "")
 

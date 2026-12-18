@@ -50,8 +50,9 @@ class ModelReply:
 class AgentTurn:
     """질문 하나에 답하는 동안의 상태와 단계들.  run() 이 화면에 보낼 이벤트(dict)를 차례로 낸다."""
 
-    def __init__(self, req: ChatRequest, client: httpx.AsyncClient):
+    def __init__(self, req: ChatRequest, client: httpx.AsyncClient, user_id: str):
         self.req = req
+        self.user_id = user_id                      # 누구의 대화 · 노트 · 첨부를 쓸지
         self.client = client
         self.system = ""                            # 시스템 프롬프트
         self.conversation = [m.model_dump(exclude_none=True) for m in req.messages]
@@ -70,7 +71,7 @@ class AgentTurn:
         return self.step >= AGENT.max_steps
 
     async def run(self) -> AsyncIterator[dict]:
-        self.system = await build_system_prompt(self.req)
+        self.system = await build_system_prompt(self.req, self.user_id)
         if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client):
             self.conversation = [ollama.strip_images(m) for m in self.conversation]
             yield {"notice": f"지금 모델({CONFIG.ollama.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
@@ -120,6 +121,10 @@ class AgentTurn:
                     reply.stats = chunk
                 if event := {k: msg[k] for k in ("thinking", "content") if msg.get(k)}:
                     yield event
+        if reply.stats.get("done_reason") == "length":       # ollama.num_predict 에 걸려 잘림 (같은 말 반복 등)
+            log(f"[chat] {self.step}단계 답변이 길이 상한({CONFIG.ollama.num_predict} 토큰)에 걸려 잘림")
+            yield {"notice": f"답변이 길이 상한({CONFIG.ollama.num_predict:,} 토큰)에 걸려 잘렸습니다. "
+                             "필요하면 config.json 의 ollama.num_predict 를 늘리세요."}
 
     # ── ② 도구 실행 ───────────────────────────────────────────
     async def run_tools(self) -> AsyncIterator[dict]:
@@ -132,7 +137,7 @@ class AgentTurn:
             name, args = fn.get("name", ""), fn.get("arguments", {})
             # step : 화면이 같은 단계의 도구들을 한 항목으로 묶는 데 쓴다
             yield {"tool_call": {"name": name, "arguments": args, "step": self.step}}
-            result = await hub.call(name, args, self.req, self.used_tools)
+            result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
             self.used_tools.append(name)
             yield {"tool_result": {
                 "name": name, "error": result.error,
@@ -180,7 +185,7 @@ class AgentTurn:
             yield {"content": answer}
         saved = False
         if answer.strip():
-            saved = await db.save_turn(self.req, answer, self.meta())
+            saved = await db.save_turn(self.user_id, self.req, answer, self.meta())
         else:
             yield {"error": "모델이 빈 답변을 냈습니다. 다시 질문해 주세요."}
         yield self.done_event(saved)
@@ -213,11 +218,11 @@ def to_ndjson(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False) + "\n"
 
 
-async def stream_agent(req: ChatRequest) -> AsyncIterator[str]:
+async def stream_agent(req: ChatRequest, user_id: str) -> AsyncIterator[str]:
     """AgentTurn 을 돌려 NDJSON 으로 흘려보낸다. 어떤 오류가 나도 {"error"} 이벤트로 알리고 끝낸다."""
     try:
         async with httpx.AsyncClient(timeout=ollama.TIMEOUT) as client:
-            async with aclosing(AgentTurn(req, client).run()) as events:
+            async with aclosing(AgentTurn(req, client, user_id).run()) as events:
                 async for event in events:
                     yield to_ndjson(event)
     except OllamaError as e:

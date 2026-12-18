@@ -1,6 +1,8 @@
 """
 대화 기록 DB (PostgreSQL) : 질문 · 답변 저장, 최근 대화 불러오기
 
+모든 대화에는 주인(user_id)이 있고, 읽을 때는 반드시 user_id 로 거른다.
+
 DB 에 연결하지 못해도 챗봇은 동작한다 (저장 · 이전 대화 참조만 꺼진다).
 """
 
@@ -10,12 +12,19 @@ import asyncpg
 
 from chatbot.log import log
 from chatbot.schema import ChatRequest
-from config import CONFIG
+from config import CONFIG, OWNER_ID
 
 DB = CONFIG.database            # url · memory_messages · memory_msg_chars
 ATTACH_MARK = CONFIG.upload.attach_mark
 
-DB_SCHEMA = """
+DB_SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS chat_users (
+    id         TEXT PRIMARY KEY,                       -- '{OWNER_ID}' 또는 'g-<Google 계정 번호>'
+    email      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_login TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS chat_sessions (
     id         TEXT PRIMARY KEY,                       -- 브라우저가 대화마다 만든 id
     title      TEXT NOT NULL,                          -- 첫 질문 앞부분
@@ -27,9 +36,13 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
     role       TEXT NOT NULL,                          -- 'user' | 'assistant'
     content    TEXT NOT NULL,
-    meta       JSONB NOT NULL DEFAULT '{}'::jsonb,     -- 이미지 수, 사용한 도구, 스위치 상태 등
+    meta       JSONB NOT NULL DEFAULT '{{}}'::jsonb,     -- 이미지 수, 사용한 도구, 스위치 상태 등
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- 사용자 구분이 없던 때의 대화는 소유자의 것으로 한다. 그 뒤로는 기본값을 없애 user_id 를 빠뜨린 저장이 실패하게 한다
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '{OWNER_ID}';
+ALTER TABLE chat_sessions ALTER COLUMN user_id DROP DEFAULT;
+CREATE INDEX IF NOT EXISTS chat_sessions_user_idx ON chat_sessions (user_id);
 CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages (session_id, id);
 CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_at DESC);
 """
@@ -48,7 +61,9 @@ class Database:
     async def connect(self) -> None:
         """연결 풀을 만들고 테이블을 준비한다. 실패하면 DB 없이 계속한다."""
         try:
-            pool = await asyncpg.create_pool(DB.url, min_size=1, max_size=5, timeout=5)
+            # timeout : 연결 한 번,  command_timeout : 질의 하나 (없으면 DB 가 멈췄을 때 답변도 끝없이 기다린다)
+            pool = await asyncpg.create_pool(DB.url, min_size=1, max_size=5, timeout=5,
+                                             command_timeout=DB.command_timeout_sec)
             async with pool.acquire() as conn:
                 await conn.execute(DB_SCHEMA)
         except Exception as e:
@@ -62,8 +77,19 @@ class Database:
             await self.pool.close()
             self.pool = None
 
-    async def load_memory(self, exclude_session: str | None) -> str:
-        """지금 대화를 뺀 이전 대화 중 최근 memory_messages 개를 '오래된 것 → 최근' 순 글로 만든다."""
+    async def save_user(self, user_id: str, email: str, name: str) -> None:
+        """로그인한 사용자를 기록한다 (처음이면 추가, 아니면 이메일 · 이름 · 마지막 로그인 갱신). 실패해도 로그인은 된다."""
+        if not self.pool:
+            return
+        try:
+            await self.pool.execute(
+                """INSERT INTO chat_users (id, email, name) VALUES ($1, $2, $3)
+                   ON CONFLICT (id) DO UPDATE SET email = $2, name = $3, last_login = now()""", user_id, email, name)
+        except Exception as e:
+            log(f"[DB] 사용자 저장 실패: {e!r}")
+
+    async def load_memory(self, user_id: str, exclude_session: str | None) -> str:
+        """이 사용자의 이전 대화(지금 대화는 뺀다) 중 최근 memory_messages 개를 '오래된 것 → 최근' 순 글로 만든다."""
         if not self.pool or DB.memory_messages == 0:
             return ""
         # 질문과 답변은 같은 트랜잭션이라 created_at 이 같다 → id 로 순서를 확정한다
@@ -71,10 +97,10 @@ class Database:
             """SELECT m.role, m.content, m.created_at, s.title
                  FROM chat_messages m
                  JOIN chat_sessions s ON s.id = m.session_id
-                WHERE m.session_id IS DISTINCT FROM $1
+                WHERE s.user_id = $3 AND m.session_id IS DISTINCT FROM $1
                 ORDER BY m.created_at DESC, m.id DESC
                 LIMIT $2""",
-            exclude_session, DB.memory_messages,
+            exclude_session, DB.memory_messages, user_id,
         )
         if not rows:
             return "(저장된 이전 대화가 없습니다)"
@@ -89,7 +115,7 @@ class Database:
             lines.append(f"[{when:%Y-%m-%d %H:%M} · '{r['title']}' · {who}] {text}")
         return "\n".join(lines)
 
-    async def save_turn(self, req: ChatRequest, answer: str, meta: dict) -> bool:
+    async def save_turn(self, user_id: str, req: ChatRequest, answer: str, meta: dict) -> bool:
         """마지막 질문과 최종 답변을 한 트랜잭션으로 저장한다.
         돌려주는 값: 정말 저장됐는지. 실패해도 예외를 던지지 않으므로 대화는 계속된다."""
         if not self.pool or not req.session_id or not req.messages:
@@ -100,11 +126,16 @@ class Database:
         user_meta = {"images": len(user.images or [])}   # 이미지 자체(base64)는 너무 커서 개수만
         try:
             async with self.pool.acquire() as conn, conn.transaction():
-                await conn.execute(
-                    """INSERT INTO chat_sessions (id, title) VALUES ($1, $2)
-                       ON CONFLICT (id) DO UPDATE SET updated_at = now()""",
-                    req.session_id, title,
+                # 대화 id 는 브라우저가 만든 값이다 → 이미 있는 대화면 주인이 같을 때만 이어 쓴다
+                mine = await conn.fetchval(
+                    """INSERT INTO chat_sessions (id, title, user_id) VALUES ($1, $2, $3)
+                       ON CONFLICT (id) DO UPDATE SET updated_at = now() WHERE chat_sessions.user_id = $3
+                       RETURNING true""",
+                    req.session_id, title, user_id,
                 )
+                if not mine:
+                    log("[DB] 저장하지 않음: 다른 사용자의 대화 id")
+                    return False
                 await conn.executemany(
                     """INSERT INTO chat_messages (session_id, role, content, meta)
                        VALUES ($1, $2, $3, $4::jsonb)""",
@@ -116,15 +147,14 @@ class Database:
             return False
         return True
 
-    async def status(self) -> dict:
-        """첫 화면의 DB 카드에 보여 줄 상태."""
+    async def status(self, user_id: str) -> dict:
+        """첫 화면의 DB 카드에 보여 줄 이 사용자의 대화 수."""
         if not self.pool:
             return {"available": False}
         row = await self.pool.fetchrow(
-            """SELECT (SELECT count(*)        FROM chat_sessions) AS sessions,
-                      (SELECT count(*)        FROM chat_messages) AS messages,
-                      (SELECT max(created_at) FROM chat_messages) AS last_at"""
-        )
+            """SELECT count(DISTINCT s.id) AS sessions, count(m.id) AS messages, max(m.created_at) AS last_at
+                 FROM chat_sessions s LEFT JOIN chat_messages m ON m.session_id = s.id
+                WHERE s.user_id = $1""", user_id)
         return {"available": True, "sessions": row["sessions"], "messages": row["messages"],
                 "last_at": row["last_at"].isoformat() if row["last_at"] else None}
 

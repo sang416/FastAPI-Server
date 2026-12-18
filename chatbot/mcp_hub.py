@@ -16,7 +16,7 @@ from chatbot.database import db
 from chatbot.log import log
 from chatbot.schema import ChatRequest
 from chatbot.tool_result import ToolOutput, convert_result
-from config import BASE_DIR, CONFIG, McpServerConfig, load_mcp_servers, tool_full_name
+from config import BASE_DIR, CONFIG, USER_META_KEY, McpServerConfig, load_mcp_servers, tool_full_name
 
 AGENT = CONFIG.agent
 
@@ -50,12 +50,18 @@ class McpHub:
         MCP 도구 정의(name, description, input_schema)는 JSON Schema 라서
         Ollama 형식으로 거의 그대로 옮겨 담을 수 있다.  이것이 'MCP 를 붙인다'의 핵심이다."""
         for sname, cfg in self.servers.items():
+            # 서버마다 따로 묶어 둔다 → 실패하거나 시간이 넘은 서버는 바로 닫고(프로세스 종료), 성공한 것만 stack 에 맡긴다
+            server_stack = AsyncExitStack()
             try:
-                client = await stack.enter_async_context(Client(server_params(cfg)))
-                listed = await client.list_tools()
+                async with asyncio.timeout(AGENT.mcp_connect_timeout_sec):   # 응답 없는 서버 하나가 앱 시작을 막지 않게
+                    client = await server_stack.enter_async_context(Client(server_params(cfg)))
+                    listed = await client.list_tools()
             except Exception as e:                       # 서버 하나가 실패해도 나머지는 계속
-                log(f"[MCP] '{sname}' 연결 실패: {e!r}")
+                reason = f"{AGENT.mcp_connect_timeout_sec:g}초 안에 응답 없음" if isinstance(e, TimeoutError) else repr(e)
+                log(f"[MCP] '{sname}' 연결 실패: {reason}")
+                await close_quietly(server_stack)
                 continue
+            stack.push_async_callback(server_stack.aclose)
 
             self.clients[sname] = client
             for t in listed.tools:
@@ -105,7 +111,7 @@ class McpHub:
         return switch.slider.clamp(req.sliders.get(sname))
 
     # ── 실행 ─────────────────────────────────────────────────
-    async def call(self, name: str, args, req: ChatRequest, used: list[str] = ()) -> ToolOutput:
+    async def call(self, name: str, args, req: ChatRequest, user_id: str, used: list[str] = ()) -> ToolOutput:
         """모델이 요청한 도구를 실행한다.
         오류도 예외로 터뜨리지 않고 글로 돌려준다 → 모델이 오류를 읽고 다른 방법을 시도할 수 있다."""
         # ① 쓸 수 있는 도구인지 확인 (꺼진 도구를 모델이 지어내서 부르는 경우도 막는다)
@@ -133,15 +139,26 @@ class McpHub:
             args[switch.slider.arg] = self.slider_value(sname, req)
 
         # ③ 실행 (결과에 든 리소스 링크를 읽어 오는 시간까지 합쳐 제한한다)
+        #    누구의 요청인지는 인자가 아니라 meta 로 알린다 → 모델이 보거나 바꿀 수 없다. 외부 서버에는 보내지 않는다
         client = self.clients[sname]
+        meta = {USER_META_KEY: user_id} if self.servers[sname].command == "{python}" else None
         try:
             async with asyncio.timeout(AGENT.tool_timeout_sec):
-                return await convert_result(client, await client.call_tool(tname, args))
+                return await convert_result(client, await client.call_tool(tname, args, meta=meta), user_id)
         except TimeoutError:
             log(f"[MCP] '{name}' 시간 초과 ({AGENT.tool_timeout_sec:g}초)")
             return ToolOutput(f"'{name}' 도구가 {AGENT.tool_timeout_sec:g}초 안에 끝나지 않아 멈췄습니다.", error=True)
         except Exception as e:
             return ToolOutput(f"도구 실행 중 오류: {e!r}", error=True)
+
+
+async def close_quietly(stack: AsyncExitStack, timeout: float = 10) -> None:
+    """실패한 서버의 연결을 닫는다. 닫다가 나는 오류나 멈춤은 앱 시작을 막지 않도록 무시한다."""
+    try:
+        async with asyncio.timeout(timeout):
+            await stack.aclose()
+    except Exception as e:
+        log(f"[MCP] 실패한 연결 정리 중 오류 (무시): {e!r}")
 
 
 def limit_reached(name: str, used: list[str]) -> bool:

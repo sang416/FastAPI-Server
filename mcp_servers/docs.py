@@ -6,6 +6,7 @@ MCP 서버 'docs' : 채팅창에서 첨부한 문서 읽기 (uploads/ 폴더, �
   list_uploads()                첨부된 문서 목록 (최근 것부터)
   read_document(name, offset)   pdf · docx · txt · json · md 에서 글을 뽑아 일정 길이씩 돌려준다
 
+- 부른 사용자의 첨부 폴더만 본다
 - 저장은 chatbot/uploads.py 가 한다 (같은 config.upload 설정을 쓴다)
 - 긴 문서는 tools.docs.chunk_chars 글자씩 잘라 주고, 이어 읽을 offset 을 알려 준다
 - pypdf · python-docx 는 함수 안에서 import 한다 (없어도 서버는 켜지고, 그 형식만 오류)
@@ -14,14 +15,13 @@ MCP 서버 'docs' : 채팅창에서 첨부한 문서 읽기 (uploads/ 폴더, �
 import json
 from pathlib import Path
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
-from config import CONFIG
-from mcp_servers.common import ToolError, list_files, safe_path
+from config import CONFIG, user_folder
+from mcp_servers.common import ToolError, caller_id, list_files, safe_path
 
 UPLOAD = CONFIG.upload
 CHUNK_CHARS = CONFIG.tools.docs.chunk_chars
-UPLOAD.path.mkdir(exist_ok=True)
 
 mcp = MCPServer("docs")
 
@@ -90,19 +90,19 @@ EXTRACTORS = {".pdf": _pdf_text, ".docx": _docx_text, ".json": _json_text,
 # 도구
 # ──────────────────────────────────────────────────────────────
 @mcp.tool()
-def list_uploads() -> str:
+def list_uploads(ctx: Context) -> str:
     """사용자가 채팅창에서 첨부한 문서의 파일 이름과 크기를 최근 것부터 나열한다."""
-    return list_files(UPLOAD.path, newest_first=True) or "첨부된 문서가 없습니다."
+    return list_files(user_folder(UPLOAD.path, caller_id(ctx)), newest_first=True) or "첨부된 문서가 없습니다."
 
 
 @mcp.tool()
-def read_document(name: str, offset: int = 0) -> str:
+def read_document(name: str, ctx: Context, offset: int = 0) -> str:
     """사용자가 첨부한 문서(pdf, docx, txt, json, md)에서 글을 뽑아 돌려준다.
     name 은 첨부 목록에 있는 파일 이름 (예: '20261206-191500_report.pdf').
     긴 문서는 일정 길이씩 나뉘어 나온다. 결과 끝에 '다음 offset' 이 있으면
     같은 name 에 그 offset 을 넣어 다시 호출해 나머지를 읽는다."""
     # ① 파일 확인
-    p = safe_path(name, UPLOAD.path, UPLOAD.doc_ext)
+    p = safe_path(name, user_folder(UPLOAD.path, caller_id(ctx)), UPLOAD.doc_ext)
     if not p.exists():
         raise ToolError(f"'{name}' 파일이 없습니다. 첨부 목록(list_uploads)으로 이름을 확인하세요.")
     extract = EXTRACTORS.get(p.suffix.lower())

@@ -8,10 +8,13 @@
 - pydantic 으로 검사한다 : 모르는 키(오타)나 잘못된 타입이 있으면 서버가 켜질 때 바로 오류가 난다.
 - '_' 로 시작하는 키는 설명(주석)용이라 검사 전에 지운다.
 - 환경변수가 있으면 파일 값보다 우선 : OLLAMA_URL · MODEL · DATABASE_URL
+- 비밀 값(비밀번호 · Google 키)은 config.json 이 아니라 .env 에 둔다 → read_env()
+- 사용자마다 나뉘는 폴더(노트 · 첨부)의 위치는 user_folder() 가 정한다
 """
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -26,6 +29,35 @@ TOOL_SEP = "__"   # 모델에게 보이는 도구 이름 = 서버 이름 + TOOL_
 
 def tool_full_name(server: str, tool: str) -> str:
     return f"{server}{TOOL_SEP}{tool}"
+
+
+# ──────────────────────────────────────────────────────────────
+# 비밀 값 · 사용자별 폴더
+# ──────────────────────────────────────────────────────────────
+def read_env(key: str) -> str:
+    """환경변수 → 없으면 .env 파일의 key=값. 둘 다 없으면 빈 글."""
+    if os.getenv(key):
+        return os.environ[key]
+    env_file = BASE_DIR / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            name, sep, value = line.strip().partition("=")
+            if sep and name.strip() == key:
+                return value.strip().strip("\"'")
+    return ""
+
+
+USER_META_KEY = "chatbot/user_id"   # 도구를 부를 때 사용자 id 를 싣는 이름 (mcp_hub.py → mcp_servers/common.py)
+OWNER_ID = "owner"   # 소유자의 사용자 id. 로그인 기능이 생기기 전의 대화 · 노트도 소유자의 것이다
+
+
+def user_folder(base: Path, user_id: str) -> Path:
+    """사용자의 파일을 두는 폴더 (없으면 만든다).  소유자 → base 바로 아래,  그 밖 → base/users/<id>"""
+    if not re.fullmatch(r"[\w-]+", user_id):
+        raise ValueError("사용자 id 가 올바르지 않습니다")
+    folder = base if user_id == OWNER_ID else base / "users" / user_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 class _Strict(BaseModel):
@@ -46,11 +78,14 @@ class OllamaConfig(_Strict):
     image_tokens: int = Field(550, ge=0)
     answer_tokens: int = Field(4096, gt=0)        # 답변(추론 포함) 몫으로 비워 둘 토큰
     read_timeout_sec: float = Field(300, gt=0)    # 이 시간 동안 아무 조각도 안 오면 멈춘 것으로 본다
+    num_predict: int = Field(16384, gt=0)         # 모델 호출 한 번에 생성할 최대 토큰 (추론 포함). 같은 말 반복에 빠져도 여기서 끊긴다
 
     @model_validator(mode="after")
     def _history_fits(self):
         if self.max_history_tokens + self.answer_tokens >= self.num_ctx:
             raise ValueError("max_history_tokens + answer_tokens 는 num_ctx 보다 작아야 합니다 (나머지가 시스템 프롬프트 · 도구 설명 몫)")
+        if self.num_predict >= self.num_ctx:
+            raise ValueError("num_predict 는 num_ctx 보다 작아야 합니다")
         return self
 
 
@@ -64,6 +99,8 @@ class AgentConfig(_Strict):
     blocked_tools: list[str] = []
     tool_limits: dict[str, int] = {}              # 도구 전체 이름 → 한 답변에서 부를 수 있는 최대 횟수
     tool_timeout_sec: float = Field(default=60, gt=0)
+    check_timeout_sec: float = Field(default=120, gt=0)        # 답변 점검 · 이미지 시험 한 번에 기다리는 최대 시간
+    mcp_connect_timeout_sec: float = Field(default=30, gt=0)   # 앱을 켤 때 MCP 서버 하나에 연결하는 최대 시간
 
 
 class UploadConfig(_Strict):
@@ -85,6 +122,7 @@ class DatabaseConfig(_Strict):
     url: str
     memory_messages: int = Field(ge=0)
     memory_msg_chars: int = Field(gt=0)
+    command_timeout_sec: float = Field(10, gt=0)   # 질의 하나가 이 시간 안에 안 끝나면 실패로 본다 (DB 가 멈춰도 챗봇은 계속)
 
 
 class NotesToolConfig(_Strict):

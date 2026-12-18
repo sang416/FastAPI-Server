@@ -4,9 +4,21 @@ import logging
 from datetime import timedelta, timezone
 from pathlib import Path
 
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError   # 모델에게 보여 줄 오류 메시지
 
+from config import USER_META_KEY
+
 KST = timezone(timedelta(hours=9))
+
+
+def caller_id(ctx: Context) -> str:
+    """이 도구를 부른 사용자의 id. chatbot/mcp_hub.py 가 로그인 정보에서 꺼내 실어 보낸다.
+    없으면 다른 사람의 자료를 보여 줄 수 있으므로 오류로 멈춘다."""
+    user_id = (ctx.request_context.meta or {}).get(USER_META_KEY)
+    if not user_id:
+        raise ToolError("누구의 요청인지 알 수 없어 실행하지 않았습니다.")
+    return user_id
 
 
 def safe_path(name: str, folder: Path, allowed_ext: set[str] | list[str]) -> Path:
@@ -14,7 +26,7 @@ def safe_path(name: str, folder: Path, allowed_ext: set[str] | list[str]) -> Pat
     폴더 밖을 가리키거나(../, 하위 폴더, 절대 경로) 확장자가 allowed_ext 에 없으면 ToolError."""
     p = (folder / name).resolve()
     if p.parent != folder.resolve():
-        raise ToolError(f"{folder.name} 폴더 바로 아래의 파일 이름만 쓸 수 있습니다.")
+        raise ToolError("폴더 없이 파일 이름만 쓸 수 있습니다.")
     if p.suffix.lower() not in allowed_ext:
         raise ToolError(f"확장자는 {sorted(allowed_ext)} 중 하나여야 합니다.")
     return p
