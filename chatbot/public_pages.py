@@ -33,6 +33,11 @@ def read_page(file: str) -> str:
     return (PAGES_DIR / file).read_text(encoding="utf-8")
 
 
+def logo_url() -> str:
+    """Cloudflare 가 로고를 4시간 저장하게 한다 → 파일을 바꾸면 ?v= 가 달라져 새 로고가 바로 보인다."""
+    return f"/logo.png?v={int(LOGO_FILE.stat().st_mtime)}"
+
+
 def fill(page: str, title: str, **values: str) -> HTMLResponse:
     """page 의 __이름__ 자리표시자를 채운다. 모든 화면에 공통인 값은 여기서 넣는다."""
     values = {
@@ -40,8 +45,7 @@ def fill(page: str, title: str, **values: str) -> HTMLResponse:
         "THEME": read_page("theme.css"),
         "TITLE": title,
         "PAGE_TITLE": title if title == APP_NAME else f"{title} - {APP_NAME}",
-        # Cloudflare 가 로고를 4시간 저장하게 한다 → 파일을 바꾸면 ?v= 가 달라져 새 로고가 바로 보인다
-        "LOGO_URL": f"/logo.png?v={int(LOGO_FILE.stat().st_mtime)}",
+        "LOGO_URL": logo_url(),
         "CONTACT": (f'<a href="mailto:{CONTACT_EMAIL}">{CONTACT_EMAIL}</a>' if CONTACT_EMAIL
                     else "Google 로그인 화면에서 앱 이름을 누르면 나오는 지원 이메일"),
         **values,

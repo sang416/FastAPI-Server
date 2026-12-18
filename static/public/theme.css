@@ -1,4 +1,5 @@
-  /* 홈페이지(home.html)와 로그인 화면(login.html)이 함께 쓰는 모양. public_pages.py 의 fill 이 <style> 안에 넣는다. */
+  /* 홈페이지 · 로그인 · 챗봇 화면이 함께 쓰는 모양. 홈페이지 · 로그인은 public_pages.py 의 fill 이 <style> 안에 넣고,
+     챗봇 화면(index.html)은 파일로 불러온다. */
   :root{
     --bg:#f7f8fc; --ink:#0f1222; --sub:#5b6178; --line:rgba(15,18,34,.08);
     --card:rgba(255,255,255,.72); --brand:#4f46e5; --brand2:#06b6d4; --accent:#f472b6;

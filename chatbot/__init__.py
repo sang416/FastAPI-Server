@@ -19,6 +19,7 @@
   모델에게 주는 안내       prompts.py (글 자체는 config.json · mcp_servers.json)
   답변 점검               review.py
   대화 저장 · 이전 대화    database.py
+  답변 예상 시간          timing.py
   로그인 · 사용자 구분     auth.py · google_login.py
   소개 · 개인정보 · 약관   public_pages.py (글은 static/public/)
 """

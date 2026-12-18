@@ -16,7 +16,7 @@
                               description, requires, available, slider{label,min,max,default}|null }
      POST /api/chat       요청 { messages, think, reflect, session_id, switches{id:bool}, sliders{id:int} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {thinking} {content} {tool_call} {tool_result} {check} {notice} {error}
+                            {expected_seconds} {thinking} {content} {tool_call} {tool_result} {check} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
                             check       = { status: running | ok | revise | skipped, issues }
                             tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
@@ -35,7 +35,7 @@
      │ 점검   통과 / 고칠 점 → 처음 답변(접힘)          │
      └─────────────────────────────────────┘
      답변 (마크다운)                               도구를 부르지 않은 마지막 단계의 글
-     정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
+     시계 (경과 / 예상)  →  답변이 끝나면 정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
 
    스위치
      스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 도구 막대(toolbar)와
@@ -155,6 +155,7 @@ async function send(text, images = [], docs = []) {
   let failed = false;        // 서버가 오류를 보냈는지
   let finished = false;      // 마지막 조각(done)까지 받았는지
   const startedAt = Date.now();
+  const timer = startTimer(bubble, startedAt);   // 답변 칸 아래의 시계 (경과 / 예상)
 
   sendBtn.disabled = true;
   controller = new AbortController();
@@ -170,6 +171,10 @@ async function send(text, images = [], docs = []) {
     if (!res.ok) throw new Error(await errorText(res));
 
     for await (const d of readNdjson(res)) {
+      if (d.expected_seconds) {                  // 예상 시간 (지난 답변들로 어림한 값)
+        timer.setExpected(d.expected_seconds);
+        continue;
+      }
       if (d.notice) {                            // 서버가 보낸 안내 (예: 모델이 이미지를 볼 수 없음) → 답변 위에 표시
         const note = document.createElement("div");
         note.className = "notice";
@@ -229,6 +234,7 @@ async function send(text, images = [], docs = []) {
       if (d.done) {                              // 마지막 조각
         finished = true;
         painter.flush();                         // 남은 글을 마저 그린다
+        timer.stop();
         addMeta(bubble, startedAt, d);
       }
       scrollDown();
@@ -248,6 +254,7 @@ async function send(text, images = [], docs = []) {
     history.pop();
 
   } finally {
+    timer.stop();                                // 오류 · 취소로 끝난 경우
     sendBtn.disabled = false;
     controller = null;
     input.focus();

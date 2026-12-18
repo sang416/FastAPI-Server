@@ -17,6 +17,7 @@
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ from chatbot.ollama import OllamaError
 from chatbot.prompts import build_system_prompt
 from chatbot.review import check_answer, check_enabled
 from chatbot.schema import ChatRequest
+from chatbot.timing import expected_seconds, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
 from config import CONFIG
 
@@ -54,6 +56,8 @@ class AgentTurn:
         self.req = req
         self.user_id = user_id                      # 누구의 대화 · 노트 · 첨부를 쓸지
         self.client = client
+        self.started = time.monotonic()             # 걸린 시간을 재는 시작점
+        self.timing = timing_conditions(req)        # 예상 시간을 어림할 때 쓰는 조건
         self.system = ""                            # 시스템 프롬프트
         self.conversation = [m.model_dump(exclude_none=True) for m in req.messages]
         self.turn_start = max(len(self.conversation) - 1, 0)   # 지금 질문의 위치 (이 뒤로 도구 메시지가 붙는다)
@@ -71,6 +75,8 @@ class AgentTurn:
         return self.step >= AGENT.max_steps
 
     async def run(self) -> AsyncIterator[dict]:
+        if expected := expected_seconds(await db.recent_timings(), self.timing):
+            yield {"expected_seconds": expected}
         self.system = await build_system_prompt(self.req, self.user_id)
         if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client):
             self.conversation = [ollama.strip_images(m) for m in self.conversation]
@@ -192,7 +198,8 @@ class AgentTurn:
 
     def meta(self) -> dict:
         """DB 에 답변과 함께 저장할 부가 정보."""
-        return {"steps": self.step, "tools": self.used_tools, "dropped": self.dropped, "check": self.check,
+        return {"seconds": round(time.monotonic() - self.started, 2), "timing": self.timing,
+                "steps": self.step, "tools": self.used_tools, "dropped": self.dropped, "check": self.check,
                 "switches": {s: hub.active(s, self.req) for s, c in hub.servers.items() if c.switch},
                 "sliders": {s: v for s in hub.servers if (v := hub.slider_value(s, self.req)) is not None}}
 

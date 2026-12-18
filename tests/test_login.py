@@ -86,7 +86,11 @@ class Password(LoginTest):
         self.assertEqual(home.get("/logo.png").headers["content-type"], "image/png")
         self.assertEqual(home.get("/static/index.html").status_code, 401)
         home.post("/login", data={"password": "pw"})
-        self.assertIn('id="form"', home.get("/").text)         # 로그인하면 채팅 화면
+        chat = home.get("/").text                              # 로그인하면 채팅 화면
+        for text in ('id="form"', "<title>홈 챗봇</title>", 'alt="">홈 챗봇</h1>', "/static/public/theme.css"):
+            self.assertIn(text, chat)
+        self.assertNotIn("__", chat)
+        self.assertEqual(home.get("/static/public/theme.css").status_code, 200)
 
 
 class Google(LoginTest):

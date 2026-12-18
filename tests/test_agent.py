@@ -13,6 +13,7 @@ from chatbot import agent, mcp_hub
 from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
+from chatbot.timing import expected_seconds
 from config import CONFIG
 
 READ, SEARCH = "docs__read_document", "web__search"
@@ -47,7 +48,7 @@ class FakeMcpClient:
 class FakePool:
     """저장한 내용을 모은다. broken 이면 연결부터 실패한다."""
     def __init__(self, broken=False):
-        self.broken, self.saved = broken, []
+        self.broken, self.saved, self.timings = broken, [], []
 
     def acquire(self):
         if self.broken:
@@ -70,7 +71,7 @@ class FakePool:
         self.saved += rows
 
     async def fetch(self, *_):
-        return []
+        return self.timings
 
 
 class AgentTest(unittest.IsolatedAsyncioTestCase):
@@ -139,6 +140,22 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
                 events = await self.ask(reply)
                 self.assertIn("error", events[-1])
                 self.assertEqual(self.pool.saved, [])
+
+    async def test_expected_time_comes_from_past_answers(self):
+        self.assertNotIn("expected_seconds", (await self.ask(say("답")))[0])          # 기록이 없으면 알리지 않는다
+        meta = json.loads(self.pool.saved[-1][3])
+        self.assertGreaterEqual(meta["seconds"], 0)
+        self.pool.timings = [{"seconds": s, "timing": json.dumps(meta["timing"])} for s in (10, 90, 20)]
+        self.assertEqual((await self.ask(say("답")))[0], {"expected_seconds": 20})
+
+    def test_expected_time_prefers_same_conditions(self):
+        now = {"model": "m", "think": True, "check": False, "attach": False, "switches": ["web"]}
+        def past(seconds, **other):
+            return {"seconds": seconds, "timing": {**now, **other}}
+        slow = [past(100, check=True)] * 5
+        self.assertEqual(expected_seconds([*slow, past(10), past(12), past(14)], now), 12)
+        self.assertEqual(expected_seconds([*slow, past(10)], now), 100)                # 같은 조건이 모자라면 넓혀서 본다
+        self.assertIsNone(expected_seconds([past(10, model="다른 모델")], now))
 
     async def test_empty_answer_is_an_error_and_not_saved(self):
         events = await self.ask(say(""))

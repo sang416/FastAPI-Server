@@ -147,6 +147,21 @@ class Database:
             return False
         return True
 
+    async def recent_timings(self) -> list[dict]:
+        """최근 답변들에 걸린 시간과 조건 (최근 → 오래된 순). 예상 시간용이라, 실패하면 빈 목록으로 두고 답변은 계속한다."""
+        if not self.pool:
+            return []
+        try:
+            rows = await self.pool.fetch(
+                """SELECT (meta->>'seconds')::float AS seconds, meta->>'timing' AS timing
+                     FROM chat_messages
+                    WHERE role = 'assistant' AND meta ? 'seconds' AND meta ? 'timing'
+                    ORDER BY id DESC LIMIT 200""")
+        except Exception as e:
+            log(f"[DB] 걸린 시간 읽기 실패: {e!r}")
+            return []
+        return [{"seconds": r["seconds"], "timing": json.loads(r["timing"])} for r in rows]
+
     async def status(self, user_id: str) -> dict:
         """첫 화면의 DB 카드에 보여 줄 이 사용자의 대화 수."""
         if not self.pool:

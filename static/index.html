@@ -3,14 +3,15 @@
   챗봇 화면 뼈대
   ============================================================
   - 서버(agent_main.py 의 render_index)가 이 파일을 보낼 때
-    밑줄 두 개로 감싼 자리표시자 두 가지를 바꿔 넣는다.
+    밑줄 두 개로 감싼 자리표시자 세 가지를 바꿔 넣는다.
     (이 주석 안에는 일부러 밑줄을 빼고 적었다. 적으면 주석까지 바뀐다)
       MODEL    → 모델 이름 (예: gemma4:latest)
+      LOGO_URL → 로고 주소 (프로젝트 폴더의 logo.png)
       VERSION  → static/ 파일 중 가장 최근 수정 시각
                  (파일을 고치면 주소가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
-  - 모양은 style.css, 동작은 js/ 에 있다 (파일별 역할은 js/app.js 맨 위).
+  - 색 · 배경 · 글꼴은 홈페이지와 같은 public/theme.css, 나머지 모양은 style.css, 동작은 js/ 에 있다 (파일별 역할은 js/app.js 맨 위).
   - 화면 구성 (위 → 아래)
-      ① 헤더      : 제목 · 모델 배지 · 답변 점검 · 추론 과정 보기 · 새 대화 · 로그인한 계정
+      ① 헤더      : 로고 · 앱 이름 · 모델 배지 · 답변 점검 · 추론 과정 보기 · 새 대화 · 로그인한 계정
       ② 도구 막대  : 스위치 · 슬라이더 · 상태 배지 — 내용은 js/switches.js 가 /api/config 의
                     스위치 목록(mcp_servers.json)으로 채운다
       ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — js/switches.js 의 renderWelcome)
@@ -20,7 +21,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>__MODEL__ 챗봇</title>
+  <title>홈 챗봇</title>
+  <link rel="icon" type="image/png" href="__LOGO_URL__">
 
   <!-- 외부 라이브러리 : 마크다운(marked) · 수식(KaTeX) · HTML 정화(DOMPurify) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -28,14 +30,18 @@
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 
-  <!-- 이 앱의 스타일 -->
+  <!-- 이 앱의 스타일 : 홈페이지와 함께 쓰는 테마 → 챗봇 화면 (순서를 바꾸면 안 된다) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+  <link rel="stylesheet" href="/static/public/theme.css?v=__VERSION__">
   <link rel="stylesheet" href="/static/style.css?v=__VERSION__">
 </head>
 
 <body>
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>   <!-- 배경색 번짐 -->
+
   <!-- ① 헤더 -->
   <header>
-    <h1>__MODEL__ 챗봇</h1>
+    <h1 class="logo"><img src="__LOGO_URL__" alt="">홈 챗봇</h1>
     <span class="model">__MODEL__ · Ollama · MCP</span>
     <span class="spacer"></span>
     <!-- 답변 점검 : 최종 답 전에 같은 모델이 질문 · 도구 결과와 맞는지 한 번 더 확인 (처음 값은 config.json 의 agent.reflect) -->

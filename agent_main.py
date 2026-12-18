@@ -47,6 +47,7 @@
   → DB 조건(user_id) · MCP 호출의 meta 순서로 전달된다.
 
 [/api/chat 가 보내는 NDJSON 이벤트]
+  {"expected_seconds": 12.3}              예상 시간(초). 맨 처음에 한 번, 참고할 지난 기록이 있을 때만 (chatbot/timing.py)
   {"thinking": "..."}                     추론 조각 (think=true 일 때)
   {"content": "..."}                      답변 조각
   {"tool_call": {name, arguments, step}}  모델이 도구를 요청함 (step = 몇 번째 모델 호출인지. 같은 단계끼리 묶는 데 씀)
@@ -84,7 +85,7 @@ from chatbot.database import db
 from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
-from chatbot.public_pages import home_page, router as public_router
+from chatbot.public_pages import home_page, logo_url, router as public_router
 from chatbot.schema import ChatRequest
 from chatbot.uploads import save_upload
 from config import BASE_DIR, CONFIG, TOOL_SEP
@@ -124,13 +125,16 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style
 # ──────────────────────────────────────────────────────────────
 def render_index() -> str:
     """static/index.html 의 자리표시자를 채운다.
-      __MODEL__   → 모델 이름
-      __VERSION__ → static/ 파일 중 가장 최근 수정 시각
+      __MODEL__    → 모델 이름
+      __LOGO_URL__ → 로고 주소
+      __VERSION__  → static/ 파일 중 가장 최근 수정 시각
                     (파일을 고치면 주소의 ?v= 가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
     요청마다 파일을 읽으므로 화면 파일을 고치면 서버 재시작 없이 새로고침만으로 반영된다."""
     version = int(max(f.stat().st_mtime for f in STATIC_DIR.rglob("*") if f.is_file()))
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    return html.replace("__MODEL__", OLLAMA.model).replace("__VERSION__", str(version))
+    for name, value in {"MODEL": OLLAMA.model, "LOGO_URL": logo_url(), "VERSION": str(version)}.items():
+        html = html.replace(f"__{name}__", value)
+    return html
 
 
 @app.get("/", response_class=HTMLResponse)

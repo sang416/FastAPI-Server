@@ -190,6 +190,33 @@ function addMeta(bubble, startedAt, done) {
   bubble.appendChild(meta);
 }
 
+/** 초 → "분:초:100분의 1초" (예: 72.5 → "01:12:50") */
+function clockText(seconds) {
+  const cs = Math.floor(seconds * 100);
+  const two = (n) => String(n).padStart(2, "0");
+  return two(Math.floor(cs / 6000)) + ":" + two(Math.floor(cs / 100) % 60) + ":" + two(cs % 100);
+}
+
+/** 답변을 기다리는 동안 답변 칸 아래에서 흐르는 시계 : "경과 00:03:27 / 예상 00:12:50".
+ *  답변이 끝나면 stop() 으로 지우고, 그 자리에 addMeta 의 정보 한 줄이 들어간다.
+ *  expected 는 서버가 알려 줄 때까지(또는 참고할 지난 기록이 없으면) "--:--:--" 로 둔다. */
+function startTimer(bubble, startedAt) {
+  const el = document.createElement("div");
+  el.className = "meta timer";
+  bubble.appendChild(el);
+  let expected = "--:--:--";
+  let frame = 0;
+  function tick() {                              // 화면을 그릴 때마다 (다른 탭을 보는 동안은 저절로 쉰다)
+    el.textContent = "경과 " + clockText((Date.now() - startedAt) / 1000) + " / 예상 " + expected;
+    frame = requestAnimationFrame(tick);
+  }
+  tick();
+  return {
+    setExpected(seconds) { expected = clockText(seconds); },
+    stop() { cancelAnimationFrame(frame); el.remove(); },
+  };
+}
+
 /** 요소에 빨간 오류 문구를 표시한다. */
 function showError(el, message) {
   el.textContent = message;
