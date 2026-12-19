@@ -39,6 +39,7 @@
 
 
 /* ===== 1. 기본 레이아웃 ===== */
+html, body { overscroll-behavior-y: none; }   /* 휴대폰 : 당겨서 새로고침 끄기 (대화가 지워진다). app.js 의 blockPullToRefresh 도 함께 막는다 */
 body {
   height: 100dvh;
   display: flex;

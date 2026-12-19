@@ -343,6 +343,31 @@ document.addEventListener("keydown", (e) => {
 });
 
 
+// 휴대폰에서 화면을 아래로 당겨 새로고침하는 것을 막는다 (새로고침하면 보고 있던 대화가 지워진다)
+//   CSS 의 overscroll-behavior 를 따르지 않는 브라우저(주로 iPhone)를 위한 것.
+//   '더 위로 올릴 것이 없는 곳'을 아래로 당길 때만 막으므로 대화 · 입력창 스크롤과 두 손가락 확대는 그대로 된다.
+function blockPullToRefresh() {
+  let startX = 0;
+  let startY = 0;
+  document.addEventListener("touchstart", (e) => {
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+
+  document.addEventListener("touchmove", (e) => {
+    const down = e.touches[0].clientY - startY;
+    const side = Math.abs(e.touches[0].clientX - startX);
+    const zoomed = (window.visualViewport?.scale ?? 1) > 1.01;      // 확대한 화면은 끌어서 옮길 수 있어야 한다
+    if (!e.cancelable || e.touches.length > 1 || zoomed || down <= side) return;
+    for (let el = e.target; el instanceof Element; el = el.parentElement) {
+      if (el.scrollTop > 0) return;                                  // 아직 위로 올릴 것이 남아 있다 → 보통 스크롤
+    }
+    e.preventDefault();
+  }, { passive: false });                                            // passive 면 preventDefault 가 무시된다
+}
+blockPullToRefresh();
+
+
 /* =====================================================================
    시작 : 설정 받기 → 스위치 상태 복원 → 도구 막대 · 첫 화면 그리기
    ===================================================================== */
