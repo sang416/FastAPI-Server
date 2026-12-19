@@ -36,9 +36,44 @@ function addMessage(role, text, images, docs) {
   if (text) bubble.appendChild(document.createTextNode(text));   // HTML 로 해석하지 않으므로 안전
 
   row.appendChild(bubble);
+  if (role === "user" && text) row.appendChild(makeCopyButton(text));   // 내가 쓴 글은 다시 복사해 쓸 수 있게
   list.appendChild(row);
   scrollDown();
   return bubble;
+}
+
+/** 글을 클립보드에 넣는다. 성공하면 true.
+ *  navigator.clipboard 는 https · localhost 에서만 있고 일부 앱 속 브라우저는 막는다 → 옛 방식(execCommand)으로 한 번 더. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.readOnly = true;                        // 휴대폰 자판이 올라오지 않게
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
+/** 말풍선 아래의 '복사' 버튼. 누르면 text 를 복사하고 잠깐 결과를 보여 준다. */
+function makeCopyButton(text) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "copy";
+  button.textContent = "⧉ 복사";
+  let timer = null;
+  button.addEventListener("click", async () => {
+    button.textContent = (await copyText(text)) ? "✓ 복사됨" : "복사 실패";
+    clearTimeout(timer);
+    timer = setTimeout(() => { button.textContent = "⧉ 복사"; }, 1500);
+  });
+  return button;
 }
 
 /** 말풍선 안, 답변(answer) 앞에 접이식 '추론 과정' 상자를 만든다.

@@ -199,6 +199,14 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         await self.ask(say("초안"), verdict, reflect=True)
         self.assertEqual(self.requests[1]["options"]["num_predict"], agent.ollama.ASK_TOKENS)
 
+    async def test_bad_tool_arguments_do_not_break_the_answer(self):
+        for bad in ([1, 2], "[1]", "3", "{깨짐"):
+            call = [{"message": {"tool_calls": [{"function": {"name": READ, "arguments": bad}}]}}, {"done": True}]
+            with self.subTest(bad):
+                events = await self.ask(call, say("답"))
+                self.assertTrue(next(e for e in events if "tool_result" in e)["tool_result"]["error"])
+                self.assertTrue(events[-1]["saved"])
+
     async def test_tools_are_told_who_is_asking(self):
         await self.ask(use(READ), say("답"))
         self.assertEqual(self.mcp.meta, {"chatbot/user_id": "g-1"})

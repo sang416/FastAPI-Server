@@ -15,8 +15,6 @@
   화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
 """
 
-import asyncio
-import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
@@ -26,12 +24,14 @@ import httpx
 
 from chatbot import ollama
 from chatbot.database import db
+from chatbot.foreign import remove_foreign, stray_lines
 from chatbot.log import log
 from chatbot.mcp_hub import hub
 from chatbot.ollama import OllamaError
 from chatbot.prompts import build_system_prompt
 from chatbot.review import check_answer, check_enabled
 from chatbot.schema import ChatRequest
+from chatbot.stream import to_ndjson
 from chatbot.timing import expected_seconds, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
 from config import CONFIG
@@ -189,6 +189,9 @@ class AgentTurn:
             answer = self.draft
             yield {"notice": "고친 답변을 받지 못해 처음 답변을 보여 줍니다."}
             yield {"content": answer}
+        if found := stray_lines(answer, self.conversation):      # 한국어 답에 섞인 중국어 · 일본어
+            answer = await remove_foreign(self.client, answer, found)
+            yield {"replace": answer}
         saved = False
         if answer.strip():
             saved = await db.save_turn(self.user_id, self.req, answer, self.meta())
@@ -218,13 +221,8 @@ class AgentTurn:
 
 
 # ──────────────────────────────────────────────────────────────
-# 이벤트 → NDJSON 스트림
+# 질문 하나 → NDJSON 스트림
 # ──────────────────────────────────────────────────────────────
-def to_ndjson(data: dict) -> str:
-    """dict → NDJSON 한 줄."""
-    return json.dumps(data, ensure_ascii=False) + "\n"
-
-
 async def stream_agent(req: ChatRequest, user_id: str) -> AsyncIterator[str]:
     """AgentTurn 을 돌려 NDJSON 으로 흘려보낸다. 어떤 오류가 나도 {"error"} 이벤트로 알리고 끝낸다."""
     try:
@@ -237,45 +235,3 @@ async def stream_agent(req: ChatRequest, user_id: str) -> AsyncIterator[str]:
     except Exception as e:
         log(f"[chat] 처리 중 오류: {e!r}")
         yield to_ndjson({"error": "서버에서 오류가 나 답변을 마치지 못했습니다. 서버 로그를 확인하세요."})
-
-
-HEARTBEAT_SEC = 5   # 이만큼 보낼 것이 없으면 빈 줄을 보낸다
-
-
-async def with_heartbeat(stream: AsyncIterator[str], interval: float = HEARTBEAT_SEC) -> AsyncIterator[str]:
-    """stream 이 interval 초 동안 아무것도 내지 않으면 빈 줄("\n")을 끼워 보낸다.
-    모델이 긴 프롬프트를 읽거나 도구 · 점검이 오래 걸리는 동안 연결이 조용하면
-    공유기 포트포워딩 · 모바일망 · 모바일 브라우저가 연결을 끊는다 → 화면에 'network error'.
-    화면(readNdjson)은 빈 줄을 건너뛰므로 다른 처리는 필요 없다.
-    (asyncio.wait 로 기다린다. wait_for 는 시간이 지나면 진행 중인 단계를 취소해 버린다)"""
-    it = stream.__aiter__()
-    pending: asyncio.Task | None = None
-    started, sent, finished = asyncio.get_running_loop().time(), 0, False
-    try:
-        while True:
-            if pending is None:
-                pending = asyncio.ensure_future(it.__anext__())
-            done, _ = await asyncio.wait({pending}, timeout=interval)
-            if not done:
-                yield "\n"
-                continue
-            task, pending = pending, None
-            try:
-                chunk = task.result()
-            except StopAsyncIteration:
-                finished = True
-                return
-            sent += len(chunk.encode())
-            yield chunk
-    finally:
-        if not finished:   # 끝까지 보내기 전에 연결이 끊김 → 언제 · 얼마나 보냈는지 남긴다 (원인 찾기용)
-            elapsed = asyncio.get_running_loop().time() - started
-            log(f"[chat] 연결 끊김: {elapsed:.0f}초 뒤, {sent:,} bytes 보낸 상태", flush=True)
-        # 브라우저가 연결을 끊은 경우 : 기다리던 단계를 취소하고 생성기를 닫는다 (Ollama 호출도 함께 정리된다)
-        if pending is not None and not pending.done():
-            pending.cancel()
-            try:
-                await pending
-            except (asyncio.CancelledError, StopAsyncIteration):
-                pass
-        await stream.aclose()

@@ -126,7 +126,9 @@ header .user a { color: var(--text-sub); white-space: nowrap; }
 
 /* ===== 5. 말풍선 : 사용자는 오른쪽 남보라색, 모델은 왼쪽 흰색 (홈페이지의 채팅 그림과 같은 모양) ===== */
 .msg      { margin-bottom: 16px; display: flex; }
-.msg.user { justify-content: flex-end; }
+.msg.user { flex-direction: column; align-items: flex-end; }   /* 말풍선 아래에 복사 버튼 */
+.msg .copy { margin-top: 4px; padding: 5px 10px; font-size: 12px; font-weight: 500; line-height: 1.4;
+             color: var(--text-muted); background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: none; }
 .bubble {
   max-width: 85%;
   padding: 11px 16px;

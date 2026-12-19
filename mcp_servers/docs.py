@@ -5,16 +5,14 @@ MCP 서버 'docs' : 채팅창에서 첨부한 문서 읽기 (uploads/ 폴더, �
 도구
   list_uploads()                첨부된 문서 목록 (최근 것부터)
   read_document(name, offset)   pdf · docx · pptx · xlsx · txt · json · md 에서 글을 뽑아 일정 길이씩 돌려준다
-                                (pptx · xlsx 는 그 부분의 그림도 함께. 추출은 mcp_servers/office.py)
+                                (pptx · xlsx 는 그 부분의 그림도 함께. 추출은 mcp_servers/extract.py · office.py)
   view_images(name, first)      pptx · xlsx 의 그림을 first 번부터 돌려준다
 
 - 부른 사용자의 첨부 폴더만 본다
 - 저장은 chatbot/uploads.py 가 한다 (같은 config.upload 설정을 쓴다)
 - 긴 문서는 tools.docs.chunk_chars 글자씩 잘라 주고, 이어 읽을 offset 을 알려 준다
-- pypdf · python-docx · python-pptx · openpyxl 은 함수 안에서 import 한다 (없어도 서버는 켜지고, 그 형식만 오류)
 """
 
-import json
 import re
 from pathlib import Path
 
@@ -22,74 +20,14 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 
 from config import CONFIG, user_folder
 from mcp_servers.common import ToolError, caller_id, list_files, safe_path
-from mcp_servers.office import pptx_content, to_model_image, xlsx_content
+from mcp_servers.extract import READERS
+from mcp_servers.office import to_model_image
 
 UPLOAD = CONFIG.upload
 CHUNK_CHARS = CONFIG.tools.docs.chunk_chars
 MAX_IMAGES = CONFIG.agent.max_tool_images     # 결과 하나에 담는 그림 수 (이보다 많으면 버려진다)
 
 mcp = MCPServer("docs")
-
-
-# ──────────────────────────────────────────────────────────────
-# 문서 → 글 추출  (확장자별)
-# ──────────────────────────────────────────────────────────────
-def _pdf_text(p: Path) -> str:
-    """페이지마다 '[페이지 N]' 머리말을 붙여 글을 뽑는다. 스캔 PDF 는 글자가 없다."""
-    from pypdf import PdfReader        # pip install pypdf
-
-    pages = []
-    for i, page in enumerate(PdfReader(p).pages, 1):
-        text = (page.extract_text() or "").strip()
-        pages.append(f"[페이지 {i}]\n{text or '(글자 없음: 스캔 이미지일 수 있음)'}")
-    return "\n\n".join(pages)
-
-
-def _docx_text(p: Path) -> str:
-    """문단은 그대로, 제목 스타일은 마크다운 '#', 표는 '| a | b |' 줄로 바꾼다."""
-    import docx                        # pip install python-docx
-
-    d = docx.Document(p)
-    parts = []
-    for para in d.paragraphs:
-        if not para.text.strip():
-            continue
-        style = (para.style.name or "").lower() if para.style else ""
-        if style.startswith("heading"):                 # 'Heading 2' → '## 제목'
-            level = int("".join(c for c in style if c.isdigit()) or "1")
-            parts.append("#" * min(level, 6) + " " + para.text)
-        else:
-            parts.append(para.text)
-    for ti, table in enumerate(d.tables, 1):
-        parts.append(f"\n[표 {ti}]")
-        for row in table.rows:
-            parts.append("| " + " | ".join(c.text.strip() for c in row.cells) + " |")
-    return "\n".join(parts)
-
-
-def _plain_text(p: Path) -> str:
-    """UTF-8 → cp949(윈도우 한글) 순서로 읽어 본다. 둘 다 아니면 깨진 글자를 � 로 바꿔 읽는다."""
-    raw = p.read_bytes()
-    for encoding in ("utf-8-sig", "cp949"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
-
-
-def _json_text(p: Path) -> str:
-    """보기 좋게 들여쓰기한다. JSON 이 깨져 있으면 원문 그대로."""
-    text = _plain_text(p)
-    try:
-        return json.dumps(json.loads(text), ensure_ascii=False, indent=2)
-    except json.JSONDecodeError:
-        return text
-
-
-EXTRACTORS = {".pdf": _pdf_text, ".docx": _docx_text, ".json": _json_text,
-              ".txt": _plain_text, ".md": _plain_text}
-WITH_PICTURES = {".pptx": pptx_content, ".xlsx": xlsx_content}     # (글, 그림 목록) 을 돌려준다
 
 
 # ──────────────────────────────────────────────────────────────
@@ -107,10 +45,10 @@ def _load(name: str, ctx: Context) -> tuple[Path, str, list[bytes]]:
     if not p.exists():
         raise ToolError(f"'{name}' 파일이 없습니다. 첨부 목록(list_uploads)으로 이름을 확인하세요.")
     ext = p.suffix.lower()
-    if ext not in EXTRACTORS and ext not in WITH_PICTURES:
+    if ext not in READERS:
         raise ToolError(f"'{p.suffix}' 형식을 읽는 방법이 없습니다.")
     try:
-        text, pictures = WITH_PICTURES[ext](p) if ext in WITH_PICTURES else (EXTRACTORS[ext](p), [])
+        text, pictures = READERS[ext](p)
     except ImportError as e:
         raise ToolError(f"문서를 읽을 라이브러리가 없습니다: {e}. pip install -r requirements.txt 를 실행하세요.")
     except Exception as e:

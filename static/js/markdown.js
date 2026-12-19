@@ -32,6 +32,10 @@ function renderMarkdown(src) {
     }
   );
 
+  // 굵은 글씨(**…**)는 직접 바꾼다. 마크다운 표준은 '**이름(Name)**가' 처럼 문장부호 뒤에서 닫히고
+  // 한글이 바로 붙으면 굵은 글씨로 보지 않아 별표가 그대로 보인다. (코드 · 수식은 빼 둔 상태라 건드리지 않는다)
+  text = text.replace(/(?<![*\\])\*\*(?![\s*])([^\n|]*?)(?<![\s*\\])\*\*(?!\*)/g, "<strong>$1</strong>");
+
   // ③ 코드 되돌리기 → 마크다운 변환 → 수식 되돌리기 → 정화(XSS 방지)
   text = text.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codes[i]);
   let html = marked.parse(text, { breaks: true, gfm: true });

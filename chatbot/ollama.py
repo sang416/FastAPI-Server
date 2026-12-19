@@ -33,6 +33,8 @@ async def chat_stream(client: httpx.AsyncClient, messages: list[dict], tools: li
     """/api/chat 을 스트리밍으로 부르고 조각(dict)을 하나씩 돌려준다. 마지막 조각은 done=true."""
     payload = {"model": OLLAMA.model, "messages": messages, "stream": True, "think": think,
                "options": {"num_ctx": OLLAMA.num_ctx, "num_predict": OLLAMA.num_predict}}
+    if OLLAMA.temperature is not None:
+        payload["options"]["temperature"] = OLLAMA.temperature
     if tools:
         payload["tools"] = tools
     try:

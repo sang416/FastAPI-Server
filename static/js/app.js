@@ -3,7 +3,8 @@
    --------------------------------------------------------------------------
    파일 나눔 (index.html 이 이 순서로 불러온다. 앞 파일의 함수 · 변수를 뒤 파일이 그대로 쓴다)
      state.js        DOM 요소 · 상태
-     bubbles.js      말풍선 · 추론 상자 · 진행 과정(ReAct 단계 · 도구 상자 · 점검)
+     bubbles.js      말풍선 · 추론 상자 · 진행 과정(ReAct 단계 · 도구 상자 · 점검)을 만드는 함수
+     answer.js       답변 말풍선 (AnswerView) : 서버 이벤트 → 화면
      markdown.js     마크다운 + LaTeX 수식 → 안전한 HTML
      attachments.js  첨부 (이미지 · 문서)
      switches.js     스위치 · 첫 화면
@@ -14,18 +15,20 @@
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
                             { id, label, placement(toolbar|welcome), default, title, card_title,
                               description, requires, available, slider{label,min,max,default}|null }
-     POST /api/chat       요청 { messages, think, reflect, session_id, switches{id:bool}, sliders{id:int} }
+     POST /api/chat       요청 { messages, think, reflect, session_id, request_id, switches{id:bool}, sliders{id:int} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {expected_seconds} {thinking} {content} {tool_call} {tool_result} {check} {notice} {error}
+                            {expected_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {check} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
                             check       = { status: running | ok | revise | skipped, issues }
                             tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
                             {done, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}
+     GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)
+     POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 DB 카드 표시용
 
    한 번의 질문 흐름
-     입력 · 첨부 → send() → /api/chat → readNdjson() 으로 한 줄씩 받으며 말풍선에 그린다 → history 에 기록
+     입력 · 첨부 → send() → /api/chat → readNdjson() 으로 한 줄씩 받아 AnswerView 가 그린다 → chatHistory 에 기록
 
    말풍선 구성 (ReAct)
      ┌ 진행 과정 ─────────────────────────────┐  도구를 쓰거나 점검을 하면 생긴다
@@ -51,7 +54,7 @@
    그래서 buf 에 이어 붙인 뒤 "\n" 으로 자르고, 마지막의 덜 끝난 줄은
    다음 조각이 올 때까지 buf 에 남겨 둔다.
    ===================================================================== */
-async function* readNdjson(response) {
+async function* readNdjson(response, onData) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
@@ -59,6 +62,7 @@ async function* readNdjson(response) {
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
+    onData?.();                                  // 빈 줄만 와도 '연결이 살아 있음'
     buf += decoder.decode(value, { stream: true });
 
     const lines = buf.split("\n");
@@ -66,6 +70,84 @@ async function* readNdjson(response) {
     for (const line of lines) {
       if (line.trim()) yield JSON.parse(line);
     }
+  }
+}
+
+
+/* =====================================================================
+   답변 받기 : 연결이 끊기면 이어 받는다
+   ---------------------------------------------------------------------
+   휴대폰은 화면을 떠나거나 다른 앱을 띄우면 연결을 끊는다. 서버는 답변을 계속 만들고 있으므로
+   (chatbot/jobs.py) 화면에 돌아오면 받은 개수(after) 다음부터 이어 받는다.
+   ===================================================================== */
+const SILENT_MS = 20000;     // 서버는 5초마다 빈 줄이라도 보낸다 → 이만큼 조용하면 죽은 연결
+const RETRY_MS = 1500;       // 다시 붙기 전에 쉬는 시간
+const MAX_RETRIES = 8;       // 아무것도 못 받은 시도가 이만큼 이어지면 포기
+
+/** 화면이 보일 때까지 기다린다 (안 보이는 동안 다시 붙어 봐야 또 끊긴다). */
+function whenVisible() {
+  return new Promise((resolve) => {
+    if (!document.hidden) return resolve();
+    const check = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", check);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", check);
+  });
+}
+
+/** 연결 하나를 열어 이벤트를 차례로 낸다. 조용한 연결은 끊는다 (돌아온 뒤 끝없이 기다리는 일이 없게). */
+async function* openStream(url, options, userSignal) {
+  const attempt = new AbortController();
+  const stop = () => attempt.abort();
+  userSignal.addEventListener("abort", stop);
+  let heardAt = Date.now();
+  const heard = () => { heardAt = Date.now(); };
+  const watchdog = setInterval(() => { if (Date.now() - heardAt > SILENT_MS) stop(); }, 2000);
+  try {
+    const res = await fetch(url, { ...options, signal: attempt.signal });
+    if (!res.ok) throw Object.assign(new Error(await errorText(res)), { status: res.status });
+    yield* readNdjson(res, heard);
+  } finally {
+    clearInterval(watchdog);
+    userSignal.removeEventListener("abort", stop);
+  }
+}
+
+/** 질문(body)의 답변 이벤트를 처음부터 끝까지 show 에 넘긴다. isOver() 가 참이면 다 받은 것. */
+async function receiveAnswer(body, userSignal, show, isOver) {
+  const post = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  let received = 0;          // 받은 이벤트 수
+  let resume = false;        // 이어 받기인지
+  let failures = 0;
+  while (true) {
+    const before = received;
+    let problem = null;
+    try {
+      const url = resume ? `/api/chat/${body.request_id}?after=${received}` : "/api/chat";
+      for await (const event of openStream(url, resume ? {} : post, userSignal)) {
+        received++;
+        show(event);
+      }
+    } catch (e) {
+      problem = e;
+    }
+    if (userSignal.aborted) throw new DOMException("취소", "AbortError");
+    if (isOver()) return;
+
+    if (problem?.status === 404 && resume) {
+      if (received) throw new Error("서버가 다시 시작되어 답변이 중단됐습니다. 다시 질문해 주세요.");
+      resume = false;                            // 서버가 질문을 받지 못했다 → 다시 보낸다
+    } else if (problem?.status && problem.status < 500) {
+      throw problem;                             // 거절된 요청은 다시 보내도 같다
+    } else {
+      resume = true;                             // 연결이 끊겼거나 서버가 잠깐 안 된다
+    }
+    failures = received > before || document.hidden ? 0 : failures + 1;
+    if (failures >= MAX_RETRIES) throw problem || new Error("답변이 끝나기 전에 연결이 끊겼습니다.");
+    await whenVisible();
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   }
 }
 
@@ -85,9 +167,10 @@ function withAttachmentList(text, docs) {
 /** /api/chat 요청 본문 (서버의 ChatRequest 와 같은 모양). */
 function chatRequestBody() {
   return {
-    messages: history,
+    messages: chatHistory,
     think: thinkBox.checked,
     reflect: reflectBox.checked,    // 답변 점검
+    request_id: newSessionId(),     // 끊긴 답변을 이어 받을 때 쓰는 이 질문의 id
     session_id: sessionId,          // DB 저장용 대화 id
     switches: { ...switchOn },      // 서버 이름 → 켜짐 여부
     sliders: { ...sliderVal },      // 서버 이름 → 슬라이더 값
@@ -100,168 +183,48 @@ async function errorText(res) {
   return (typeof detail === "string" ? detail : "서버가 요청을 처리하지 못했습니다") + " (HTTP " + res.status + ")";
 }
 
-/** 답변 칸에 마크다운을 그리는 일을 묶어서 한다.
- *  글 조각이 올 때마다 답변 전체를 다시 그리면, 답변이 길어질수록 한 번 그리는 데 드는 시간이
- *  조각이 오는 간격(약 20ms)보다 길어져 화면이 점점 밀린다 (8,000자 답변에서 실측 21초).
- *  → 조각이 오면 글만 기억해 두고, 다음 그리기는 '지난번 그리는 데 걸린 시간의 2배' 뒤에 한 번만 한다.
- *    그리기가 무거워질수록 자동으로 덜 자주 그리므로 밀리지 않는다.
- *  set(text) : 그릴 글을 바꾼다   flush() : 기다리는 것을 바로 그린다   cancel() : 기다리는 것을 버린다
- *  (답변 칸에 다른 글을 직접 쓰기 전에는 cancel() — 늦게 온 그리기가 덮어쓰지 않게) */
-function markdownPainter(el) {
-  let text = "";
-  let timer = null;
-  let cost = 0;                                  // 지난번 그리는 데 걸린 시간 (ms)
-  function paint() {
-    timer = null;
-    const t0 = performance.now();
-    el.innerHTML = renderMarkdown(text);         // 마크다운 + 수식 렌더링
-    cost = performance.now() - t0;
-    scrollDown();
-  }
-  return {
-    set(t) {
-      text = t;
-      if (!timer) timer = setTimeout(paint, Math.max(16, cost * 2));
-    },
-    flush() { if (timer) { clearTimeout(timer); paint(); } },
-    cancel() { clearTimeout(timer); timer = null; },
-  };
-}
-
 async function send(text, images = [], docs = []) {
   // (1) 사용자 메시지를 기록하고 화면에 표시
   //     이미지는 Ollama 형식대로 메시지의 images 필드에 넣는다 → 모델이 글+이미지를 함께 본다.
-  //     기록(history)에 남겨 두므로 다음 질문에서도 같은 이미지·문서를 계속 참고할 수 있다.
+  //     기록(chatHistory)에 남겨 두므로 다음 질문에서도 같은 이미지·문서를 계속 참고할 수 있다.
   const userMsg = { role: "user", content: withAttachmentList(text, docs) };
   if (images.length) userMsg.images = images;
-  history.push(userMsg);
+  chatHistory.push(userMsg);
   addMessage("user", text, images, docs);
 
-  // (2) 모델의 말풍선 : [진행 과정] + [답변]. 처음에는 답변 칸에 "생각 중..." 표시
-  const bubble = addMessage("assistant", "");
-  const answer = document.createElement("div");
-  answer.className = "md";                        // 마크다운 렌더링 영역
-  answer.textContent = "생각 중...";
-  bubble.appendChild(answer);
-  const painter = markdownPainter(answer);
-
-  let think = null;          // 지금 단계의 추론 상자 { box, text }
-  let answerText = "";       // 지금 단계에서 받은 글. 도구를 부르면 그 단계의 '생각'으로 옮겨 가고, 아니면 최종 답변
-  let steps = null;          // 진행 과정 목록 <ol> (첫 도구 호출이나 점검 때 만든다)
-  let stepItem = null;       // 지금 단계의 항목 { step: 서버 단계 번호, li }
-  let stepCount = 0;         // 화면에 보이는 단계 번호 (빈 답 재시도 등으로 서버 번호가 건너뛸 수 있어 따로 센다)
-  let toolBox = null;        // 결과를 기다리는 도구 상자
-  let checkItem = null;      // 점검 항목
-  let failed = false;        // 서버가 오류를 보냈는지
-  let finished = false;      // 마지막 조각(done)까지 받았는지
-  const startedAt = Date.now();
-  const timer = startTimer(bubble, startedAt);   // 답변 칸 아래의 시계 (경과 / 예상)
-
+  // (2) 모델의 말풍선을 만들고, 서버에 대화 전체를 보내 이벤트를 하나씩 그린다
+  const view = new AnswerView();               // answer.js
   sendBtn.disabled = true;
   controller = new AbortController();
 
+  const body = chatRequestBody();
+  const signal = controller.signal;
+  // "새 대화"로 취소하면 서버의 답변 작업도 멈춘다 (화면을 떠나는 것은 취소가 아니다)
+  signal.addEventListener("abort", () => {
+    fetch(`/api/chat/${body.request_id}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
+  });
+
   try {
-    // (3) 서버에 대화 전체를 보내고 스트림을 한 줄씩 처리
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(chatRequestBody()),
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(await errorText(res));
+    await receiveAnswer(body, signal, (event) => view.show(event), () => view.finished || view.failed);
 
-    for await (const d of readNdjson(res)) {
-      if (d.expected_seconds) {                  // 예상 시간 (지난 답변들로 어림한 값)
-        timer.setExpected(d.expected_seconds);
-        continue;
-      }
-      if (d.notice) {                            // 서버가 보낸 안내 (예: 모델이 이미지를 볼 수 없음) → 답변 위에 표시
-        const note = document.createElement("div");
-        note.className = "notice";
-        note.textContent = d.notice;
-        answer.before(note);
-        continue;
-      }
-      if (d.error) {                             // 서버가 보낸 오류
-        failed = true;
-        painter.cancel();
-        showError(answer, d.error);
-        continue;
-      }
-      if (d.thinking) {                          // 추론 조각 → 답변 바로 위 추론 상자에
-        if (!think) {
-          think = createThinkBox(bubble, answer);
-          think.node = think.text.appendChild(document.createTextNode(""));
-          if (!answerText) { painter.cancel(); answer.textContent = ""; }   // "생각 중..." 지우기
-        }
-        think.node.appendData(d.thinking);       // 이어 붙이기 (textContent += 는 매번 전체를 다시 만든다)
-      }
-      if (d.content) {                           // 글 조각 (도구를 부르면 생각, 아니면 답변이 된다)
-        if (!answerText && think) think.box.open = false;   // 글이 시작되면 추론 상자를 접는다
-        answerText += d.content;
-        painter.set(answerText);                             // 바로 그리지 않고 묶어서 그린다
-      }
-      if (d.tool_call) {                         // [행동] 모델이 도구를 요청함
-        if (!steps) steps = createSteps(bubble, answer);
-        if (!stepItem || stepItem.step !== d.tool_call.step) {
-          // 새 단계 : 지금까지 받은 글 · 추론을 이 단계의 '생각'으로 옮긴다
-          if (think) think.box.open = false;
-          stepItem = { step: d.tool_call.step,
-                       li: createStepItem(steps, ++stepCount, answerText, think && think.box) };
-          answerText = "";
-          think = null;
-        }
-        toolBox = createToolBox(stepItem.li, d.tool_call);
-        painter.cancel();
-        answer.textContent = "도구 결과를 읽는 중...";
-      }
-      if (d.tool_result && toolBox) {            // [관찰] 도구 실행 결과
-        fillToolBox(toolBox, d.tool_result);
-        toolBox = null;
-      }
-      if (d.check) {                             // 답변 점검
-        painter.flush();                         // 점검 받는 초안을 끝까지 그려 둔다
-        if (!steps) steps = createSteps(bubble, answer);
-        checkItem = renderCheck(steps, checkItem, d.check, answerText);
-        if (d.check.status === "revise") {       // 초안은 점검 항목 안에 접어 두고, 고쳐 쓴 답을 새로 받는다
-          if (think) { checkItem.appendChild(think.box); think.box.open = false; think = null; }
-          answerText = "";
-          painter.cancel();
-          answer.textContent = "답변을 고쳐 쓰는 중...";
-          stepItem = null;
-        }
-      }
-      if (d.done) {                              // 마지막 조각
-        finished = true;
-        painter.flush();                         // 남은 글을 마저 그린다
-        timer.stop();
-        addMeta(bubble, startedAt, d);
-      }
-      scrollDown();
-    }
-
-    if (!finished && !failed) throw new Error("답변이 끝나기 전에 연결이 끊겼습니다.");
-
-    // (4) 답변을 끝까지 받았으면 기록에 남기고, 아니면 방금 질문을 기록에서 뺀다
+    // (3) 답변을 끝까지 받았으면 기록에 남기고, 아니면 방금 질문을 기록에서 뺀다
     //     진행 과정(생각 · 도구 · 점검)은 서버가 한 질문 안에서만 쓰고, 기록에는 최종 답변 글만 남긴다
-    if (answerText && !failed) history.push({ role: "assistant", content: answerText });
-    else history.pop();
+    if (view.text && !view.failed) chatHistory.push({ role: "assistant", content: view.text });
+    else chatHistory.pop();
 
   } catch (e) {
     // "새 대화"로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
-    painter.cancel();
-    if (e.name !== "AbortError") showError(answer, "요청 실패: " + e.message);
-    history.pop();
+    view.close();
+    if (e.name !== "AbortError") showError(view.answer, "요청 실패: " + e.message);
+    chatHistory.pop();
 
   } finally {
-    timer.stop();                                // 오류 · 취소로 끝난 경우
+    view.close();
     sendBtn.disabled = false;
     controller = null;
     input.focus();
   }
 }
-
-
 
 
 /* =====================================================================
@@ -321,7 +284,7 @@ input.addEventListener("paste", (e) => {
 // 새 대화 : 진행 중인 요청을 취소하고 기록과 화면을 비운다
 clearBtn.addEventListener("click", () => {
   controller?.abort();
-  history = [];
+  chatHistory = [];
   pendingImages = [];
   pendingDocs = [];
   renderPreviews();

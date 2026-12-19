@@ -29,7 +29,7 @@ window.fetch = async (...args) => {
   return res;
 };
 
-let history = [];          // 대화 기록 [{role, content, images?}] — 요청마다 통째로 서버에 보낸다
+let chatHistory = [];      // 대화 기록 [{role, content, images?}] — 요청마다 통째로 서버에 보낸다
 let controller = null;     // 진행 중인 fetch 를 취소하기 위한 AbortController
 
 let pendingImages = [];    // 다음 전송에 함께 보낼 이미지 (base64, 접두어 없음)

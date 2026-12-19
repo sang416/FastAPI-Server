@@ -43,19 +43,25 @@ function sliderText(sw) {
   return sw.slider.label.replace("{n}", sliderVal[sw.id]);
 }
 
-/** 도구 막대 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
-function makeToolbarSwitch(sw) {
-  const group = document.createElement("span");
-  group.className = "switch-group";
-
+/** 스위치 하나의 체크박스 + 글. 도구 막대와 첫 화면 카드가 함께 쓴다. */
+function makeSwitchLabel(sw, text) {
   const label = document.createElement("label");
-  label.title = sw.available ? sw.title : "서버에 연결되지 않아 쓸 수 없습니다";
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = switchOn[sw.id];
   box.disabled = !sw.available;
   box.addEventListener("change", () => setSwitch(sw.id, box.checked));
-  label.append(box, " " + sw.label);
+  label.append(box, " " + text);
+  return label;
+}
+
+/** 도구 막대 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
+function makeToolbarSwitch(sw) {
+  const group = document.createElement("span");
+  group.className = "switch-group";
+
+  const label = makeSwitchLabel(sw, sw.label);
+  label.title = sw.available ? sw.title : "서버에 연결되지 않아 쓸 수 없습니다";
   group.appendChild(label);
 
   if (sw.slider) {
@@ -127,15 +133,7 @@ function makeWelcomeCard(sw) {
     info.textContent = "DB 상태 확인 중…";               // loadDbStatus 가 채운다
   }
 
-  const label = document.createElement("label");
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.checked = switchOn[sw.id];
-  box.disabled = !sw.available;
-  box.addEventListener("change", () => setSwitch(sw.id, box.checked));
-  label.append(box, " " + sw.description);
-
-  card.append(title, info, label);
+  card.append(title, info, makeSwitchLabel(sw, sw.description));
   return card;
 }
 

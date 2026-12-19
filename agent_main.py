@@ -32,7 +32,9 @@
   GET  /               화면 (static/index.html). 로그인하지 않았으면 소개 화면 (static/public/home.html)
   GET  /static/...     style.css · js/
   GET  /api/config     화면이 쓸 설정 (스위치 목록 · 첨부 규칙 등)
-  POST /api/chat       대화 → NDJSON 스트림
+  POST /api/chat       대화 → NDJSON 스트림 (연결이 끊겨도 답변은 계속 만든다)
+  GET  /api/chat/{id}  끊긴 답변 이어 받기 (?after=받은 이벤트 수)
+  POST /api/chat/{id}/cancel  답변 그만 만들기
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   GET  /api/tools      연결된 MCP 도구 목록
@@ -56,6 +58,7 @@
                                           files = uploads/ 에 저장한 파일 {name, original, size})
   {"check": {status, issues}}             답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)
+  {"replace": "..."}                      답변 전체를 이 글로 바꾼다 (섞인 중국어 · 일본어를 고쳤을 때, chatbot/foreign.py)
   {"notice": "..."}                       안내 (예: 지금 모델이 이미지를 볼 수 없어 이미지를 빼고 보냄)
   {"error": "..."}                        오류 (답변은 기록 · 저장하지 않는다)
   {"done": true, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}   끝
@@ -66,12 +69,13 @@
   pip install -r requirements.txt
   brew install postgresql@17 && brew services start postgresql@17 && createdb chatbot
   ollama pull <config.json 의 ollama.model>      # tools 를 지원하는 모델이어야 한다
-  uvicorn agent_main:app --host 127.0.0.1 --port 8000 --reload
+  python agent_main.py          # 개발용 : 코드를 고치면 저절로 다시 뜬다 (--reload)
   → 브라우저에서 http://127.0.0.1:8000 접속
 """
 
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
@@ -79,20 +83,23 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from chatbot import auth, google_login
-from chatbot.agent import stream_agent, with_heartbeat
+from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
 from chatbot.database import db
+from chatbot.jobs import Job, jobs
 from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
 from chatbot.public_pages import home_page, logo_url, router as public_router
 from chatbot.schema import ChatRequest
+from chatbot.stream import with_heartbeat
 from chatbot.uploads import save_upload
 from config import BASE_DIR, CONFIG, TOOL_SEP
 
 OLLAMA = CONFIG.ollama
 UPLOAD = CONFIG.upload
 STATIC_DIR = BASE_DIR / "static"
+RELOAD_WAIT_SEC = 10   # 서버가 다시 뜰 때, 답변 중인 요청 · 작업을 기다리는 최대 시간
 
 add_time_to_uvicorn_logs()
 
@@ -108,6 +115,7 @@ async def lifespan(_app: FastAPI):
     async with AsyncExitStack() as stack:
         await hub.connect(stack)
         yield                                        # ← 이 동안 서버가 요청을 받는다
+        await jobs.shutdown(RELOAD_WAIT_SEC)         # 도구를 닫기 전에 답변 작업부터 정리
     hub.clear()
     await db.close()
 
@@ -136,7 +144,7 @@ def render_index() -> str:
         html = html.replace(f"__{name}__", value)
     return html
 
-  
+
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request, user: User | None = Depends(current_user)):
     if user is None:                                 # 비밀번호도 쓸 수 있는 곳(localhost)이면 로그인 화면으로 보낸다
@@ -148,29 +156,41 @@ async def index(request: Request, user: User | None = Depends(current_user)):
 @app.get("/api/config")
 async def ui_config(user: User = Depends(current_user)):
     """화면이 시작할 때 받아 가는 설정. 스위치 목록은 mcp_servers.json 에서 만들어진다."""
-    switches = []
-    for sname, cfg in hub.servers.items():
-        sw = cfg.switch
-        if not sw:
-            continue
-        switches.append({
-            "id": sname, "label": sw.label, "placement": sw.placement, "default": sw.default,
-            "title": sw.title, "card_title": sw.card_title or sw.label, "description": sw.description or sw.label,
-            "requires": cfg.requires, "available": hub.available(sname),
-            "slider": sw.slider.model_dump(include={"label", "min", "max", "default"}) if sw.slider else None,
-        })
     return {"model": OLLAMA.model, "attach_mark": UPLOAD.attach_mark, "doc_ext": UPLOAD.doc_ext,
             "reflect": CONFIG.agent.reflect,
             "user": {"email": user.email, "name": user.name},
-            "db_available": db.available, "switches": switches}
+            "db_available": db.available, "switches": hub.screen_switches()}
 
 
 # ──────────────────────────────────────────────────────────────
 # 대화 · 첨부 · 상태
 # ──────────────────────────────────────────────────────────────
+def follow_response(job: Job, after: int = 0) -> StreamingResponse:
+    return StreamingResponse(with_heartbeat(job.follow(after)), media_type="application/x-ndjson")
+
+
 @app.post("/api/chat")
 async def chat(req: ChatRequest, user: User = Depends(current_user)):
-    return StreamingResponse(with_heartbeat(stream_agent(req, user.id)), media_type="application/x-ndjson")
+    """답변 작업을 시작하고 따라 읽는다. 연결이 끊겨도 작업은 계속된다 (chatbot/jobs.py)."""
+    job = jobs.start(user.id, req.request_id or uuid4().hex, lambda: stream_agent(req, user.id))
+    if job is None:
+        raise HTTPException(429, "이전 답변을 아직 만드는 중입니다. 잠시 뒤에 다시 보내 주세요.")
+    return follow_response(job)
+
+
+@app.get("/api/chat/{request_id}")
+async def resume_chat(request_id: str, after: int = 0, user: User = Depends(current_user)):
+    """끊긴 답변을 이어 받는다.  after : 이미 받은 이벤트 수."""
+    job = jobs.get(user.id, request_id)
+    if job is None:
+        raise HTTPException(404, "이어 받을 답변이 없습니다.")
+    return follow_response(job, after)
+
+
+@app.post("/api/chat/{request_id}/cancel")
+async def cancel_chat(request_id: str, user: User = Depends(current_user)):
+    jobs.cancel(user.id, request_id)
+    return {"ok": True}
 
 
 @app.post("/api/upload")
@@ -214,3 +234,15 @@ async def health():
             "max_history_tokens": OLLAMA.max_history_tokens,
             "mcp_servers": list(hub.clients), "tool_count": len(hub.tools),
             "database": "ok" if db.available else "unavailable"}
+
+
+# ──────────────────────────────────────────────────────────────
+# python agent_main.py 로 실행
+# ──────────────────────────────────────────────────────────────
+if __name__ == "__main__":
+    import uvicorn
+
+    # 이 시간 제한이 없으면 답변이 흘러나오는 동안에는 다시 뜨지 못하고, 그사이 새 요청도 모두 멈춘다.
+    # 제한을 넘긴 답변은 끊긴다 (화면에 오류가 보이고, 그 대화는 저장되지 않는다).
+    uvicorn.run("agent_main:app", host="127.0.0.1", port=8000, reload=True,
+                reload_dirs=[str(BASE_DIR)], timeout_graceful_shutdown=RELOAD_WAIT_SEC)

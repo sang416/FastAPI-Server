@@ -15,6 +15,7 @@
       "image_tokens       : 이미지 한 장의 토큰 수 (gemma4 실측 약 540)",
       "answer_tokens      : 답변(추론 포함) 몫으로 비워 둘 토큰 수. 도구 결과가 많아 이 자리를 침범하면 오래된 결과부터 줄여 보낸다",
       "read_timeout_sec   : 모델이 이 시간(초) 동안 아무것도 보내지 않으면 멈춘 것으로 보고 오류를 낸다 (모델을 처음 올리는 시간 포함)",
+      "temperature        : 낮을수록 차분하고 한국어에 다른 언어가 덜 섞인다. 지우면 모델 기본값 (qwen4 는 1)",
       "num_predict        : 모델 호출 한 번에 생성할 최대 토큰 수 (추론 포함). 모델이 같은 말을 끝없이 반복해도 여기서 끊긴다"
     ],
     "url": "http://localhost:11434",
@@ -25,6 +26,7 @@
     "non_ascii_tokens_per_char": 1.0,
     "image_tokens": 550,
     "answer_tokens": 4096,
+    "temperature": 0.6,
     "read_timeout_sec": 300,
     "num_predict": 16384
   },

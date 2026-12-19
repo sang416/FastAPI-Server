@@ -25,6 +25,23 @@ __THEME__
   .ghost{font-size:15px;font-weight:600;color:var(--ink);text-decoration:none;padding:12px 6px}
   .ghost:hover{color:var(--brand)}
 
+  /* 답변 점검 · 추론 과정 보기 강조 */
+  .pills{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;background:#fff;border:1.5px solid var(--brand);
+        font-size:14.5px;font-weight:700;color:var(--brand);text-decoration:none;box-shadow:0 8px 20px -10px rgba(79,70,229,.5)}
+  .check{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--brand);color:#fff;font-size:12px;font-weight:800}
+  .spot{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:32px;scroll-margin-top:88px}
+  .spot article{background:linear-gradient(135deg,var(--brand),#7c3aed);color:#fff;border-radius:26px;padding:30px;
+        box-shadow:0 24px 50px -22px rgba(79,70,229,.7);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .25s,box-shadow .25s}
+  /* 마우스를 올리거나 누르면 떠오른다. 휴대폰은 누른 카드에 focus 가 남도록 article 에 tabindex 를 달았다 */
+  .spot article:hover,.spot article:focus,.spot article:active{transform:translateY(-6px);box-shadow:0 34px 56px -20px rgba(79,70,229,.85);outline:none}
+  .spot article:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+  .spot h3{display:flex;align-items:center;gap:10px;font-size:23px;font-weight:800;letter-spacing:-.03em;margin-bottom:10px}
+  .spot .check{width:24px;height:24px;border-radius:7px;background:#fff;color:var(--brand);font-size:15px}
+  .spot p{font-size:15.5px;color:rgba(255,255,255,.92)}
+  .demo{margin-top:18px;padding:13px 15px;border-radius:14px;background:#fff;color:var(--sub);font-size:13.5px}
+  .demo b{color:var(--brand)}
+
   /* 채팅 목업 */
   .mock{position:relative;background:var(--card);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
         border:1px solid rgba(255,255,255,.9);border-radius:28px;padding:22px;box-shadow:0 30px 60px -20px rgba(30,40,90,.25)}
@@ -68,6 +85,7 @@ __THEME__
     .hero{grid-template-columns:1fr;padding:56px 0 40px;gap:36px}
     .grid{grid-template-columns:1fr 1fr}
   }
+  @media (max-width:700px){.spot{grid-template-columns:1fr}}
   @media (max-width:540px){
     .grid{grid-template-columns:1fr}
     .nav .gbtn span{font-size:13px}
@@ -95,6 +113,10 @@ __THEME__
       <div class="badge"><i></i>무료 · 개인 운영 · 국산 AI 챗봇</div>
       <h1><span>홈 챗봇</span></h1>
       <p class="lead">문서를 읽고, 웹을 검색하고, 지난 대화를 기억해 질문에 답하는 국산 AI 챗봇입니다. 외국 서버에 흔적을 남기지 않습니다.</p>
+      <div class="pills">
+        <a class="pill" href="#trust"><span class="check">✓</span>답변 점검</a>
+        <a class="pill" href="#trust"><span class="check">✓</span>추론 과정 보기</a>
+      </div>
       <div class="cta">
         <a class="gbtn lg" href="__LOGIN_URL__">
           __GOOGLE_ICON__
@@ -119,6 +141,19 @@ __THEME__
     <p class="eyebrow">Features</p>
     <h2>홈 챗봇은 무엇을 하나요?</h2>
     <p class="desc">홈 챗봇은 일상과 공부에서 생기는 질문을 대화로 풀 수 있게 돕는 개인 운영 서비스입니다.</p>
+    <div class="spot" id="trust">
+      <article tabindex="0">
+        <h3><span class="check">✓</span>답변 점검</h3>
+        <p>답을 내놓기 전에 AI가 질문과 검색 결과에 맞는지 한 번 더 확인하고, 고칠 점이 있으면 다시 씁니다. 시간은 조금 더 걸립니다.</p>
+        <div class="demo"><b>점검</b> 통과: 질문 · 도구 결과와 어긋나는 점이 없습니다.</div>
+      </article>
+      <article tabindex="0">
+        <h3><span class="check">✓</span>추론 과정 보기</h3>
+        <p>AI가 답에 이르기까지 어떻게 생각했는지 펼쳐 볼 수 있습니다. 답만 믿지 않고 근거를 따라가 보세요.</p>
+        <div class="demo"><b>▼ 추론 과정</b><br>날짜를 물었으니 음력을 양력으로 바꾸는 도구를 써야겠다…</div>
+      </article>
+    </div>
+
     <div class="grid">
       <div class="card"><div class="ic" style="background:#eef2ff">💬</div><h3>질문과 답변</h3><p>궁금한 것을 한국어로 묻고 답을 받습니다.</p></div>
       <div class="card"><div class="ic" style="background:#ecfeff">📄</div><h3>문서와 이미지</h3><p>PDF, DOCX, PPTX, XLSX, TXT, JSON, MD 문서와 사진을 올리고 내용을 묻습니다.</p></div>
