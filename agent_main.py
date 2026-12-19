@@ -36,6 +36,7 @@
   GET  /api/chat/{id}  끊긴 답변 이어 받기 (?after=받은 이벤트 수)
   POST /api/chat/{id}/cancel  답변 그만 만들기
   POST /api/upload     문서 첨부 → {name, original, size}
+  GET  /api/files/{name}  챗봇이 만든 HTML 파일 내려받기
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
@@ -53,9 +54,9 @@
   {"thinking": "..."}                     추론 조각 (think=true 일 때)
   {"content": "..."}                      답변 조각
   {"tool_call": {name, arguments, step}}  모델이 도구를 요청함 (step = 몇 번째 모델 호출인지. 같은 단계끼리 묶는 데 씀)
-  {"tool_result": {name, error, preview, images, files}}
+  {"tool_result": {name, error, preview, images, files, downloads}}
                                           도구 실행 결과 (글은 앞부분만, images = data URL 목록,
-                                          files = uploads/ 에 저장한 파일 {name, original, size})
+                                          files = uploads/ 에 저장한 파일 {name, original, size}, downloads = 내려받을 파일 이름)
   {"check": {status, issues}}             답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)
   {"replace": "..."}                      답변 전체를 이 글로 바꾼다 (섞인 중국어 · 일본어를 고쳤을 때, chatbot/foreign.py)
@@ -79,7 +80,7 @@ from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from chatbot import auth, google_login
@@ -94,7 +95,7 @@ from chatbot.public_pages import home_page, logo_url, router as public_router
 from chatbot.schema import ChatRequest
 from chatbot.stream import with_heartbeat
 from chatbot.uploads import save_upload
-from config import BASE_DIR, CONFIG, TOOL_SEP
+from config import BASE_DIR, CONFIG, TOOL_SEP, user_folder
 
 OLLAMA = CONFIG.ollama
 UPLOAD = CONFIG.upload
@@ -206,6 +207,18 @@ async def upload(file: UploadFile = File(...), user: User = Depends(current_user
         raise HTTPException(413, f"파일이 {UPLOAD.max_mb}MB 를 넘습니다.")
 
     return save_upload(user.id, data, original, ext)
+
+
+@app.get("/api/files/{name}")
+async def download_file(name: str, user: User = Depends(current_user)):
+    """챗봇이 만든 파일 내려받기. 자기 폴더의 .html 만 준다."""
+    folder = user_folder(CONFIG.tools.files.path, user.id).resolve()
+    path = (folder / name).resolve()
+    if path.parent != folder or path.suffix != ".html" or not path.is_file():
+        raise HTTPException(404, "파일이 없습니다.")
+    # attachment : 이 사이트의 화면으로 열지 않고 내려받게 한다 (파일 안의 무엇도 로그인 쿠키에 닿지 않게)
+    return FileResponse(path, filename=name, content_disposition_type="attachment",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
 
 @app.get("/api/db/status")

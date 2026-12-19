@@ -150,6 +150,7 @@ class AgentTurn:
                 "preview": result.text[:AGENT.tool_preview_chars],
                 "images": [f"data:{mime};base64,{b64}" for mime, b64 in result.images],
                 "files": result.files,
+                "downloads": result.downloads,
             }}
             message = {"role": "tool", "tool_name": name, "content": result.text}
             if result.images:

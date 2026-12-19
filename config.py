@@ -48,6 +48,7 @@ def read_env(key: str) -> str:
 
 
 USER_META_KEY = "chatbot/user_id"   # 도구를 부를 때 사용자 id 를 싣는 이름 (mcp_hub.py → mcp_servers/common.py)
+DOWNLOAD_SCHEME = "download:///"   # 도구 결과에 이 주소의 링크가 있으면 화면에 내려받기 버튼을 만든다 (mcp_servers/files.py)
 OWNER_ID = "owner"   # 소유자의 사용자 id. 로그인 기능이 생기기 전의 대화 · 노트도 소유자의 것이다
 
 
@@ -145,6 +146,7 @@ class WebToolConfig(_Strict):
     retry_pause: float = Field(ge=0)
     request_timeout: int = Field(gt=0)
     attempts: list[tuple[str, str | None]]
+    page_chars: int = Field(6000, gt=0)          # read_page 가 한 번에 돌려주는 글자 수
 
 
 class HistoryToolConfig(_Strict):
@@ -153,11 +155,22 @@ class HistoryToolConfig(_Strict):
     msg_chars: int = Field(gt=0)
 
 
+class FilesToolConfig(_Strict):
+    dir: str = "downloads"
+    max_chars: int = Field(200_000, gt=0)         # 파일 하나에 담는 내용의 최대 글자 수
+    keep: int = Field(50, gt=0)                   # 사용자마다 남기는 파일 수
+
+    @property
+    def path(self) -> Path:
+        return BASE_DIR / self.dir
+
+
 class ToolsConfig(_Strict):
     notes: NotesToolConfig
     docs: DocsToolConfig
     web: WebToolConfig
     history: HistoryToolConfig
+    files: FilesToolConfig = FilesToolConfig()
 
 
 class PromptsConfig(_Strict):

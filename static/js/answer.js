@@ -138,6 +138,9 @@ class AnswerView {
   finishTool(result) {
     if (!this.toolBox) return;
     fillToolBox(this.toolBox, result);
+    for (const name of result.downloads || []) {          // 내려받기 버튼은 접히는 상자 밖, 답변 아래에
+      this.answer.after(makeDownloadLink(name));
+    }
     this.toolBox = null;
   }
 

@@ -40,7 +40,7 @@
     "reflect": false,
     "check_tool_chars": 3000,
     "blocked_tools": [],
-    "tool_limits": {"web__search": 3},
+    "tool_limits": {"web__search": 3, "web__read_page": 6, "files__create_html": 2},
     "tool_timeout_sec": 60,
     "check_timeout_sec": 120,
     "mcp_connect_timeout_sec": 30
@@ -74,6 +74,7 @@
     "web": {
       "_설명": "API 키 없이 검색 사이트를 직접 읽는 방식이라 가끔 결과가 비어 온다 → attempts 의 [엔진, 지역] 을 차례로 시도. 엔진: auto · brave · duckduckgo · mojeek · startpage · wikipedia · yahoo",
       "max_results": 20,
+      "page_chars": 6000,
       "time_budget": 30,
       "retry_pause": 0.3,
       "request_timeout": 8,
@@ -82,6 +83,11 @@
         ["auto", "us-en"], ["startpage", null], ["yahoo", "kr-kr"], ["duckduckgo", null],
         ["brave", null], ["mojeek", null], ["auto", null], ["auto", "kr-kr"]
       ]
+    },
+    "files": {
+      "dir": "downloads",
+      "max_chars": 200000,
+      "keep": 50
     },
     "history": {
       "max_limit": 30,

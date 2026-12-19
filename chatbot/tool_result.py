@@ -6,6 +6,7 @@ MCP 도구 결과는 여러 조각(content block)으로 온다. 조각마다 이
   ImageContent                이미지 → role="tool" 메시지의 images 로 모델에 보여 준다
   EmbeddedResource            결과 안에 담긴 리소스 → 아래 '리소스 내용' 규칙
   ResourceLink                리소스 주소만 온 것 → 그 서버에서 read_resource 로 읽어 와 같은 규칙
+                              (download:/// 주소는 읽지 않고 화면의 '내려받기' 버튼으로 만든다)
   AudioContent                모델이 들을 수 없으므로 '오디오가 있었다'는 안내 글만
 리소스 내용(TextResourceContents / BlobResourceContents)
   글                          짧으면 그대로, max_tool_chars 보다 길면 문서로 저장 (read_document 로 나눠 읽게)
@@ -33,7 +34,7 @@ except ImportError:
     PILImage = None
 
 from chatbot.uploads import save_upload
-from config import CONFIG
+from config import CONFIG, DOWNLOAD_SCHEME
 
 AGENT = CONFIG.agent
 UPLOAD = CONFIG.upload
@@ -54,6 +55,7 @@ class ToolOutput:
     error: bool = False
     images: list[tuple[str, str]] = field(default_factory=list)   # (MIME, base64) → 메시지의 images
     files: list[dict] = field(default_factory=list)      # uploads/ 에 저장한 파일 {name, original, size}
+    downloads: list[str] = field(default_factory=list)   # 사용자가 내려받을 파일 이름
 
 
 def resource_name(uri: str, mime: str | None) -> tuple[str, str]:
@@ -130,6 +132,9 @@ async def convert_block(client, block, out: ToolOutput, user_id: str) -> str:
     if isinstance(block, EmbeddedResource):
         return convert_resource(block.resource, out, user_id)
     if isinstance(block, ResourceLink):
+        if str(block.uri).startswith(DOWNLOAD_SCHEME):
+            out.downloads.append(block.name)
+            return ""
         title = block.title or block.name
         try:
             read = await client.read_resource(str(block.uri))

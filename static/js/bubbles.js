@@ -76,6 +76,16 @@ function makeCopyButton(text) {
   return button;
 }
 
+/** 챗봇이 만든 파일의 '내려받기' 버튼. name = 서버 저장 이름 (앞의 시각은 버튼 글에서 뺀다). */
+function makeDownloadLink(name) {
+  const link = document.createElement("a");
+  link.className = "download";
+  link.href = "/api/files/" + encodeURIComponent(name);
+  link.download = name;
+  link.textContent = "⬇ " + name.replace(/^\d{8}-\d{6}_/, "") + " 내려받기";
+  return link;
+}
+
 /** 말풍선 안, 답변(answer) 앞에 접이식 '추론 과정' 상자를 만든다.
  *  { box: <details>, text: 추론 글이 쌓일 <div> } 를 돌려준다. */
 function createThinkBox(bubble, answer) {

@@ -14,6 +14,10 @@ python-pptx               # .pptx
 openpyxl                  # .xlsx
 Pillow                    # .pptx · .xlsx 안의 그림
 
+# 웹 페이지 읽기 (web 서버의 read_page) · HTML 파일 만들기 (files 서버)
+lxml
+markdown-it-py
+
 # 웹 검색 (web 서버의 search) : 9.0.x 는 검색어와 무관한 결과를 돌려주므로 9.16 이상
 ddgs>=9.16
 
