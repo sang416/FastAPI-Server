@@ -1,0 +1,167 @@
+<p align="center"><img src="logo.png" width="96" alt="홈 챗봇 로고"></p>
+
+# 홈 챗봇
+
+내 컴퓨터에서 돌아가는 AI 챗봇입니다. [Ollama](https://ollama.com)로 모델을 직접 실행하고, [MCP](https://modelcontextprotocol.io) 도구로 웹 검색, 문서 읽기, 노트 저장, 이전 대화 검색을 합니다.
+
+FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과정 없음)
+
+## 할 수 있는 일
+
+- **도구를 쓰는 답변**: 모델이 필요한 도구를 골라 부르고, 그 결과로 답합니다. 과정은 화면에 단계별로 보입니다.
+- **문서와 이미지 첨부**: PDF, DOCX, TXT, JSON, MD 파일을 읽습니다. 이미지는 이미지를 볼 수 있는 모델에서만 동작합니다.
+- **웹 검색**: API 키 없이 검색하고, 답변에 출처를 답니다. 화면에서 켜고 끌 수 있습니다.
+- **이전 대화 참조**: PostgreSQL에 저장된 지난 대화를 참고합니다.
+- **답변 점검**: 답을 내기 전에 질문, 도구 결과와 맞는지 모델이 한 번 더 확인합니다(선택).
+- **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
+- 실시간 답변, 추론 과정 보기, 마크다운과 수식 표시, 답변의 경과 시간과 예상 시간 표시
+
+## 준비물
+
+- Python 3.12 (이 버전에서 확인했습니다)
+- [Ollama](https://ollama.com)와 **도구 호출(tools)을 지원하는 모델**
+- PostgreSQL (선택). 없어도 실행되지만 대화 저장과 이전 대화 참조가 꺼집니다.
+
+## 설치와 실행
+
+아래는 macOS(Homebrew) 기준입니다.
+
+```bash
+git clone https://github.com/sang416/FastAPI-Server.git
+cd FastAPI-Server
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# 대화 저장용 DB (선택). 테이블은 서버가 처음 켜질 때 만듭니다
+brew install postgresql@17
+brew services start postgresql@17
+"$(brew --prefix postgresql@17)/bin/createdb" chatbot
+```
+
+[config.json](config.json)의 `ollama.model`을 쓸 모델로 바꾸고 내려받습니다. 기본값은 큰 모델(35B)이라 메모리가 많이 필요합니다. `num_ctx`(모델이 한 번에 보는 토큰 수)도 컴퓨터에 맞게 조절하세요.
+
+```bash
+ollama pull <모델 이름>
+uvicorn agent_main:app --host 127.0.0.1 --port 8000
+```
+
+브라우저에서 <http://127.0.0.1:8000>을 엽니다. `.env`가 없으면 로그인 없이 바로 쓸 수 있습니다.
+
+## 설정
+
+| 파일 | 내용 |
+|---|---|
+| [config.json](config.json) | 모델, 컨텍스트 크기, 업로드 제한, DB 주소, 기본 프롬프트. 항목 설명은 파일 안의 `_설명`에 있습니다. |
+| [mcp_servers.json](mcp_servers.json) | MCP 서버 목록, 화면 스위치, 서버별 프롬프트 |
+| `.env` | 로그인 정보 같은 비밀 값. 직접 만들어야 하며 Git에는 올라가지 않습니다. |
+
+설정을 바꾸면 서버를 다시 시작하세요. 환경변수 `MODEL`, `OLLAMA_URL`, `DATABASE_URL`은 `config.json`보다 우선합니다.
+
+### 로그인 (`.env`)
+
+```dotenv
+# Google 로그인
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# 비밀번호 로그인
+APP_PASSWORD=
+
+# 선택
+OWNER_EMAIL=
+ALLOWED_EMAILS=
+CONTACT_EMAIL=
+```
+
+| 항목 | 설명 |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 둘 다 있으면 Google 로그인이 켜집니다. |
+| `APP_PASSWORD` | 비밀번호 로그인. Google 로그인과 함께 쓰면 서버 컴퓨터에서 직접 열 때만 쓸 수 있습니다. |
+| `OWNER_EMAIL` | 이 Google 계정을 소유자로 봅니다. 로그인 없이, 또는 비밀번호로 쓴 대화와 노트가 이 계정에 이어집니다. |
+| `ALLOWED_EMAILS` | 쉼표로 구분한 이메일 목록. 있으면 이 사람들과 소유자만 쓸 수 있고, **비워 두면 Google 계정이 있는 누구나** 쓸 수 있습니다. |
+| `CONTACT_EMAIL` | 소개, 개인정보처리방침, 약관 페이지에 표시할 문의 주소 |
+
+Google 로그인을 쓰려면 [Google Cloud Console](https://console.cloud.google.com/apis/credentials)에서 "웹 애플리케이션" OAuth 클라이언트를 만들고, 승인된 리디렉션 URI에 쓸 주소를 등록합니다.
+
+```
+http://localhost:8000/auth/google/callback
+https://<내 도메인>/auth/google/callback
+```
+
+컴퓨터에서 Google 로그인을 시험할 때는 `127.0.0.1`이 아니라 등록한 주소와 같은 `http://localhost:8000`으로 여세요.
+
+## 인터넷에 공개하기
+
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)로 `http://127.0.0.1:8000`을 연결하는 방식을 기준으로 만들었습니다. 공개하기 전에 확인하세요.
+
+- **로그인을 먼저 설정하세요.** 로그인 설정이 없을 때 외부 접속을 막는 기능은 Cloudflare Tunnel을 거친 요청에만 동작합니다. 포트포워딩이나 다른 프록시로 열면 누구나 들어올 수 있습니다.
+- **사용량 제한이 없습니다.** 로그인한 사람은 질문을 몇 번이든 보낼 수 있으므로, 아는 사람끼리 쓸 때는 `ALLOWED_EMAILS`를 채우세요.
+- **공개 페이지를 자기 것으로 바꾸세요.** [static/public/](static/public/)의 소개, 개인정보처리방침, 약관과 `head.html`의 Google 사이트 확인 태그, `logo.png`는 이 프로젝트 운영자의 것입니다.
+
+## 데이터가 있는 곳
+
+답변은 내 컴퓨터의 모델이 만들며, 대화를 외부 AI 회사로 보내지 않습니다. 다만 인터넷과 완전히 분리된 것은 아닙니다.
+
+- 대화는 PostgreSQL에, 노트와 첨부 문서는 `notes/`와 `uploads/`에 저장됩니다.
+- 웹 검색을 켜면 모델이 만든 검색어가 외부 검색 엔진으로 전송됩니다.
+- 화면의 글꼴과 마크다운, 수식 라이브러리는 jsDelivr에서 내려받습니다.
+
+## 동작 방식
+
+```
+브라우저 ──▶ FastAPI ──▶ Ollama : 질문 + 쓸 수 있는 도구 목록
+                │           │
+                │           ├─ 도구 요청 ──▶ MCP 서버 실행 ──▶ 결과를 붙여 다시 질문
+                │           └─ 답변 ──▶ (선택) 점검 ──▶ 고칠 점이 있으면 한 번 다시 쓰기
+                ├──▶ PostgreSQL : 질문과 답변 저장
+브라우저 ◀── 답변 조각을 만들어지는 대로 전송 (NDJSON)
+```
+
+### 기본 도구
+
+| 서버 | 하는 일 |
+|---|---|
+| `notes` | 현재 시각, 노트 목록 보기와 읽기, 저장 |
+| `lunar` | 양력과 한국 음력 변환 |
+| `docs` | 첨부한 문서 읽기 |
+| `web` | 웹 검색 (한 답변에 최대 3번) |
+| `history` | 이전 대화 검색 (PostgreSQL 필요) |
+
+### 도구 추가하기
+
+[mcp_servers.json](mcp_servers.json)의 `servers`에 항목을 넣고 서버를 다시 시작하면 됩니다. 코드는 고치지 않아도 됩니다.
+
+```json
+"my_tool": {
+  "command": "{python}",
+  "args": ["-m", "mcp_servers.my_tool"],
+  "prompt": ["이런 질문에는 {tool:도구_이름} 을 쓰세요."],
+  "switch": { "label": "내 도구", "placement": "toolbar", "default": true }
+}
+```
+
+`switch`를 넣으면 화면에 켜기/끄기 스위치가 생깁니다. 새 서버를 만들 때는 [mcp_servers/lunar.py](mcp_servers/lunar.py)를 참고하세요.
+
+## 폴더 구조
+
+```
+agent_main.py      앱 조립, 웹 주소(API)
+chatbot/           답변 순서, 모델 호출, 로그인, DB 저장 등
+mcp_servers/       기본 MCP 도구 서버
+static/            챗봇 화면 (index.html, style.css, js/)
+static/public/     로그인 없이 보는 페이지와 공통 테마
+tests/             자동 테스트
+config.py          설정 파일을 읽고 검사
+```
+
+어떤 기능을 고칠 때 어느 파일을 볼지는 [chatbot/\_\_init\_\_.py](chatbot/__init__.py)에, API와 이벤트 형식은 [agent_main.py](agent_main.py) 맨 위에 정리되어 있습니다.
+
+## 테스트
+
+```bash
+python -m unittest
+```
+
+Ollama, PostgreSQL, Google 계정 없이 실행됩니다.
