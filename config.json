@@ -47,7 +47,7 @@
   "upload": {
     "_설명": "채팅창에서 첨부한 문서. chatbot/uploads.py(저장)와 mcp_servers/docs.py(읽기)가 함께 쓴다. attach_mark: 사용자 메시지 끝에 붙는 첨부 목록의 머리말",
     "dir": "uploads",
-    "doc_ext": [".pdf", ".docx", ".txt", ".json", ".md"],
+    "doc_ext": [".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".json", ".md"],
     "max_mb": 20,
     "attach_mark": "[첨부 문서]"
   },

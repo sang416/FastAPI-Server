@@ -136,7 +136,7 @@ def render_index() -> str:
         html = html.replace(f"__{name}__", value)
     return html
 
-
+  
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request, user: User | None = Depends(current_user)):
     if user is None:                                 # 비밀번호도 쓸 수 있는 곳(localhost)이면 로그인 화면으로 보낸다

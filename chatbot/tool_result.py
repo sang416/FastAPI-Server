@@ -42,7 +42,9 @@ OLLAMA_IMAGE_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif"}   # O
 # 확장자를 MIME 으로 알아내지 못할 때 쓰는 표 (doc_ext 에 있는 것만 쓰인다)
 DOC_EXT_BY_MIME = {"application/pdf": ".pdf", "text/plain": ".txt", "text/markdown": ".md",
                    "application/json": ".json",
-                   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx"}
+                   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+                   "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx"}
 
 
 @dataclass

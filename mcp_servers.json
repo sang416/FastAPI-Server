@@ -46,7 +46,8 @@
       "args": ["-m", "mcp_servers.docs"],
       "prompt": [
         "사용자 메시지나 도구 결과에 {attach_mark} 목록이 있으면, 목록의 파일 이름을 name 으로 넘겨 {tool:read_document} 로 읽고 내용을 근거로 답하세요.",
-        "결과 끝에 '다음 offset' 이 있으면 끝까지 이어서 읽으세요."
+        "결과 끝에 '다음 offset' 이 있으면 끝까지 이어서 읽으세요.",
+        "pptx · xlsx 의 그림은 결과에 이미지로 첨부되니 직접 보고 답하세요. 더 볼 그림이 있으면 {tool:view_images} 를 쓰세요."
       ]
     },
 

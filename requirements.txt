@@ -10,6 +10,9 @@ mcp>=2,<3
 # 첨부 문서 읽기 (docs 서버의 read_document)
 pypdf                     # .pdf
 python-docx               # .docx
+python-pptx               # .pptx
+openpyxl                  # .xlsx
+Pillow                    # .pptx · .xlsx 안의 그림
 
 # 웹 검색 (web 서버의 search) : 9.0.x 는 검색어와 무관한 결과를 돌려주므로 9.16 이상
 ddgs>=9.16
@@ -20,5 +23,4 @@ korean-lunar-calendar
 # 대화 기록 저장 (PostgreSQL)
 asyncpg
 
-# 도구 결과 이미지 중 Ollama 가 못 읽는 형식(BMP · TIFF 등)을 PNG 로 바꿀 때 (없으면 그런 이미지는 안내 글로만 넘김)
-Pillow
+# Pillow 는 도구 결과 이미지 중 Ollama 가 못 읽는 형식(BMP · TIFF 등)을 PNG 로 바꿀 때도 쓴다
