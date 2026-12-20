@@ -32,6 +32,7 @@
   GET  /               화면 (static/index.html). 로그인하지 않았으면 소개 화면 (static/public/home.html)
   GET  /static/...     style.css · js/
   GET  /api/config     화면이 쓸 설정 (스위치 목록 · 첨부 규칙 등)
+  GET  /api/models     고를 수 있는 모델 목록 (Ollama 에 설치된 대화 모델, 맨 앞이 기본)
   POST /api/chat       대화 → NDJSON 스트림 (연결이 끊겨도 답변은 계속 만든다)
   GET  /api/chat/{id}  끊긴 답변 이어 받기 (?after=받은 이벤트 수)
   POST /api/chat/{id}/cancel  답변 그만 만들기
@@ -87,7 +88,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from chatbot import auth, google_login
+from chatbot import auth, google_login, models
 from chatbot.access_log import AccessLog, close_log, open_log
 from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
@@ -173,6 +174,11 @@ async def ui_config(user: User = Depends(current_user)):
             "db_available": db.available, "switches": hub.screen_switches()}
 
 
+@app.get("/api/models")
+async def model_list():
+    return {"models": await models.choices()}
+
+
 # ──────────────────────────────────────────────────────────────
 # 대화 · 첨부 · 상태
 # ──────────────────────────────────────────────────────────────
@@ -183,6 +189,8 @@ def follow_response(job: Job, after: int = 0) -> StreamingResponse:
 @app.post("/api/chat")
 async def chat(req: ChatRequest, user: User = Depends(current_user)):
     """답변 작업을 시작하고 따라 읽는다. 연결이 끊겨도 작업은 계속된다 (chatbot/jobs.py)."""
+    if not await models.is_usable(req.model):
+        raise HTTPException(400, "지금 쓸 수 없는 모델입니다. 페이지를 새로고침한 뒤 다시 골라 주세요.")
     job = jobs.start(user.id, req.request_id or uuid4().hex, lambda: stream_agent(req, user.id))
     if job is None:
         raise HTTPException(429, "이전 답변을 아직 만드는 중입니다. 잠시 뒤에 다시 보내 주세요.")
@@ -253,11 +261,11 @@ async def health():
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             r = await client.get(f"{OLLAMA.url}/api/tags")
-            models = [m["name"] for m in r.json().get("models", [])]
+            names = [m["name"] for m in r.json().get("models", [])]
         loaded = await loaded_context()
     except httpx.HTTPError as e:
         return JSONResponse({"ollama": "unreachable", "error": str(e)}, status_code=503)
-    return {"ollama": "ok", "model": OLLAMA.model, "model_installed": OLLAMA.model in models,
+    return {"ollama": "ok", "model": OLLAMA.model, "model_installed": OLLAMA.model in names,
             "num_ctx": OLLAMA.num_ctx, "loaded_context": loaded,
             "max_history_tokens": OLLAMA.max_history_tokens,
             "mcp_servers": list(hub.clients), "tool_count": len(hub.tools),

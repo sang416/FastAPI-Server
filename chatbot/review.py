@@ -82,7 +82,7 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
     if images:
         user["images"] = images
     try:
-        reply = await ollama.ask(client, [{"role": "system", "content": system}, user], format=CHECK_SCHEMA)
+        reply = await ollama.ask(client, req.model, [{"role": "system", "content": system}, user], format=CHECK_SCHEMA)
         verdict = json.loads(reply)
         issues = str(verdict.get("issues") or "").strip()
     except Exception as e:

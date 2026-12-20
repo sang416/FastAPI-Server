@@ -8,6 +8,7 @@
      markdown.js     마크다운 + LaTeX 수식 → 안전한 HTML
      attachments.js  첨부 (이미지 · 문서)
      switches.js     스위치 · 첫 화면
+     models.js       모델 고르기 (드롭다운)
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
      thermal.js      컴퓨터 온도 · 팬 속도 (1초마다 갱신)
 
@@ -16,7 +17,8 @@
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
                             { id, label, placement(toolbar|welcome), default, title, card_title,
                               description, requires, available, slider{label,min,max,default}|null }
-     POST /api/chat       요청 { messages, think, reflect, session_id, request_id, switches{id:bool}, sliders{id:int} }
+     GET  /api/models     { models[이름] }  — 맨 앞이 기본 모델
+     POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool}, sliders{id:int} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
                             {expected_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {check} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
@@ -170,6 +172,7 @@ function withAttachmentList(text, docs) {
 function chatRequestBody() {
   return {
     messages: chatHistory,
+    model: modelSelect.value,       // 드롭다운에서 고른 모델
     think: thinkBox.checked,
     reflect: reflectBox.checked,    // 답변 점검
     request_id: newSessionId(),     // 끊긴 답변을 이어 받을 때 쓰는 이 질문의 id
@@ -353,6 +356,7 @@ async function init() {
   forgetOldSettings();
   loadSwitchState();
   renderToolbar();
+  loadModels();
   renderWelcome("무엇이든 물어보세요. 필요하면 MCP 도구를 씁니다.");
 }
 

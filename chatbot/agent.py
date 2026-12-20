@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from chatbot import ollama
+from chatbot import models, ollama
 from chatbot.database import db
 from chatbot.foreign import remove_foreign, stray_lines
 from chatbot.log import log
@@ -56,6 +56,7 @@ class AgentTurn:
         self.req = req
         self.user_id = user_id                      # 누구의 대화 · 노트 · 첨부를 쓸지
         self.client = client
+        self.model = req.model                      # 화면에서 고른 모델
         self.started = time.monotonic()             # 걸린 시간을 재는 시작점
         self.timing = timing_conditions(req)        # 예상 시간을 어림할 때 쓰는 조건
         self.system = ""                            # 시스템 프롬프트
@@ -78,10 +79,10 @@ class AgentTurn:
         if expected := expected_seconds(await db.recent_timings(), self.timing):
             yield {"expected_seconds": expected}
         self.system = await build_system_prompt(self.req, self.user_id)
-        if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client):
-            self.conversation = [ollama.strip_images(m) for m in self.conversation]
-            yield {"notice": f"지금 모델({CONFIG.ollama.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
-                             "이미지를 보려면 config.json 의 ollama.model 을 비전 모델로 바꾸세요."}
+        if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client, self.model):
+            self.conversation = [ollama.strip_images(m, self.model) for m in self.conversation]
+            yield {"notice": f"지금 모델({self.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
+                             "이미지를 보려면 이미지를 볼 수 있는 모델을 고르세요."}
 
         while True:
             self.step += 1
@@ -110,14 +111,16 @@ class AgentTurn:
     # ── ① 모델 호출 ───────────────────────────────────────────
     async def call_model(self) -> AsyncIterator[dict]:
         """모델을 한 번 부른다. 글 조각은 바로 내보내고, 전체 결과는 self.reply 에 모은다."""
-        tools = [] if self.is_last_step else hub.enabled_tools(self.req, self.used_tools)
+        # 못 하는 일을 시키면 Ollama 가 오류를 내므로 도구 · 추론은 할 수 있는 모델에만 요청한다
+        tools = hub.enabled_tools(self.req, self.used_tools) if models.can(self.model, "tools") and not self.is_last_step else []
+        think = self.req.think and models.can(self.model, "thinking")
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
             self.add_user_note(PROMPTS.empty_retry)          # 도구 없이 지금까지의 결과로 답하라고 알린다
         messages, self.dropped = fit_messages(self.conversation, self.turn_start, room_for_messages(self.system, tools))
         messages = [{"role": "system", "content": self.system}, *messages]
 
         self.reply = reply = ModelReply()
-        async with aclosing(ollama.chat_stream(self.client, messages, tools, self.req.think)) as chunks:
+        async with aclosing(ollama.chat_stream(self.client, self.model, messages, tools, think)) as chunks:
             async for chunk in chunks:
                 msg = chunk.get("message", {})
                 reply.thinking += msg.get("thinking") or ""
@@ -155,8 +158,8 @@ class AgentTurn:
             message = {"role": "tool", "tool_name": name, "content": result.text}
             if result.images:
                 message["images"] = [b64 for _, b64 in result.images]
-                if not await ollama.model_sees_images(self.client):
-                    message = ollama.strip_images(message)
+                if not await ollama.model_sees_images(self.client, self.model):
+                    message = ollama.strip_images(message, self.model)
             self.conversation.append(message)
 
     # ── ③ 초안 확인 ───────────────────────────────────────────
@@ -191,7 +194,7 @@ class AgentTurn:
             yield {"notice": "고친 답변을 받지 못해 처음 답변을 보여 줍니다."}
             yield {"content": answer}
         if found := stray_lines(answer, self.conversation):      # 한국어 답에 섞인 중국어 · 일본어
-            answer = await remove_foreign(self.client, answer, found)
+            answer = await remove_foreign(self.client, self.model, answer, found)
             yield {"replace": answer}
         saved = False
         if answer.strip():

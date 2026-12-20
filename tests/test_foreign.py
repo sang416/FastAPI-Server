@@ -26,7 +26,7 @@ class ForeignTest(unittest.IsolatedAsyncioTestCase):
             line = json.loads(request.content)["messages"][-1]["content"]
             return httpx.Response(200, json={"message": {"content": reply(line)}})
         async with httpx.AsyncClient(transport=httpx.MockTransport(ollama)) as client:
-            return await remove_foreign(client, ANSWER, stray_lines(ANSWER, ASK))
+            return await remove_foreign(client, "m", ANSWER, stray_lines(ANSWER, ASK))
 
     async def test_uses_the_rewritten_line(self):
         fixed = await self.run_fix(lambda line: line.replace("后被", " 뒤").replace("额外", " 따로"))

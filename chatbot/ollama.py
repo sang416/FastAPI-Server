@@ -28,10 +28,10 @@ class OllamaError(Exception):
 
 
 # ── 모델 호출 ────────────────────────────────────────────────
-async def chat_stream(client: httpx.AsyncClient, messages: list[dict], tools: list[dict],
+async def chat_stream(client: httpx.AsyncClient, model: str, messages: list[dict], tools: list[dict],
                       think: bool) -> AsyncIterator[dict]:
     """/api/chat 을 스트리밍으로 부르고 조각(dict)을 하나씩 돌려준다. 마지막 조각은 done=true."""
-    payload = {"model": OLLAMA.model, "messages": messages, "stream": True, "think": think,
+    payload = {"model": model, "messages": messages, "stream": True, "think": think,
                "options": {"num_ctx": OLLAMA.num_ctx, "num_predict": OLLAMA.num_predict}}
     if OLLAMA.temperature is not None:
         payload["options"]["temperature"] = OLLAMA.temperature
@@ -61,13 +61,13 @@ async def chat_stream(client: httpx.AsyncClient, messages: list[dict], tools: li
         raise OllamaError("Ollama 와의 연결이 도중에 끊겼습니다. 다시 시도해 주세요.") from e
 
 
-async def ask(client: httpx.AsyncClient, messages: list[dict], **extra) -> str:
+async def ask(client: httpx.AsyncClient, model: str, messages: list[dict], **extra) -> str:
     """짧은 확인용 질문 (스트리밍 · 추론 없이, 늘 같은 답이 나오게 temperature 0). 답변 글만 돌려준다.
     스트리밍이 아니라 답 전체를 한 번에 받으므로 시간 제한이 곧 전체 시간 제한이다 → agent.check_timeout_sec.
     format(JSON 강제)을 쓰면 모델이 공백만 끝없이 내는 일이 있어 길이도 ASK_TOKENS 로 막는다.
     시간 초과 · 연결 실패는 httpx.HTTPError 로 던진다."""
     resp = await client.post(f"{OLLAMA.url}/api/chat", json={
-        "model": OLLAMA.model, "messages": messages, "stream": False, "think": False,
+        "model": model, "messages": messages, "stream": False, "think": False,
         "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0, "num_predict": ASK_TOKENS}, **extra},
         timeout=httpx.Timeout(CONFIG.agent.check_timeout_sec, connect=10))
     resp.raise_for_status()
@@ -76,7 +76,7 @@ async def ask(client: httpx.AsyncClient, messages: list[dict], **extra) -> str:
 
 # ── 컨텍스트 크기 (모델이 다른 num_ctx 로 이미 올라가 있으면 요청의 num_ctx 가 무시된다) ──
 async def loaded_context() -> int | None:
-    """지금 메모리에 올라간 모델의 컨텍스트 크기 (안 올라가 있으면 None)."""
+    """지금 메모리에 올라간 기본 모델의 컨텍스트 크기 (안 올라가 있으면 None)."""
     async with httpx.AsyncClient(timeout=5) as client:
         r = await client.get(f"{OLLAMA.url}/api/ps")
     for m in r.json().get("models", []):
@@ -86,7 +86,7 @@ async def loaded_context() -> int | None:
 
 
 async def ensure_ollama_context() -> None:
-    """모델이 config 의 num_ctx 와 다른 크기로 올라가 있으면 내린다 → 다음 질문 때 num_ctx 로 다시 올라온다."""
+    """기본 모델이 config 의 num_ctx 와 다른 크기로 올라가 있으면 내린다 → 다음 질문 때 num_ctx 로 다시 올라온다."""
     try:
         ctx = await loaded_context()
         if ctx and ctx != OLLAMA.num_ctx:
@@ -116,16 +116,16 @@ def solid_png_b64(rgb: tuple[int, int, int], size: int = 64) -> str:
     return base64.b64encode(png).decode()
 
 
-async def model_sees_images(client: httpx.AsyncClient) -> bool:
-    """지금 모델(OLLAMA.model)이 이미지를 실제로 보는지. 처음 한 번만 시험하고 기억한다."""
+async def model_sees_images(client: httpx.AsyncClient, model: str) -> bool:
+    """이 모델이 이미지를 실제로 보는지. 모델마다 처음 한 번만 시험하고 기억한다."""
     async with vision_lock:
-        if OLLAMA.model in vision_cache:
-            return vision_cache[OLLAMA.model]
+        if model in vision_cache:
+            return vision_cache[model]
         try:
-            r = await client.post(f"{OLLAMA.url}/api/show", json={"model": OLLAMA.model})
+            r = await client.post(f"{OLLAMA.url}/api/show", json={"model": model})
             ok = "vision" in (r.json().get("capabilities") or [])
             for rgb, color in VISION_PROBES if ok else ():
-                reply = (await ask(client, [{
+                reply = (await ask(client, model, [{
                     "role": "user", "images": [solid_png_b64(rgb)],
                     "content": "What single color fills this image? Answer with one English word."}])).lower()
                 if color not in reply:
@@ -135,20 +135,20 @@ async def model_sees_images(client: httpx.AsyncClient) -> bool:
         except (httpx.HTTPError, ValueError) as e:
             log(f"[이미지] 시험 실패, 이번에는 이미지를 그대로 보냅니다: {e!r}")
             return True                              # 시험을 못 했을 때는 막지 않는다 (기억하지 않음)
-        vision_cache[OLLAMA.model] = ok
-        log(f"[이미지] {OLLAMA.model} : 이미지를 {'볼 수 있음' if ok else '볼 수 없음 → 이미지를 빼고 보냅니다'}")
+        vision_cache[model] = ok
+        log(f"[이미지] {model} : 이미지를 {'볼 수 있음' if ok else '볼 수 없음 → 이미지를 빼고 보냅니다'}")
         return ok
 
 
-def no_vision_note(count: int) -> str:
+def no_vision_note(count: int, model: str) -> str:
     """이미지를 볼 수 없는 모델에 이미지 대신 넣는 안내."""
-    return (f"[이미지 {count}장이 첨부되었지만, 지금 모델({OLLAMA.model})은 이미지를 볼 수 없어 전달되지 않았습니다. "
+    return (f"[이미지 {count}장이 첨부되었지만, 지금 모델({model})은 이미지를 볼 수 없어 전달되지 않았습니다. "
             "이미지 내용을 추측하거나 지어내지 말고, 이미지를 볼 수 없다고 솔직히 말하세요.]")
 
 
-def strip_images(msg: dict) -> dict:
+def strip_images(msg: dict, model: str) -> dict:
     """메시지에서 images 를 빼고 그 자리에 안내 글을 붙인다."""
     images = msg.pop("images", None)
     if images:
-        msg["content"] = ((msg.get("content") or "") + "\n\n" + no_vision_note(len(images))).strip()
+        msg["content"] = ((msg.get("content") or "") + "\n\n" + no_vision_note(len(images), model)).strip()
     return msg

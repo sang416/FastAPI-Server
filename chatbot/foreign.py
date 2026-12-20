@@ -54,15 +54,15 @@ def _erase(line: str, runs: list[str]) -> str:
     return line
 
 
-async def remove_foreign(client: httpx.AsyncClient, answer: str, found: dict[int, list[str]]) -> str:
+async def remove_foreign(client: httpx.AsyncClient, model: str, answer: str, found: dict[int, list[str]]) -> str:
     """stray_lines 가 찾은 줄을 고친 답변."""
     lines = answer.split("\n")
     for count, (number, runs) in enumerate(found.items()):
         line, fixed = lines[number], ""
         if count < MAX_LINES:
             try:
-                fixed = (await ollama.ask(client, [{"role": "system", "content": FIX_PROMPT},
-                                                   {"role": "user", "content": line}])).strip()
+                fixed = (await ollama.ask(client, model, [{"role": "system", "content": FIX_PROMPT},
+                                                          {"role": "user", "content": line}])).strip()
             except (httpx.HTTPError, ValueError) as e:
                 log(f"[한국어] 다시 쓰기 실패, 글자를 지웁니다: {e!r}")
         # 여러 줄로 늘었거나 크게 줄고 늘었으면 믿지 않는다

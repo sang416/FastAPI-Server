@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 from mcp_types import TextContent
 
-from chatbot import agent, mcp_hub
+from chatbot import agent, mcp_hub, models
 from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
@@ -85,7 +85,7 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         db.pool = self.pool = FakePool()
         self.addCleanup(setattr, db, "pool", None)
 
-    async def ask(self, *replies, reflect=False):
+    async def ask(self, *replies, reflect=False, **request):
         """replies : 모델이 차례로 낼 응답. 마지막 것은 되풀이된다.  이벤트 목록을 돌려준다."""
         self.requests = []
 
@@ -102,11 +102,18 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
 
         real = httpx.AsyncClient
         with patch.object(agent.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(ollama))):
-            req = ChatRequest(messages=[{"role": "user", "content": "질문"}], session_id="s", reflect=reflect)
+            req = ChatRequest(messages=[{"role": "user", "content": "질문"}], session_id="s", reflect=reflect, **request)
             return [json.loads(line) async for line in agent.stream_agent(req, "g-1")]
 
     def tool_names(self, i):
         return [t["function"]["name"] for t in self.requests[i].get("tools", [])]
+
+    async def test_chosen_model_is_used_for_every_call(self):
+        with patch.dict(models.known, {"고른 모델": ["completion"]}):
+            await self.ask(say("초안"), {"message": {"content": '{"issues": "", "ok": true}'}}, reflect=True, model="고른 모델")
+        self.assertEqual([r["model"] for r in self.requests], ["고른 모델"] * 2)      # 답변 · 점검
+        self.assertFalse(self.tool_names(0))                                          # 도구 · 추론을 못 하는 모델
+        self.assertFalse(self.requests[0]["think"])
 
     async def test_answer_is_saved(self):
         events = await self.ask(use(READ), say("답"))

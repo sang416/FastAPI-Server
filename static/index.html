@@ -12,7 +12,7 @@
   - 색 · 배경 · 글꼴은 홈페이지와 같은 public/theme.css, 나머지 모양은 style.css, 동작은 js/ 에 있다 (파일별 역할은 js/app.js 맨 위).
   - 화면 구성 (위 → 아래)
       ① 헤더      : 로고 · 앱 이름 · 모델 배지 · 스위치(웹 검색) · 답변 점검 · 추론 과정 보기 · 새 대화 · 로그인한 계정
-      ② 도구 막대  : 컴퓨터 온도 · 팬 속도(js/thermal.js) · 상태 배지
+      ② 도구 막대  : 컴퓨터 온도 · 팬 속도(js/thermal.js) · 상태 배지 · 모델 고르기(js/models.js)
       ※ 스위치 · 배지는 js/switches.js 가 /api/config 의 스위치 목록(mcp_servers.json)으로 채운다
       ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — js/switches.js 의 renderWelcome)
       ④ 입력 폼    : 첨부 미리보기 · + 버튼 · 입력창 · 전송
@@ -42,7 +42,7 @@
   <!-- ① 헤더 -->
   <header>
     <h1 class="logo"><img src="__LOGO_URL__" alt="">홈 챗봇</h1>
-    <span class="model">__MODEL__ · Ollama · MCP</span>
+    <span class="model"><span id="modelName">__MODEL__</span> · Ollama · MCP</span>
     <span class="spacer"></span>
     <span class="switches" id="toolbarSwitches"></span>   <!-- placement "toolbar" 스위치들 (웹 검색) -->
     <!-- 답변 점검 : 최종 답 전에 같은 모델이 질문 · 도구 결과와 맞는지 한 번 더 확인 (처음 값은 config.json 의 agent.reflect) -->
@@ -53,7 +53,7 @@
   </header>
 
   <!-- ② 도구 막대 : 왼쪽 = 컴퓨터 온도 · 팬 속도 (js/thermal.js 가 1초마다 갱신),
-       오른쪽 = placement "welcome" 스위치의 켜짐/끔 배지 (js/switches.js 의 renderToolbar) -->
+       오른쪽 = placement "welcome" 스위치의 켜짐/끔 배지 (js/switches.js 의 renderToolbar) · 모델 고르기 (js/models.js) -->
   <div id="toolbar">
     <div class="wrap">
       <span id="thermal">
@@ -64,6 +64,7 @@
       </span>
       <span class="spacer"></span>
       <span class="badges" id="badges"></span>
+      <label class="model-pick">모델 <select id="modelSelect"><option>__MODEL__</option></select></label>
     </div>
   </div>
 
@@ -94,6 +95,7 @@
   <script src="/static/js/answer.js?v=__VERSION__"></script>
   <script src="/static/js/attachments.js?v=__VERSION__"></script>
   <script src="/static/js/switches.js?v=__VERSION__"></script>
+  <script src="/static/js/models.js?v=__VERSION__"></script>
   <script src="/static/js/app.js?v=__VERSION__"></script>
   <script src="/static/js/thermal.js?v=__VERSION__"></script>
 </body>

@@ -21,7 +21,7 @@ def timing_conditions(req: ChatRequest) -> dict:
     """걸리는 시간을 크게 바꾸는 조건들."""
     last = req.messages[-1] if req.messages else None
     return {
-        "model": CONFIG.ollama.model,
+        "model": req.model,
         "think": req.think,
         "check": check_enabled(req),
         "attach": bool(last and (last.images or CONFIG.upload.attach_mark in last.content)),

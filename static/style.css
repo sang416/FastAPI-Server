@@ -101,6 +101,12 @@ header .user a { color: var(--text-sub); white-space: nowrap; }
 header input[type=range] { width: 160px; accent-color: var(--primary); }
 #toolbar .spacer { flex: 1; }
 
+/* 모델 고르기 (도구 막대 오른쪽 끝) */
+.model-pick      { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; font-size: 12px; color: var(--text-sub); white-space: nowrap; }
+.model-pick select { min-width: 0; max-width: 340px; padding: 3px 8px; font: inherit; font-weight: 600; color: var(--primary); text-overflow: ellipsis;
+                   background: #fff; border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer; }
+.model-pick select:hover { border-color: var(--primary-light); }
+
 .badge    { font-size: 12px; padding: 2px 10px; border-radius: 999px;
             background: var(--bg-soft); color: var(--text-muted); }
 .badge.on { background: #dcfce7; color: #166534; }   /* 켜짐 = 초록 */
