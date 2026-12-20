@@ -7,3 +7,5 @@ notes/
 uploads/
 downloads/
 .vscode/
+.gitignore.swp
+logs/

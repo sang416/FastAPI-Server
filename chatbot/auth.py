@@ -112,6 +112,8 @@ def is_https(request: Request) -> bool:
 
 def login_response(request: Request, data: dict) -> Response:
     """로그인 쿠키를 주고 첫 화면으로 보낸다."""
+    request.state.user = OWNER if data["by"] == "password" else google_user(data["sub"], data["email"], data["name"])
+    request.state.logged_in = True                  # 접속 기록에 "로그인"으로 남는다 (access_log.py)
     resp = RedirectResponse("/", 303)
     resp.set_cookie(AUTH_COOKIE, sign({**data, "purpose": "login"}, AUTH_MAX_AGE), max_age=AUTH_MAX_AGE,
                     httponly=True, samesite="lax", secure=is_https(request))

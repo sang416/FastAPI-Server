@@ -44,6 +44,9 @@
   GET  /auth/google/login · /auth/google/callback   Google 로그인
   GET  /privacy · /terms   개인정보처리방침 · 서비스 약관 (로그인 없이 열림)
 
+[접속 기록]  (chatbot/access_log.py)
+  요청마다 시각 · IP · 위치 · Google 아이디 · 경로를 터미널과 logs/access.log 에 남긴다.
+
 [로그인 · 사용자 구분]  (chatbot/auth.py · chatbot/google_login.py)
   .env 에 GOOGLE_CLIENT_ID · GOOGLE_CLIENT_SECRET 을 넣으면 Google 계정으로 로그인한다 (다른 항목은 auth.py 맨 위).
   대화 기록 · 노트 · 첨부 문서는 사용자마다 나뉜다. 사용자 id 는 로그인 쿠키 → current_user → stream_agent
@@ -84,6 +87,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from fastapi.staticfiles import StaticFiles
 
 from chatbot import auth, google_login
+from chatbot.access_log import AccessLog, close_log, open_log
 from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
 from chatbot.database import db
@@ -111,6 +115,7 @@ add_time_to_uvicorn_logs()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """켜질 때: ① DB 연결 ② Ollama 컨텍스트 확인 ③ MCP 서버 연결.  꺼질 때: 모두 닫고 비운다."""
+    open_log()
     await db.connect()
     await ensure_ollama_context()
     async with AsyncExitStack() as stack:
@@ -119,10 +124,12 @@ async def lifespan(_app: FastAPI):
         await jobs.shutdown(RELOAD_WAIT_SEC)         # 도구를 닫기 전에 답변 작업부터 정리
     hub.clear()
     await db.close()
+    close_log()
 
 
 app = FastAPI(title=OLLAMA.model, lifespan=lifespan)
 app.middleware("http")(auth.require_login)           # 모든 요청이 로그인 검사를 거친다
+app.add_middleware(AccessLog)                        # 접속 기록 (나중에 더한 것이 바깥 → 막힌 요청도 남는다)
 app.include_router(auth.router)                      # /login · /logout
 app.include_router(google_login.router)              # /auth/google/...
 app.include_router(public_router)                    # /privacy · /terms · /logo.png

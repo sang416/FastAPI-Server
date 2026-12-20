@@ -1,4 +1,4 @@
-<p class="date">시행일: 2026년 12월 19일</p>
+<p class="date">시행일: 2026년 12월 20일</p>
 <p><a href="#english" lang="en">English version</a></p>
 <p>홈 챗봇(이하 "서비스", <a href="https://chat.home-chatbot.win">https://chat.home-chatbot.win</a>)은 개인이 운영하는 AI 챗봇입니다. 이 문서는 서비스가 어떤 정보를 받아 어디에 쓰고, 어떻게 지울 수 있는지 설명합니다.</p>
 
@@ -10,17 +10,17 @@
 <tr><td>첨부한 문서, 챗봇에 저장을 요청한 노트</td><td>문서를 읽고 답변하기, 노트 보관</td></tr>
 <tr><td>챗봇에 만들어 달라고 한 파일 (HTML)</td><td>내려받기. 이용자마다 최근 50개까지 보관합니다.</td></tr>
 <tr><td>첨부한 이미지</td><td>답변 생성에만 쓰며 저장하지 않습니다. 대화 기록에는 이미지 개수만 남깁니다.</td></tr>
-<tr><td>접속 IP 주소, 접속 시각, 요청한 주소</td><td>보안, 오류 확인</td></tr>
+<tr><td>접속 기록: 접속 IP 주소, IP로 추정한 위치(국가, 지역, 도시), 접속 시각, 요청한 주소, 로그인한 계정의 이메일 주소</td><td>보안, 오류 확인. 90일이 지나면 지웁니다.</td></tr>
 </table>
 <p>이 정보를 광고에 쓰거나 판매하지 않으며, AI 모델을 학습시키는 데도 쓰지 않습니다.</p>
 
 <h2>2. Google 사용자 데이터</h2>
 <ul>
 <li><b>받는 데이터:</b> Google 로그인에서 기본 프로필 권한(openid, email, profile)만 요청합니다. 이 가운데 계정 번호, 이메일 주소, 이름만 사용하고 저장하며, 프로필 사진은 저장하지 않습니다. Gmail, 드라이브, 연락처, 캘린더 등 다른 Google 데이터를 볼 권한은 요청하지 않습니다.</li>
-<li><b>사용 목적:</b> 본인 확인, 사용자별 데이터 구분, 이용 권한 확인, 화면에 로그인한 계정 표시에만 씁니다. 광고, 프로필 분석, AI 모델 학습에는 쓰지 않으며 AI 모델에 전달하지도 않습니다.</li>
+<li><b>사용 목적:</b> 본인 확인, 사용자별 데이터 구분, 이용 권한 확인, 화면에 로그인한 계정 표시, 보안을 위한 접속 기록에만 씁니다. 광고, 프로필 분석, AI 모델 학습에는 쓰지 않으며 AI 모델에 전달하지도 않습니다.</li>
 <li><b>저장과 보호:</b> 운영자가 관리하는 컴퓨터의 데이터베이스와 이용자 브라우저의 로그인 쿠키에 저장합니다. Google 비밀번호는 서비스에 전달되지 않고, 로그인 과정에서 받은 Google 토큰은 확인 후 버립니다.</li>
 <li><b>공유:</b> 판매하거나 제3자에게 제공하지 않습니다. 다만 화면과 서버 사이의 통신은 4번에 적은 Cloudflare를 거칩니다.</li>
-<li><b>보관과 삭제:</b> 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관합니다. 삭제 방법은 7번에 있습니다.</li>
+<li><b>보관과 삭제:</b> 접속 기록의 이메일 주소는 90일 뒤에 지우고, 그 밖에는 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관합니다. 삭제 방법은 7번에 있습니다.</li>
 </ul>
 <p>서비스는 Google API에서 받은 정보를 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 서비스 사용자 데이터 정책</a>(제한적 사용 요건 포함)에 따라 사용합니다.</p>
 
@@ -28,7 +28,8 @@
 <ul>
 <li>대화, 문서, 노트와 계정 정보는 운영자가 관리하는 컴퓨터에 저장됩니다.</li>
 <li>AI 답변도 같은 컴퓨터에서 만들며, 대화를 외부 AI 회사로 보내지 않습니다.</li>
-<li>저장된 정보는 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관하고, 그 뒤에는 복구할 수 없게 지웁니다. 법령이 보관을 요구하는 정보는 그 기간 동안 보관합니다.</li>
+<li>접속 기록은 90일 동안 보관합니다.</li>
+<li>그 밖의 저장된 정보는 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관하고, 그 뒤에는 복구할 수 없게 지웁니다. 법령이 보관을 요구하는 정보는 그 기간 동안 보관합니다.</li>
 </ul>
 
 <h2>4. 외부 서비스로 전달되는 정보</h2>
@@ -72,7 +73,7 @@
 
 <section id="english" lang="en">
 <h1>Privacy Policy (English)</h1>
-<p class="date">Effective date: December 19, 2026</p>
+<p class="date">Effective date: December 20, 2026</p>
 <p>Home Chatbot (홈 챗봇, the "Service", <a href="https://chat.home-chatbot.win">https://chat.home-chatbot.win</a>) is a free AI chatbot operated by an individual. This policy explains what we collect, why, and how you can have it deleted.</p>
 
 <h2>1. Information we process</h2>
@@ -82,22 +83,22 @@
 <li><b>Documents you upload and notes you ask the chatbot to save:</b> to answer questions about them and store them for you.</li>
 <li><b>HTML files you ask the chatbot to create:</b> so you can download them. We keep the latest 50 per user.</li>
 <li><b>Images you attach:</b> used only to generate the answer and not stored. We keep only the number of images.</li>
-<li><b>IP address, access time and requested URL:</b> for security and troubleshooting.</li>
+<li><b>Access logs (IP address, approximate location derived from it, access time, requested URL and the signed-in email address):</b> for security and troubleshooting. Deleted after 90 days.</li>
 </ul>
 <p>We do not sell this information, use it for advertising, or use it to train AI models.</p>
 
 <h2>2. Google user data</h2>
 <ul>
 <li><b>Data accessed:</b> we request only the basic sign-in scopes (openid, email, profile) and use only your Google account ID, email address and name. We do not store your profile picture, and we do not request access to Gmail, Drive, Contacts, Calendar or any other Google data.</li>
-<li><b>Data use:</b> only to verify who you are, separate data by user, check access and show which account is signed in. We do not use it for advertising, profiling or AI training, and do not pass it to the AI model.</li>
+<li><b>Data use:</b> only to verify who you are, separate data by user, check access, show which account is signed in and keep security access logs. We do not use it for advertising, profiling or AI training, and do not pass it to the AI model.</li>
 <li><b>Storage and protection:</b> stored in a database on a computer managed by the operator and in the signed sign-in cookie in your browser. We never receive your Google password, and Google tokens are discarded after sign-in.</li>
 <li><b>Data sharing:</b> we do not sell it or provide it to third parties. Traffic between your browser and our server passes through Cloudflare, as described in section 4.</li>
-<li><b>Retention and deletion:</b> kept until you ask us to delete it or the Service ends. See section 6.</li>
+<li><b>Retention and deletion:</b> the email address in access logs is deleted after 90 days; otherwise kept until you ask us to delete it or the Service ends. See section 6.</li>
 </ul>
 <p>Our use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 
 <h2>3. Storage and retention</h2>
-<p>Conversations, documents, notes and account information are stored on a computer managed by the operator. AI answers are generated on the same computer, and conversations are not sent to outside AI companies. Data is kept until you request deletion or the Service ends, unless the law requires longer retention.</p>
+<p>Conversations, documents, notes and account information are stored on a computer managed by the operator. AI answers are generated on the same computer, and conversations are not sent to outside AI companies. Access logs are kept for 90 days. Other data is kept until you request deletion or the Service ends, unless the law requires longer retention.</p>
 
 <h2>4. External services</h2>
 <ul>

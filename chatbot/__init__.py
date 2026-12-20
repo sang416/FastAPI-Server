@@ -25,5 +25,6 @@
   대화 저장 · 이전 대화    database.py
   답변 예상 시간          timing.py
   로그인 · 사용자 구분     auth.py · google_login.py
+  접속 기록               access_log.py
   소개 · 개인정보 · 약관   public_pages.py (글은 static/public/)
 """

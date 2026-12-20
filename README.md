@@ -111,6 +111,16 @@ https://<내 도메인>/auth/google/callback
 - 웹 검색을 켜면 모델이 만든 검색어가 외부 검색 엔진으로 전송됩니다.
 - 화면의 글꼴과 마크다운, 수식 라이브러리는 jsDelivr에서 내려받습니다.
 
+### 접속 기록
+
+요청마다 아래 한 줄이 터미널에 표시되고 `logs/access.log`에 저장됩니다. 파일은 날마다 나뉘며 90일이 지나면 지워집니다.
+
+```
+시각 | 로그인/접속 | IP | 위치 | Google 아이디 | 방식 경로 → 결과
+```
+
+위치는 Cloudflare가 붙여 주는 값입니다. 국가만 나오면 Cloudflare 대시보드의 Rules → Transform Rules → Managed Transforms에서 "Add visitor location headers"를 켜면 도시까지 나옵니다.
+
 ## 동작 방식
 
 ```
@@ -156,6 +166,7 @@ chatbot/           답변 순서, 모델 호출, 로그인, DB 저장 등
 mcp_servers/       기본 MCP 도구 서버
 static/            챗봇 화면 (index.html, style.css, js/)
 static/public/     로그인 없이 보는 페이지와 공통 테마
+logs/              접속 기록 (자동으로 생기며 Git에는 올라가지 않음)
 tests/             자동 테스트
 config.py          설정 파일을 읽고 검사
 ```
