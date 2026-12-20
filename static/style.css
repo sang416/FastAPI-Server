@@ -5,7 +5,7 @@
      0. 색 · 공통 값       : 홈페이지와 같은 색은 public/theme.css 에 있다
      1. 기본 레이아웃      : 세로로 헤더 / 도구 막대 / 대화 / 입력 폼
      2. 헤더
-     3. 도구 막대          : 스위치 · 슬라이더 · 켜짐/끔 배지 (js/switches.js 가 /api/config 로 만든다)
+     3. 도구 막대          : 온도 · 팬 속도 · 켜짐/끔 배지,  헤더의 스위치 · 슬라이더
      4. 대화 영역 · 첫 화면 : 스위치 카드 (placement "welcome") 포함
      5. 말풍선
      6. 마크다운 답변
@@ -73,7 +73,7 @@ header .user a { color: var(--text-sub); white-space: nowrap; }
 @media (max-width: 640px) { header { padding: 10px 14px; gap: 8px 12px; flex-wrap: wrap; } }
 
 
-/* ===== 3. 도구 막대 : 스위치 · 슬라이더 · 켜짐/끔 배지 ===== */
+/* ===== 3. 도구 막대 : 온도 · 팬 속도 · 켜짐/끔 배지 ===== */
 #toolbar {
   padding: 8px 20px;
   background: rgba(255, 255, 255, .45);
@@ -81,13 +81,24 @@ header .user a { color: var(--text-sub); white-space: nowrap; }
   font-size: 13px;
   color: var(--text-strong);
 }
-#toolbar .wrap   { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }  /* 좁으면 줄바꿈 */
-#toolbar .switches, #toolbar .badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-#toolbar .switch-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }   /* 체크박스 + 슬라이더 */
-#toolbar label   { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
-#toolbar .range  { display: inline-flex; align-items: center; gap: 8px; }
-#toolbar .range.off { opacity: 0.4; }        /* 스위치가 꺼져 있으면 슬라이더를 흐리게 */
-#toolbar input[type=range] { width: 160px; accent-color: var(--primary); }
+#toolbar .wrap   { max-width: none;           /* 가운데로 모으지 않고 헤더의 로고와 왼쪽 끝을 맞춘다 */
+                   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }  /* 좁으면 줄바꿈 */
+#thermal, .switches, #toolbar .badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+#thermal[hidden] { display: none; }
+#thermal         { font-size: 12px; color: var(--text-sub); white-space: nowrap; }
+#thermal b       { display: inline-block; min-width: 2.6em; text-align: right; color: var(--text-strong);
+                   font-variant-numeric: tabular-nums; }                     /* 숫자가 바뀌어도 글자가 흔들리지 않게 */
+#thermal .name   { font-weight: 600; color: var(--text-strong); }
+@media (max-width: 640px) {                  /* 휴대폰 : 이름을 윗줄에, 값 세 개를 아랫줄 한 줄에 */
+  #thermal       { font-size: 11px; gap: 2px 10px; }
+  #thermal .name { flex-basis: 100%; }
+}
+
+/* 스위치 (헤더의 답변 점검 왼쪽에 놓인다) */
+.switch-group    { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }   /* 체크박스 + 슬라이더 */
+.switches .range { display: inline-flex; align-items: center; gap: 8px; }
+.switches .range.off { opacity: 0.4; }        /* 스위치가 꺼져 있으면 슬라이더를 흐리게 */
+header input[type=range] { width: 160px; accent-color: var(--primary); }
 #toolbar .spacer { flex: 1; }
 
 .badge    { font-size: 12px; padding: 2px 10px; border-radius: 999px;

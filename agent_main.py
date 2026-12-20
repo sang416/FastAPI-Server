@@ -38,6 +38,7 @@
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 HTML 파일 내려받기
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
+  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 (화면이 1초마다 부른다)
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
@@ -98,6 +99,7 @@ from chatbot.ollama import ensure_ollama_context, loaded_context
 from chatbot.public_pages import home_page, logo_url, router as public_router
 from chatbot.schema import ChatRequest
 from chatbot.stream import with_heartbeat
+from chatbot.thermal import thermal
 from chatbot.uploads import save_upload
 from config import BASE_DIR, CONFIG, TOOL_SEP, user_folder
 
@@ -122,6 +124,7 @@ async def lifespan(_app: FastAPI):
         await hub.connect(stack)
         yield                                        # ← 이 동안 서버가 요청을 받는다
         await jobs.shutdown(RELOAD_WAIT_SEC)         # 도구를 닫기 전에 답변 작업부터 정리
+    await thermal.stop()
     hub.clear()
     await db.close()
     close_log()
@@ -231,6 +234,11 @@ async def download_file(name: str, user: User = Depends(current_user)):
 @app.get("/api/db/status")
 async def db_status(user: User = Depends(current_user)):
     return await db.status(user.id)
+
+
+@app.get("/api/thermal")
+async def thermal_status():
+    return JSONResponse(thermal.read(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/tools")

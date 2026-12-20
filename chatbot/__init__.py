@@ -26,5 +26,6 @@
   답변 예상 시간          timing.py
   로그인 · 사용자 구분     auth.py · google_login.py
   접속 기록               access_log.py
+  컴퓨터 온도 표시         thermal.py (화면은 static/js/thermal.js)
   소개 · 개인정보 · 약관   public_pages.py (글은 static/public/)
 """

@@ -6,7 +6,7 @@
 - IP 와 위치는 Cloudflare 가 붙여 주는 헤더에서 읽는다 (IP 를 다른 곳에 보내 조회하지 않는다).
   국가는 기본으로 오고, 도시 · 지역은 Cloudflare 의 "Add visitor location headers" 를 켜야 온다.
 - 주소의 ?뒤쪽은 남기지 않는다 (Google 로그인의 일회용 코드 같은 것이 들어 있다).
-- 화면 파일(/static, 로고)은 실패했을 때만 남긴다.
+- 화면 파일(/static, 로고)과 1초마다 오는 온도 요청은 실패했을 때만 남긴다.
 - 파일은 날마다 나뉘고 KEEP_DAYS 일이 지나면 지운다 (개인정보처리방침에 적은 기간과 같아야 한다).
 """
 
@@ -23,6 +23,7 @@ from config import BASE_DIR
 
 LOG_FILE = BASE_DIR / "logs" / "access.log"
 KEEP_DAYS = 90
+QUIET_PATHS = ("/static/", "/logo.png", "/api/thermal")   # 성공하면 남기지 않는 주소
 
 logger = logging.getLogger("chatbot.access")
 logger.setLevel(logging.INFO)
@@ -95,7 +96,7 @@ class AccessLog:
         async def send_and_log(message):
             if message["type"] == "http.response.start":     # 답을 내보내기 시작할 때 (긴 답변도 바로 남는다)
                 path, status = scope["path"], message["status"]
-                if logger.handlers and (status >= 400 or not (path.startswith("/static/") or path == "/logo.png")):
+                if logger.handlers and (status >= 400 or not path.startswith(QUIET_PATHS)):
                     logger.info(line(Request(scope), status))
             await send(message)
 

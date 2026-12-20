@@ -9,6 +9,7 @@
      attachments.js  첨부 (이미지 · 문서)
      switches.js     스위치 · 첫 화면
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
+     thermal.js      컴퓨터 온도 · 팬 속도 (1초마다 갱신)
 
    서버(agent_main.py)와 주고받는 것
      GET  /api/config     시작할 때 한 번 : { model, user{email,name}, attach_mark, doc_ext, reflect, db_available, switches[] }
@@ -25,6 +26,7 @@
      GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)
      POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
+     GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm }  — 1초마다
      GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 DB 카드 표시용
 
    한 번의 질문 흐름
@@ -41,7 +43,7 @@
      시계 (경과 / 예상)  →  답변이 끝나면 정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
 
    스위치
-     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 도구 막대(toolbar)와
+     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 헤더의 체크박스(toolbar)와
      첫 화면 카드(welcome)를 만든다. 켜짐 상태 · 슬라이더 값은 기억하지 않고
      페이지를 열 때마다 mcp_servers.json 의 default 값으로 시작한다.
    ========================================================================== */

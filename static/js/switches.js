@@ -2,7 +2,7 @@
    스위치 · 첫 화면
    ---------------------------------------------------------------------
    CFG.switches 의 각 스위치를
-     placement "toolbar" → 도구 막대의 체크박스 (+ 슬라이더)
+     placement "toolbar" → 헤더의 체크박스 (+ 슬라이더)
      placement "welcome" → 첫 화면 카드의 체크박스 + 도구 막대 오른쪽의 켜짐/끔 배지
    로 그린다.  available=false (서버 연결 실패 · DB 없음) 면 끈 채로 막아 둔다.
    ===================================================================== */
@@ -43,7 +43,7 @@ function sliderText(sw) {
   return sw.slider.label.replace("{n}", sliderVal[sw.id]);
 }
 
-/** 스위치 하나의 체크박스 + 글. 도구 막대와 첫 화면 카드가 함께 쓴다. */
+/** 스위치 하나의 체크박스 + 글. 헤더와 첫 화면 카드가 함께 쓴다. */
 function makeSwitchLabel(sw, text) {
   const label = document.createElement("label");
   const box = document.createElement("input");
@@ -55,7 +55,7 @@ function makeSwitchLabel(sw, text) {
   return label;
 }
 
-/** 도구 막대 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
+/** 헤더의 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
 function makeToolbarSwitch(sw) {
   const group = document.createElement("span");
   group.className = "switch-group";
@@ -87,7 +87,7 @@ function makeToolbarSwitch(sw) {
   return group;
 }
 
-/** 도구 막대 : 왼쪽 toolbar 스위치들, 오른쪽 welcome 스위치들의 배지. */
+/** 헤더의 toolbar 스위치들 + 도구 막대 오른쪽의 welcome 스위치 배지. */
 function renderToolbar() {
   toolbarSwitches.innerHTML = "";
   badges.innerHTML = "";
