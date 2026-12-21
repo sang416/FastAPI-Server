@@ -1,11 +1,35 @@
 /* =====================================================================
-   컴퓨터 온도 · 팬 속도 : 1초마다 GET /api/thermal 을 불러 도구 막대 왼쪽에 보여 준다
+   컴퓨터 온도 · 팬 속도 : 도구 막대 왼쪽의 "Server 정보" 단추
    ---------------------------------------------------------------------
+   처음에는 접혀 있다. 단추를 누르면 펼치고, 다시 누를 때까지 계속 보인다.
+   펼쳐 있는 동안에만 1초마다 GET /api/thermal 을 불러 값을 바꾼다.
    응답 { available, cpu_max, gpu_max, fan_rpm }  — 아직 모르는 값은 null → "--"
-   화면이 안 보이는 동안(다른 탭 · 다른 앱)에는 묻지 않는다.
+   화면이 안 보이는 동안(다른 탭 · 다른 앱)에도 묻지 않는다.
    ===================================================================== */
 const THERMAL_MS = 1000;
 const thermalBox = document.getElementById("thermal");
+const thermalToggle = document.getElementById("thermalToggle");
+const thermalValues = document.getElementById("thermalValues");
+let wakeThermal = null;                          // 접혀 있는 동안 기다리는 watchThermal 을 깨우는 함수
+
+function thermalOpen() {
+  return thermalToggle.getAttribute("aria-expanded") === "true";
+}
+
+thermalToggle.addEventListener("click", () => {
+  const open = !thermalOpen();
+  thermalToggle.setAttribute("aria-expanded", String(open));
+  thermalValues.hidden = !open;
+  if (open && wakeThermal) wakeThermal();
+});
+
+/** 펼쳐질 때까지 기다린다. */
+function whenThermalOpen() {
+  if (thermalOpen()) return Promise.resolve();
+  return new Promise((resolve) => {
+    wakeThermal = () => { wakeThermal = null; resolve(); };
+  });
+}
 
 function showThermal({ cpu_max, gpu_max, fan_rpm }) {
   const text = (value, digits) => (value == null ? "--" : value.toFixed(digits));
@@ -16,6 +40,7 @@ function showThermal({ cpu_max, gpu_max, fan_rpm }) {
 
 async function watchThermal() {
   while (true) {
+    await whenThermalOpen();
     await whenVisible();                         // app.js
     const startedAt = Date.now();
     try {

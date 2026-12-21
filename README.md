@@ -13,6 +13,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - **문서와 이미지 첨부**: PDF, DOCX, PPTX, XLSX, TXT, JSON, MD 파일을 읽습니다. PPTX와 XLSX는 안의 표, 차트 수치, 그림까지 읽습니다. 이미지는 이미지를 볼 수 있는 모델에서만 동작합니다.
 - **웹 검색**: API 키 없이 검색하고, 답변에 출처를 답니다. 화면에서 켜고 끌 수 있습니다.
 - **이전 대화 참조**: PostgreSQL에 저장된 지난 대화를 참고합니다.
+- **성경 검색**: 질문을 `/bible`로 시작하면 개역한글 성경에서 먼저 찾아, 찾은 구절을 장절과 함께 인용해 답합니다. 장절(`요 3:16`), 낱말, 뜻으로 찾습니다.
 - **답변 점검**: 답을 내기 전에 질문, 도구 결과와 맞는지 모델이 한 번 더 확인합니다(선택).
 - **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
 - **모델 고르기**: Ollama에 설치된 모델 가운데 하나를 화면 오른쪽 위에서 골라 대화합니다. 기본값은 `config.json`의 `ollama.model`입니다.
@@ -145,6 +146,27 @@ https://<내 도메인>/auth/google/callback
 | `files` | 답변 내용을 HTML 파일로 만들어 내려받기 |
 | `web` | 웹 검색(한 답변에 최대 3번)과 웹 페이지 읽기. 내부망 주소는 막습니다 |
 | `history` | 이전 대화 검색 (PostgreSQL 필요) |
+| `bible` | 성경(개역한글) 검색과 장절 읽기 (PostgreSQL, pgvector, 임베딩 모델 필요. 아래 '성경 검색 준비') |
+
+### 성경 검색 준비
+
+본문은 `chatbot` DB의 `bible_verses` 표에 넣고, 뜻으로 찾기 위해 구절마다 임베딩(벡터)을 만들어 둡니다. 한 번만 하면 됩니다.
+
+```bash
+# 1) PostgreSQL 확장 pgvector. Homebrew 의 pgvector 는 PostgreSQL 18 · 19 용이라 17 에서는 소스로 빌드합니다
+git clone --depth 1 --branch v1.0.0 https://github.com/pgvector/pgvector.git
+cd pgvector && make PG_CONFIG="$(brew --prefix postgresql@17)/bin/pg_config" install && cd ..
+
+# 2) 임베딩 모델
+ollama pull qwen3-embedding:4b
+
+# 3) 본문 넣기 + 임베딩 만들기 (31,103절, Apple M5 Pro 에서 약 33분. 멈춰도 다시 돌리면 이어서 합니다)
+python -m mcp_servers.bible_load
+```
+
+본문은 [thiagobodruk/bible](https://github.com/thiagobodruk/bible)(MIT)의 `ko_krv.json`을 받습니다. 개역한글판은 2012년에 저작권이 끝났습니다. 설정은 [config.json](config.json)의 `tools.bible`에 있고, 임베딩 모델을 바꾸면 `python -m mcp_servers.bible_load --reembed`로 다시 만듭니다.
+
+`/bible 원수를 사랑하라는 말씀`처럼 물으면 모델을 부르기 전에 서버가 성경부터 찾아 결과를 붙여 보냅니다. `/bible` 없이 물어도 모델이 필요하다고 보면 성경 검색 도구를 씁니다.
 
 ### 도구 추가하기
 

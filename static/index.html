@@ -52,15 +52,19 @@
     <span class="user"><span id="userName"></span><a href="/logout">로그아웃</a></span>
   </header>
 
-  <!-- ② 도구 막대 : 왼쪽 = 컴퓨터 온도 · 팬 속도 (js/thermal.js 가 1초마다 갱신),
+  <!-- ② 도구 막대 : 왼쪽 = 컴퓨터 온도 · 팬 속도 (처음엔 접혀 있고, "Server 정보"를 누르면 펼치고 다시 누르면 접는다.
+                     펼쳐 있는 동안만 js/thermal.js 가 1초마다 갱신),
        오른쪽 = placement "welcome" 스위치의 켜짐/끔 배지 (js/switches.js 의 renderToolbar) · 모델 고르기 (js/models.js) -->
   <div id="toolbar">
     <div class="wrap">
       <span id="thermal">
-        <span class="name">Server 정보 :</span>
-        <span title="최근 10초 동안의 최고값 (CPU 코어 센서 평균 기준)">CPU 최고온도 <b id="cpuMax">--</b>°C</span>
-        <span title="최근 10초 동안의 최고값 (GPU 센서 평균 기준)">GPU 최고온도 <b id="gpuMax">--</b>°C</span>
-        <span title="지금 속도">팬 속도 <b id="fanRpm">--</b> RPM</span>
+        <button type="button" id="thermalToggle" aria-expanded="false" aria-controls="thermalValues"
+                title="눌러서 펼치기 / 접기">Server 정보 <span class="arrow" aria-hidden="true">▸</span></button>
+        <span id="thermalValues" hidden>
+          <span title="최근 10초 동안의 최고값 (CPU 코어 센서 평균 기준)">CPU 최고온도 <b id="cpuMax">--</b>°C</span>
+          <span title="최근 10초 동안의 최고값 (GPU 센서 평균 기준)">GPU 최고온도 <b id="gpuMax">--</b>°C</span>
+          <span title="지금 속도">팬 속도 <b id="fanRpm">--</b> RPM</span>
+        </span>
       </span>
       <span class="spacer"></span>
       <span class="badges" id="badges"></span>

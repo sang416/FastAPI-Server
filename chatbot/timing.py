@@ -25,7 +25,7 @@ def timing_conditions(req: ChatRequest) -> dict:
         "think": req.think,
         "check": check_enabled(req),
         "attach": bool(last and (last.images or CONFIG.upload.attach_mark in last.content)),
-        "switches": sorted(s for s, c in hub.servers.items() if c.switch and hub.active(s, req)),
+        "switches": sorted(s for s, c in hub.servers.items() if c.switch and hub.switch_on(s, req)),
     }
 
 

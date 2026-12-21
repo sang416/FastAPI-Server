@@ -12,6 +12,7 @@
     "  requires           : \"db\" 면 DB 에 연결됐을 때만 쓴다 (스위치가 있으면 켤 수도 없다)",
     "  inject_memory      : true 면 DB 의 최근 대화를 시스템 프롬프트에 넣는다",
     "  switch             : 있으면 화면에 켜기/끄기 스위치가 생기고, 꺼져 있을 때 이 서버의 도구를 모델에게 숨긴다",
+    "    hides_tools      : false 면 꺼도 도구를 숨기지 않는다 (스위치 값은 코드가 따로 읽는다. 예: bible 의 성경 우선)",
     "    label            : 스위치 이름 (도구 막대 체크박스 · 배지에 쓰임)",
     "    placement        : toolbar = 헤더 아래 도구 막대, welcome = 첫 화면 카드 (대화 시작 전에 고름)",
     "    default          : 페이지를 열 때의 켜짐 여부 (페이지를 열 때마다 이 값으로 시작한다)",
@@ -89,6 +90,23 @@
       "prompt": [
         "[이전 대화 참조: 켜짐] 아래는 PostgreSQL 에 저장된 이전 대화 중 최근 기록입니다.",
         "사용자가 예전 이야기를 언급하면 이 기록을 근거로 답하고, 여기 없는 더 오래된 내용은 {tool:search} 로 찾아보세요."
+      ]
+    },
+
+    "bible": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.bible"],
+      "_설명": "성경(개역한글) 검색. 본문은 chatbot DB 의 bible_verses 표 (python -m mcp_servers.bible_load 로 넣는다). /bible 로 묻거나, 성경 우선을 켜거나, '요한복음 3:16' 처럼 장절을 쓰면 모델보다 먼저 찾는다 (chatbot/agent.py). hides_tools=false : 스위치를 꺼도 도구는 늘 쓸 수 있다",
+      "requires": "db",
+      "switch": {
+        "label": "성경 우선",
+        "placement": "toolbar",
+        "default": false,
+        "hides_tools": false,
+        "title": "켜면 모든 질문에서 성경(개역한글)을 먼저 찾아 답합니다. 꺼져 있어도 /bible 로 시작하거나 '요한복음 3:16' 처럼 장절을 쓰면 먼저 찾습니다"
+      },
+      "prompt": [
+        "성경 구절 · 인물 · 사건 · 가르침을 물으면 {tool:search} 로 개역한글 성경을 찾고, 장절을 알면 {tool:read} 로 본문을 읽어 그대로 인용하세요. 성경 구절을 기억으로 지어내지 마세요."
       ]
     },
 

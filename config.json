@@ -7,7 +7,9 @@
 
   "ollama": {
     "_설명": [
-      "num_ctx            : 모델이 한 번에 보는 토큰 수 (시스템 프롬프트 + 도구 설명 + 대화 + 답변). gemma4 최대 131072",
+      "num_ctx            : 모델이 한 번에 보는 토큰 수 (시스템 프롬프트 + 도구 설명 + 대화 + 답변).",
+      "                     524288 = 이 맥(48GB)에서 qwen4 가 모두 GPU 에 올라가는 최대 (2026-12-21 실측. 1048576 은 15GB 가 넘쳐 CPU 로 감).",
+      "                     모델이 배운 최대보다 크면 Ollama 가 그 최대로 줄여 올린다 (27B · 9B = 262144). 토큰 예산도 모델별로 그 크기에 맞춘다",
       "max_history_tokens : 그중 '대화 기록'에 쓰는 토큰 수. 넘으면 오래된 메시지부터 빼고 보낸다",
       "                     (num_ctx - max_history_tokens 가 시스템 프롬프트 · 도구 설명 · 답변 몫)",
       "토큰 수는 어림값 : ASCII 는 ascii_chars_per_token 글자당 1토큰, 한글 등은 글자당 non_ascii_tokens_per_char 토큰",
@@ -20,12 +22,12 @@
     ],
     "url": "http://localhost:11434",
     "model": "qwen4:35b-a3b-nvfp4",
-    "num_ctx": 65536,
-    "max_history_tokens": 32000,
+    "num_ctx": 524288,
+    "max_history_tokens": 262144,
     "ascii_chars_per_token": 4,
     "non_ascii_tokens_per_char": 1.0,
     "image_tokens": 550,
-    "answer_tokens": 4096,
+    "answer_tokens": 16384,
     "temperature": 0.6,
     "read_timeout_sec": 300,
     "num_predict": 16384
@@ -93,6 +95,28 @@
       "max_limit": 30,
       "max_words": 5,
       "msg_chars": 800
+    },
+    "bible": {
+      "_설명": [
+        "성경 검색 (mcp_servers/bible.py). 본문은 chatbot DB 의 bible_verses 표에 있다 — python -m mcp_servers.bible_load 로 넣는다",
+        "source_url : 개역한글판 JSON (github.com/thiagobodruk/bible, MIT. 개역한글판 본문은 2012년 저작권 만료)",
+        "embed_model · embed_dim : 의미 검색용 임베딩 모델. 바꾸면 python -m mcp_servers.bible_load --reembed",
+        "prefix : 질문을 이것으로 시작하면 답하기 전에 성경부터 찾는다 (성경 우선 스위치 · 장절 표기도 같다). mode_prompt : 그때 시스템 프롬프트에 붙일 말"
+      ],
+      "version": "krv",
+      "version_name": "개역한글",
+      "source_url": "https://raw.githubusercontent.com/thiagobodruk/bible/master/json/ko_krv.json",
+      "embed_model": "qwen3-embedding:4b",
+      "embed_dim": 2560,
+      "max_limit": 30,
+      "max_verses": 200,
+      "prefix": "/bible",
+      "mode_prompt": [
+        "[성경 질문] 이번 질문에는 성경(개역한글)에서 먼저 찾은 결과가 붙어 있습니다. 이 결과를 가장 먼저 근거로 삼아 답하세요.",
+        "구절을 인용할 때는 검색 · 읽기 결과의 본문을 글자 그대로 쓰고 '요한복음 3:16' 처럼 장절을 함께 적으세요. 기억에 의존해 구절을 지어내지 마세요.",
+        "결과가 부족하면 {tool:search} 로 다른 말로 다시 찾거나, 앞뒤 문맥이 필요하면 {tool:read} 로 그 장을 읽으세요.",
+        "성경에서 근거를 찾지 못했으면 찾지 못했다고 말하고, 그 뒤에 덧붙이는 설명은 성경 본문이 아니라는 것을 밝히세요."
+      ]
     }
   },
 

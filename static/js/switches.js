@@ -145,6 +145,7 @@ function renderWelcome(message) {
   const lines = [
     message,
     '예) "지금 몇 시야?" · "RAG 개념을 정리해서 rag-basics.md 로 저장해 줘"',
+    '/bible 로 시작하거나 성경 우선을 켜면 성경(개역한글)에서 먼저 찾아 답합니다. 예) "/bible 원수를 사랑하라는 말씀" · "요한복음 3:16 풀이"',
     "+ 버튼: 이미지 · " + CFG.doc_ext.map((e) => e.slice(1).toUpperCase()).join(" · ")
       + " 첨부 · Enter: 전송 · Shift+Enter: 줄바꿈",
   ];

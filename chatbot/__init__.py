@@ -22,6 +22,7 @@
   대화가 길 때 줄이는 법   tokens.py
   모델에게 주는 안내       prompts.py (글 자체는 config.json · mcp_servers.json)
   답변 점검               review.py
+  '/bible' 질문           agent.py (검색은 mcp_servers/bible.py, 본문 넣기는 mcp_servers/bible_load.py)
   섞인 중국어 고치기       foreign.py
   대화 저장 · 이전 대화    database.py
   답변 예상 시간          timing.py

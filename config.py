@@ -155,6 +155,19 @@ class HistoryToolConfig(_Strict):
     msg_chars: int = Field(gt=0)
 
 
+class BibleToolConfig(_Strict):
+    version: str = "krv"                          # DB 의 번역본 이름 (bible_verses.version)
+    version_name: str = "개역한글"                 # 화면 · 답변에 쓰는 이름
+    source_url: str = ""                          # 적재 스크립트가 받을 JSON 주소 (mcp_servers/bible_load.py)
+    embed_model: str = "qwen3-embedding:4b"       # Ollama 임베딩 모델. 바꾸면 bible_load.py --reembed 로 다시 만든다
+    embed_dim: int = Field(2560, gt=0)
+    query_instruction: str = "Given a question, retrieve Bible verses that answer or relate to it"
+    max_limit: int = Field(30, gt=0)              # search 가 한 번에 돌려주는 최대 구절 수
+    max_verses: int = Field(200, gt=0)            # read 가 한 번에 돌려주는 최대 구절 수
+    prefix: str = "/bible"                        # 질문을 이것으로 시작하면 성경부터 찾아 답한다 (chatbot/agent.py)
+    mode_prompt: list[str] = []                   # prefix 로 물었을 때 시스템 프롬프트에 붙일 말
+
+
 class FilesToolConfig(_Strict):
     dir: str = "downloads"
     max_chars: int = Field(200_000, gt=0)         # 파일 하나에 담는 내용의 최대 글자 수
@@ -171,6 +184,7 @@ class ToolsConfig(_Strict):
     web: WebToolConfig
     history: HistoryToolConfig
     files: FilesToolConfig = FilesToolConfig()
+    bible: BibleToolConfig = BibleToolConfig()
 
 
 class PromptsConfig(_Strict):
@@ -219,6 +233,7 @@ class SwitchConfig(_Strict):
     card_title: str = ""
     description: str = ""
     slider: SliderConfig | None = None
+    hides_tools: bool = True     # false 면 꺼도 도구를 숨기지 않는다 (값은 코드가 따로 읽는다 — 예: bible 의 '성경 우선')
 
 
 class McpServerConfig(_Strict):

@@ -29,10 +29,11 @@ def message_tokens(msg: dict) -> int:
     return tokens + len(msg.get("images") or []) * OLLAMA.image_tokens
 
 
-def room_for_messages(system: str, tools: list[dict]) -> int:
-    """num_ctx 에서 시스템 프롬프트 · 도구 설명 · 답변 몫을 뺀, 대화에 쓸 수 있는 토큰 수."""
+def room_for_messages(system: str, tools: list[dict], num_ctx: int | None = None) -> int:
+    """컨텍스트(num_ctx, 없으면 config 값)에서 시스템 프롬프트 · 도구 설명 · 답변 몫을 뺀, 대화에 쓸 수 있는 토큰 수.
+    모델마다 실제 크기가 다르므로 models.context() 의 값을 넘긴다."""
     fixed = estimate_tokens(system) + estimate_tokens(json.dumps(tools, ensure_ascii=False))
-    return max(OLLAMA.num_ctx - OLLAMA.answer_tokens - fixed, 0)
+    return max((num_ctx or OLLAMA.num_ctx) - OLLAMA.answer_tokens - fixed, 0)
 
 
 def fit_messages(conversation: list[dict], turn_start: int, room: int) -> tuple[list[dict], int]:

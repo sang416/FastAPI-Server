@@ -88,11 +88,16 @@ class McpHub:
         return sname in self.clients and (self.servers[sname].requires != "db" or db.available)
 
     def active(self, sname: str, req: ChatRequest) -> bool:
-        """이 요청에서 서버의 도구를 쓸지.  스위치가 없는 서버는 늘 켜짐, 있으면 화면 값을 따른다."""
+        """이 요청에서 서버의 도구를 쓸지.  스위치가 없거나 도구를 숨기지 않는 스위치면 늘 켜짐, 아니면 화면 값을 따른다."""
         if not self.available(sname):
             return False
         switch = self.servers[sname].switch
-        return switch is None or req.switches.get(sname, switch.default)
+        return switch is None or not switch.hides_tools or self.switch_on(sname, req)
+
+    def switch_on(self, sname: str, req: ChatRequest) -> bool:
+        """화면 스위치가 켜져 있는지 (스위치가 없거나 쓸 수 없는 서버면 False)."""
+        switch = self.servers[sname].switch
+        return bool(switch) and self.available(sname) and bool(req.switches.get(sname, switch.default))
 
     def tool_enabled(self, name: str, req: ChatRequest) -> bool:
         route = self.routes.get(name)

@@ -4,7 +4,7 @@ import asyncio
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from mcp_types import TextContent
@@ -84,8 +84,11 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(hub.clear)
         db.pool = self.pool = FakePool()
         self.addCleanup(setattr, db, "pool", None)
+        context = patch.object(models, "context", AsyncMock(return_value=CONFIG.ollama.num_ctx))   # /api/show 를 묻지 않게
+        context.start()
+        self.addCleanup(context.stop)
 
-    async def ask(self, *replies, reflect=False, **request):
+    async def ask(self, *replies, reflect=False, question="질문", **request):
         """replies : 모델이 차례로 낼 응답. 마지막 것은 되풀이된다.  이벤트 목록을 돌려준다."""
         self.requests = []
 
@@ -102,7 +105,7 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
 
         real = httpx.AsyncClient
         with patch.object(agent.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(ollama))):
-            req = ChatRequest(messages=[{"role": "user", "content": "질문"}], session_id="s", reflect=reflect, **request)
+            req = ChatRequest(messages=[{"role": "user", "content": question}], session_id="s", reflect=reflect, **request)
             return [json.loads(line) async for line in agent.stream_agent(req, "g-1")]
 
     def tool_names(self, i):
@@ -217,3 +220,79 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools_are_told_who_is_asking(self):
         await self.ask(use(READ), say("답"))
         self.assertEqual(self.mcp.meta, {"chatbot/user_id": "g-1"})
+
+
+class BibleFirstTest(AgentTest):
+    """'/bible 질문' : 모델을 부르기 전에 성경 검색부터."""
+    def connect_bible(self):
+        hub.clients["bible"] = self.mcp
+        hub.routes[agent.BIBLE_SEARCH] = ("bible", "search")
+
+    async def test_bible_is_searched_first(self):
+        self.connect_bible()
+        events = await self.ask(say("답"), question="/bible 원수를 사랑하라")
+        calls = [e["tool_call"] for e in events if "tool_call" in e]
+        self.assertEqual(calls, [{"name": agent.BIBLE_SEARCH, "arguments": {"query": "원수를 사랑하라"}, "step": 0}])
+        self.assertEqual(self.mcp.calls, ["search"])
+        sent = self.requests[0]["messages"]
+        self.assertEqual(sent[1]["content"], "원수를 사랑하라")                       # 모델에게는 /bible 없이
+        self.assertEqual([m["role"] for m in sent[2:]], ["assistant", "tool"])        # 검색 요청 + 결과가 붙는다
+        self.assertIn("[성경 질문]", sent[0]["content"])
+        self.assertEqual([row[2] for row in self.pool.saved], ["/bible 원수를 사랑하라", "답"])   # DB 에는 쓴 그대로
+
+    async def test_prefix_without_question(self):
+        self.connect_bible()
+        events = await self.ask(say("답"), question=" /BIBLE  ")
+        self.assertIn("error", events[0])
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.mcp.calls, [])
+
+    async def test_without_bible_server_answers_normally(self):
+        events = await self.ask(say("답"), question="/bible 시편 23편")
+        self.assertIn("notice", events[0])
+        self.assertEqual([m["role"] for m in self.requests[0]["messages"]], ["system", "user"])
+        self.assertTrue(events[-1]["saved"])
+
+    async def test_switch_searches_every_question(self):
+        self.connect_bible()
+        events = await self.ask(say("답"), question="그 다음에 다윗은 어떻게 됐어?", switches={"bible": True})
+        calls = [e["tool_call"] for e in events if "tool_call" in e]
+        self.assertEqual(calls, [{"name": agent.BIBLE_SEARCH, "arguments": {"query": "그 다음에 다윗은 어떻게 됐어?"}, "step": 0}])
+        self.assertIn("[성경 질문]", self.requests[0]["messages"][0]["content"])
+        self.assertTrue(json.loads(self.pool.saved[-1][3])["switches"]["bible"])
+
+    async def test_switch_off_keeps_bible_tools(self):
+        self.connect_bible()
+        hub.tools.append({"type": "function", "function": {"name": agent.BIBLE_SEARCH, "description": "", "parameters": {}}})
+        await self.ask(say("답"), question="안녕", switches={"bible": False})
+        self.assertEqual(self.mcp.calls, [])                                         # 먼저 찾지는 않지만
+        self.assertIn(agent.BIBLE_SEARCH, self.tool_names(0))                         # 도구는 그대로 보인다
+
+    async def test_reference_with_full_book_name_is_read_first(self):
+        self.connect_bible()
+        hub.routes[agent.BIBLE_READ] = ("bible", "read")
+        events = await self.ask(say("답"), question="요한복음 3:16 과 시편 23편, 요한복음 3장 16절 풀이해 줘")
+        calls = [e["tool_call"]["arguments"] for e in events if "tool_call" in e]
+        self.assertEqual(calls, [{"reference": "요한복음 3:16"}, {"reference": "시편 23편"}])    # 같은 장절은 한 번
+        self.assertEqual(self.mcp.calls, ["read", "read"])
+        sent = self.requests[0]["messages"]
+        self.assertEqual([m["role"] for m in sent[2:]], ["assistant", "tool", "tool"])
+        self.assertEqual(len(sent[2]["tool_calls"]), 2)
+
+    async def test_abbreviation_alone_is_not_looked_up(self):
+        self.connect_bible()
+        hub.routes[agent.BIBLE_READ] = ("bible", "read")
+        await self.ask(say("답"), question="회의는 약 3:30 에 끝나고 요 3:16 은 나중에")
+        self.assertEqual(self.mcp.calls, [])
+
+    async def test_normal_question_is_untouched(self):
+        self.connect_bible()
+        await self.ask(say("답"), question="/bibles 는 무슨 뜻?")
+        self.assertEqual(self.mcp.calls, [])
+        self.assertEqual(self.requests[0]["messages"][1]["content"], "/bibles 는 무슨 뜻?")
+
+
+# AgentTest 의 준비(setUp · ask)만 빌려 쓴다 — 물려받은 시험은 두 번 돌리지 않는다
+for _name in dir(AgentTest):
+    if _name.startswith("test_") and _name not in BibleFirstTest.__dict__:
+        setattr(BibleFirstTest, _name, None)

@@ -12,7 +12,7 @@ import json
 
 import httpx
 
-from chatbot import ollama
+from chatbot import models, ollama
 from chatbot.log import log
 from chatbot.mcp_hub import hub
 from chatbot.prompts import render_prompt
@@ -76,7 +76,7 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
                           for t in hub.enabled_tools(req)) or "(없음)"
     system = render_prompt(CONFIG.prompts.check).replace("{tools}", tool_list)
     images = check_images(conversation, turn_start)
-    room = (OLLAMA.num_ctx - OLLAMA.answer_tokens - estimate_tokens(system)
+    room = (await models.context(client, req.model) - OLLAMA.answer_tokens - estimate_tokens(system)
             - len(images) * OLLAMA.image_tokens)
     user = {"role": "user", "content": check_input(conversation, turn_start, draft, room)}
     if images:

@@ -49,6 +49,26 @@ async def is_usable(name: str) -> bool:
     return name in await choices()
 
 
+contexts: dict[str, int] = {}                     # 모델 이름 → 실제로 쓰이는 컨텍스트 크기
+
+
+async def context(client: httpx.AsyncClient, name: str) -> int:
+    """이 모델에 실제로 쓰이는 컨텍스트 크기 = min(config 의 num_ctx, 모델이 배운 최대 길이).
+    Ollama 는 num_ctx 가 모델의 최대보다 크면 모델의 최대로 줄여서 올린다 (예: 27B · 9B 는 262144).
+    토큰 예산(tokens.py · review.py)을 이 크기로 잡아야 대화가 넘쳐 시스템 프롬프트가 잘리지 않는다."""
+    if name not in contexts:
+        try:
+            r = await client.post(f"{OLLAMA.url}/api/show", json={"model": name}, timeout=5)
+            r.raise_for_status()
+            info = r.json().get("model_info") or {}
+        except (httpx.HTTPError, ValueError) as e:
+            log(f"[모델] {name} 의 최대 길이를 알지 못해 num_ctx 로 봅니다: {e!r}")
+            return OLLAMA.num_ctx                 # 기억하지 않는다 → 다음 질문 때 다시 묻는다
+        trained = next((v for k, v in info.items() if k.endswith(".context_length") and isinstance(v, int)), None)
+        contexts[name] = min(OLLAMA.num_ctx, trained) if trained else OLLAMA.num_ctx
+    return contexts[name]
+
+
 def can(name: str, ability: str) -> bool:
     """모델이 ability("tools" · "thinking")를 할 수 있는지. 모르면 할 수 있다고 본다."""
     caps = known.get(name)
