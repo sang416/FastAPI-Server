@@ -47,6 +47,8 @@ OPEN_PATHS = {"/login", "/logout", "/auth/google/login", "/auth/google/callback"
               "/", "/privacy", "/terms", "/logo.png",   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
               "/static/style.css", "/static/public/theme.css", "/static/js/markdown.js", "/static/js/share.js"}   # 공유 화면이 쓰는 파일
 OPEN_PREFIX = "/share/"                      # 공유한 대화 (chatbot/history.py)
+OWNER_PATHS = {"/api/health", "/api/tools", "/api/thermal",       # 소유자만 열 수 있는 주소 : 서버 상태 · API 문서
+               "/api/docs", "/api/redoc", "/api/openapi.json"}
 
 LOGIN_MAX_FAILS, LOGIN_WINDOW = 5, 600       # 비밀번호 : 접속 IP 별로 LOGIN_WINDOW 초 동안 이만큼만 틀릴 수 있다
 login_fails: dict[str, list[float]] = {}     # IP → 최근 실패 시각들
@@ -63,6 +65,10 @@ class User:
     id: str             # DB · 폴더를 나누는 값 : OWNER_ID 또는 'g-<Google 계정 번호>'
     email: str = ""
     name: str = ""
+
+    @property
+    def is_owner(self) -> bool:
+        return self.id == OWNER_ID
 
 
 OWNER = User(OWNER_ID, name="소유자")
@@ -133,7 +139,8 @@ def password_allowed(request: Request) -> bool:
 
 
 async def require_login(request: Request, call_next):
-    """로그인하지 않은 요청은 OPEN_PATHS · OPEN_PREFIX 만 통과시키고, 그 밖(API · 파일)은 401."""
+    """로그인하지 않은 요청은 OPEN_PATHS · OPEN_PREFIX 만 통과시키고, 그 밖(API · 파일)은 401.
+    OWNER_PATHS 는 로그인했어도 소유자가 아니면 403."""
     if not GOOGLE_ON and not APP_PASSWORD:
         if from_tunnel(request):
             return JSONResponse({"detail": "서버에 로그인을 설정해야 외부에서 접속할 수 있습니다."}, 403)
@@ -141,6 +148,8 @@ async def require_login(request: Request, call_next):
         return await call_next(request)
     request.state.user = user_from_cookie(request)
     path = request.url.path
+    if path in OWNER_PATHS and request.state.user and not request.state.user.is_owner:
+        return JSONResponse({"detail": "소유자만 볼 수 있습니다."}, 403)
     if request.state.user or path in OPEN_PATHS or path.startswith(OPEN_PREFIX):
         return await call_next(request)
     return JSONResponse({"detail": "로그인이 필요합니다."}, 401)

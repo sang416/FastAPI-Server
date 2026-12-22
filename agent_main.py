@@ -41,12 +41,14 @@
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
-  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 (화면이 1초마다 부른다)
-  GET  /api/tools      연결된 MCP 도구 목록
-  GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
   GET  /auth/google/login · /auth/google/callback   Google 로그인
   GET  /privacy · /terms   개인정보처리방침 · 서비스 약관 (로그인 없이 열림)
+  ── 소유자만 (다른 사용자는 403, 목록은 chatbot/auth.py 의 OWNER_PATHS) ──
+  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 (화면이 1초마다 부른다)
+  GET  /api/tools      연결된 MCP 도구 목록
+  GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
+  GET  /api/docs · /api/redoc   API 문서 (둘 다 /api/openapi.json 을 읽는다)
 
 [접속 기록]  (chatbot/access_log.py)
   요청마다 시각 · IP · 위치 · Google 아이디 · 경로를 터미널과 logs/access.log 에 남긴다.
@@ -137,7 +139,8 @@ async def lifespan(_app: FastAPI):
     close_log()
 
 
-app = FastAPI(title=OLLAMA.model, lifespan=lifespan)
+app = FastAPI(title=OLLAMA.model, lifespan=lifespan, docs_url="/api/docs", redoc_url="/api/redoc",
+              openapi_url="/api/openapi.json", swagger_ui_oauth2_redirect_url=None)   # 문서는 소유자만 (auth.py 의 OWNER_PATHS)
 app.middleware("http")(auth.require_login)           # 모든 요청이 로그인 검사를 거친다
 app.add_middleware(AccessLog)                        # 접속 기록 (나중에 더한 것이 바깥 → 막힌 요청도 남는다)
 app.include_router(auth.router)                      # /login · /logout
@@ -175,7 +178,7 @@ async def ui_config(user: User = Depends(current_user)):
     """화면이 시작할 때 받아 가는 설정. 스위치 목록은 mcp_servers.json 에서 만들어진다."""
     return {"model": OLLAMA.model, "attach_mark": UPLOAD.attach_mark, "doc_ext": UPLOAD.doc_ext,
             "reflect": CONFIG.agent.reflect,
-            "user": {"email": user.email, "name": user.name},
+            "user": {"email": user.email, "name": user.name, "is_owner": user.is_owner},
             "db_available": db.available, "switches": hub.screen_switches(),
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 

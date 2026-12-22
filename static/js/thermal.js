@@ -1,6 +1,7 @@
 /* =====================================================================
    컴퓨터 온도 · 팬 속도 · 소비전력 : 메뉴의 "서버정보"
    ---------------------------------------------------------------------
+   소유자에게만 보인다 (app.js 의 init 이 연다. 서버도 다른 사용자의 요청은 403 으로 막는다).
    처음에는 접혀 있다. 누르면 펼치고, 다시 누를 때까지 펼친 채로 둔다 (펼치고 접는 것은 menu.js).
    메뉴가 열려 있고 이 칸이 펼쳐져 실제로 보이는 동안에만 1초마다 GET /api/thermal 을 불러 값을 바꾼다.
    응답 { available, cpu_max, gpu_max, fan_rpm, power_w }  — 아직 모르는 값은 null → "--"
@@ -40,6 +41,7 @@ async function watchThermal() {
       // rawFetch : 로그인이 풀려도 로그인 화면으로 보내지 않는다 (가만히 둔 화면의 대화가 사라지지 않게)
       const res = await rawFetch("/api/thermal", { signal: AbortSignal.timeout(5000) });
       if (res.status === 401) return showThermal({});
+      if (res.status === 403) { thermalBox.hidden = true; return; }   // 소유자가 아니다
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       if (!data.available) { thermalBox.hidden = true; return; }      // macmon 이 없는 컴퓨터

@@ -121,6 +121,23 @@ class Google(LoginTest):
         self.google_login(owner, sub="3", email="ME@x.com")
         self.assertEqual([c.get("/api/me").json() for c in (a, b, owner)], ["g-1", "g-2", "owner"])
 
+    def test_owner_paths_are_only_for_the_owner(self):
+        import agent_main
+        self.app = agent_main.app                             # 실제 앱 (lifespan 은 돌리지 않는다)
+        guest, owner, nobody = self.new_client(), self.new_client(), self.new_client()
+        self.google_login(guest)
+        self.google_login(owner, sub="3", email="me@x.com")
+        with patch.object(agent_main.thermal, "read", lambda: {"available": False}):
+            for path in auth.OWNER_PATHS:
+                with self.subTest(path):
+                    self.assertEqual(nobody.get(path).status_code, 401)
+                    self.assertEqual(guest.get(path).status_code, 403)
+                    self.assertNotEqual(guest.get(path + "/").status_code, 200)
+                    self.assertIn(owner.get(path).status_code, (200, 503))      # 503 : Ollama 가 꺼진 컴퓨터의 health
+        for path in ("/docs", "/redoc", "/openapi.json"):     # FastAPI 의 원래 문서 주소는 없다
+            self.assertEqual(owner.get(path).status_code, 404)
+        self.assertEqual([c.get("/api/config").json()["user"]["is_owner"] for c in (guest, owner)], [False, True])
+
     def test_bad_answers_are_refused(self):
         for bad in ({"tamper_state": True}, {"status": 400}, {"nonce": "x"}, {"aud": "other"}, {"iss": "https://evil"},
                     {"exp": 1}, {"email_verified": False, "email": "me@x.com"}, {"email": ""}, {"sub": ""}):

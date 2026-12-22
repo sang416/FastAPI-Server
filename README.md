@@ -19,7 +19,8 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - **답변 점검**: 답을 내기 전에 질문, 도구 결과와 맞는지 모델이 한 번 더 확인합니다(선택).
 - **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
 - **모델 고르기**: Ollama에 설치된 모델 가운데 하나를 메뉴에서 골라 대화합니다. 기본값은 `config.json`의 `ollama.model`입니다.
-- **컴퓨터 상태 표시**: CPU와 GPU의 최고 온도, 팬 속도, 소비전력을 메뉴의 서버정보에서 1초마다 보여 줍니다(Apple Silicon 맥에 `macmon`이 있을 때).
+- **컴퓨터 상태 표시**: CPU와 GPU의 최고 온도, 팬 속도, 소비전력을 메뉴의 서버정보에서 1초마다 보여 줍니다(소유자에게만, Apple Silicon 맥에 `macmon`이 있을 때).
+- **소유자 전용 주소**: 서버 상태(`/api/health`, `/api/tools`, `/api/thermal`)와 API 문서(`/api/docs`, `/api/redoc`)는 소유자만 열 수 있습니다.
 - 실시간 답변, 추론 과정 보기, 마크다운과 수식 표시, 답변의 경과 시간과 예상 시간 표시
 
 ## 준비물

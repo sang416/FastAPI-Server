@@ -68,7 +68,7 @@
 
       <button id="historyOpen" class="item" type="button">대화이력</button>
 
-      <div id="thermal">                                      <!-- 온도를 읽을 수 없는 컴퓨터면 js/thermal.js 가 숨긴다 -->
+      <div id="thermal" hidden>                               <!-- 소유자에게만 js/app.js 가 보여 준다. 온도를 읽을 수 없는 컴퓨터면 js/thermal.js 가 숨긴다 -->
         <button id="thermalToggle" class="item" type="button" aria-expanded="false" aria-controls="thermalValues">서버정보</button>
         <div id="thermalValues" class="section" hidden>
           <span title="최근 10초 동안의 최고값 (CPU 코어 센서 평균 기준)">CPU 최고온도 <b><i id="cpuMax">--</i> °C</b></span>

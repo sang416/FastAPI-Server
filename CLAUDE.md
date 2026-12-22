@@ -16,7 +16,7 @@ FastAPI + Ollama + MCP + PostgreSQL 챗봇. 기능, 설정, 폴더 구조는 REA
 ## 고치는 순서
 
 1. 프로젝트를 임시 폴더로 복사한다. `.git`, `.env`, `uploads`, `notes`, `downloads`, `logs`는 뺀다.
-2. 복사본에서 고치고 테스트한다.
+2. 복사본에서 고치고 Ruff 검사와 테스트를 통과시킨다.
 3. 바뀐 파일만 프로젝트로 옮긴다. `.py`가 아닌 파일을 먼저, `.py`를 마지막에 옮긴다.
 4. 프로젝트에서 테스트를 다시 돌리고 `http://127.0.0.1:8000/login`이 200인지 본다.
 
@@ -25,9 +25,13 @@ FastAPI + Ollama + MCP + PostgreSQL 챗봇. 기능, 설정, 폴더 구조는 REA
 ## 테스트
 
 ```bash
+ruff check --no-cache --select E9,F .
 ~/python/.venv/bin/python -m unittest
 ```
 
+- Ruff는 문법 오류, 정의하지 않은 이름, 쓰지 않는 `import`와 변수를 찾는다. `.py`를 고쳤으면 프로젝트로 옮기기 전에 반드시 돌린다. 아주 작은 수정도 마찬가지다.
+- `--select`를 빼면 `Depends(...)`나 `except Exception`처럼 일부러 쓴 코드까지 경고한다. 그 경고를 없애려고 코드를 고치거나 `--fix`를 전체에 돌리지 않는다.
+- Ruff는 Homebrew로 설치한 개발용 도구다. `requirements.txt`에 넣지 않는다.
 - 화면을 고쳤으면 복사본을 다른 포트(예: 8765)로 띄워 헤드리스 Chrome으로 데스크톱(1400px)과 휴대폰(390px) 폭을 모두 본다. 메뉴는 760px 이하에서 휴대폰 모양이 된다.
 - `.env`가 없으면 로그인이 꺼지고 모두 소유자로 처리된다. 그래서 복사본이 실제 대화 DB에 쓰지 않도록 `DATABASE_URL=postgresql:///no_such_db`로 띄운다. DB가 필요하면 시험용 DB를 만들고 끝나면 지운다.
 - 로그인한 실제 화면은 직접 볼 수 없다. 확인하지 못한 것은 못 했다고 말한다.

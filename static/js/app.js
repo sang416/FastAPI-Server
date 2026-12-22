@@ -19,7 +19,7 @@
    share.js 는 이 화면이 아니라 공유된 대화 화면(public/share.html)의 것이다.
 
    서버(agent_main.py)와 주고받는 것
-     GET  /api/config     시작할 때 한 번 : { model, user{email,name}, attach_mark, doc_ext, reflect, db_available, switches[] }
+     GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, db_available, switches[] }
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
                             { id, label, placement(toolbar|welcome), default, title, card_title,
                               description, requires, available, slider{label,min,max,default}|null }
@@ -34,7 +34,7 @@
      GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)
      POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
-     GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w }  — 1초마다
+     GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w }  — 1초마다, 소유자만
      GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
      DELETE /api/history/{id} · PUT · DELETE …/pin · POST · DELETE …/share   삭제 · 고정 · 공유 (chatbot/history.py)
@@ -374,6 +374,7 @@ async function init() {
   }
   fileInput.accept = fileAccept();
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
+  document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
   forgetOldSettings();
   loadSwitchState();
