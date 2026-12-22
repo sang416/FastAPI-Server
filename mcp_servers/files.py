@@ -9,6 +9,7 @@ MCP 서버 'files' : 내려받을 파일 만들기 (HTML)
 - $…$ · $$…$$ 수식은 챗봇 화면처럼 KaTeX 로 그린다 (파일을 열 때 jsDelivr 에서 받는다. 인터넷이 없으면 수식 원문이 보인다)
 - content 에 적은 HTML 태그는 글자로 보일 뿐 실행되지 않는다 (웹에서 읽은 내용이 섞여도 안전하게)
 - 사용자마다 최근 keep 개만 남긴다
+- 파일 저장(save_download)과 수식 처리는 infographic 서버도 함께 쓴다
 """
 
 import base64
@@ -30,9 +31,14 @@ KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min"     # 챗봇
 DRAW_MATH = """document.querySelectorAll('.math').forEach(function (e) {
   if (window.katex) katex.render(e.textContent, e, { displayMode: e.classList.contains('display'), throwOnError: false });
 });"""
-# 파일 안에서는 KaTeX 와 바로 위 코드만 실행된다 (그 밖의 스크립트는 브라우저가 막는다)
-MATH_POLICY = (f"; script-src https://cdn.jsdelivr.net 'sha256-{base64.b64encode(hashlib.sha256(DRAW_MATH.encode()).digest()).decode()}'"
-               "; font-src https://cdn.jsdelivr.net")
+
+
+def script_policy(script: str) -> str:
+    """파일 안에서 KaTeX 와 이 script 만 실행되게 하는 규칙 (그 밖의 스크립트는 브라우저가 막는다)."""
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    return f"; script-src https://cdn.jsdelivr.net 'sha256-{digest}'; font-src https://cdn.jsdelivr.net"
+
+
 CODE = re.compile(r"```[\s\S]*?(?:```|$)|`[^`\n]*`")
 MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$")
 
@@ -101,9 +107,20 @@ def render(title: str, content: str) -> str:
     if maths:                                   # 수식이 있을 때만 KaTeX 를 받는다
         head = f'<link rel="stylesheet" href="{KATEX}.css">\n'
         body += f'\n<script src="{KATEX}.js"></script>\n<script>{DRAW_MATH}</script>'
-        policy = MATH_POLICY
+        policy = script_policy(DRAW_MATH)
     page = PAGE.replace("__POLICY__", policy).replace("__HEAD__", head).replace("__TITLE__", html.escape(title))
     return page.replace("__BODY__", body)
+
+
+def save_download(user_id: str, title: str, ext: str, data: bytes) -> ResourceLink:
+    """내려받을 파일을 사용자의 폴더에 저장하고, 화면에 '내려받기' 버튼을 만드는 링크를 돌려준다. (infographic 서버도 쓴다)
+    같은 종류(ext)의 파일은 최근 keep 개만 남긴다."""
+    folder = user_folder(FILES.path, user_id)
+    name = upload_file_name(title.replace(".", "_"), ext)
+    (folder / name).write_bytes(data)
+    for old in sorted(folder.glob("*" + ext), key=lambda f: f.stat().st_mtime, reverse=True)[FILES.keep:]:
+        old.unlink()
+    return ResourceLink(type="resource_link", name=name, uri=DOWNLOAD_SCHEME + name)
 
 
 @mcp.tool(structured_output=False)
@@ -121,14 +138,10 @@ def create_html(title: str, content: str, ctx: Context):
     except ImportError as e:
         raise ToolError(f"파일을 만들 라이브러리가 없습니다: {e}. pip install -r requirements.txt 를 실행하세요.")
 
-    folder = user_folder(FILES.path, caller_id(ctx))
-    name = upload_file_name(title.replace(".", "_"), ".html")
-    (folder / name).write_text(page, encoding="utf-8")
-    for old in sorted(folder.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True)[FILES.keep:]:
-        old.unlink()
-    return [TextContent(type="text", text=f"HTML 파일을 만들었습니다: {name}\n"
+    link = save_download(caller_id(ctx), title, ".html", page.encode())
+    return [TextContent(type="text", text=f"HTML 파일을 만들었습니다: {link.name}\n"
                         "화면의 답변에 '내려받기' 버튼이 생겼습니다. 주소를 따로 적지 말고 버튼을 누르라고만 안내하세요."),
-            ResourceLink(type="resource_link", name=name, uri=DOWNLOAD_SCHEME + name)]
+            link]
 
 
 if __name__ == "__main__":

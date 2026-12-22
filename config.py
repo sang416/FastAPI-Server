@@ -168,6 +168,16 @@ class BibleToolConfig(_Strict):
     mode_prompt: list[str] = []                   # prefix 로 물었을 때 시스템 프롬프트에 붙일 말
 
 
+class InfographicToolConfig(_Strict):
+    chrome: str = ""                              # 그림을 찍을 Chrome 의 경로 · 명령. 비우면 흔한 자리에서 찾는다
+    max_height: int = Field(4200, gt=0)           # 그림의 최대 세로 길이 (CSS px, 가로는 1080). 넘으면 모델에게 줄이라고 한다
+    timeout_sec: float = Field(40, gt=0)          # 그림 한 장을 찍는 데 기다리는 최대 시간
+    prefix: str = "/info"                         # 질문을 이것으로 시작하면 인포그래픽도 그린다 (chatbot/agent.py)
+    word: str = "인포그래픽"                       # 스위치가 꺼져 있어도 질문에 이 말이 있으면 도구를 쓸 수 있게 한다
+    mode_prompt: list[str] = []                   # 스위치 · prefix 로 물었을 때 시스템 프롬프트에 붙일 말
+    draw_prompt: list[str] = ["{tool:create_infographic} 도구로 [답변]의 내용을 인포그래픽 한 장으로 그리세요."]   # 답만 나왔을 때 그림만 시키는 말
+
+
 class FilesToolConfig(_Strict):
     dir: str = "downloads"
     max_chars: int = Field(200_000, gt=0)         # 파일 하나에 담는 내용의 최대 글자 수
@@ -185,6 +195,7 @@ class ToolsConfig(_Strict):
     history: HistoryToolConfig
     files: FilesToolConfig = FilesToolConfig()
     bible: BibleToolConfig = BibleToolConfig()
+    infographic: InfographicToolConfig = InfographicToolConfig()
 
 
 class PromptsConfig(_Strict):

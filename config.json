@@ -42,7 +42,7 @@
     "reflect": false,
     "check_tool_chars": 3000,
     "blocked_tools": [],
-    "tool_limits": {"web__search": 3, "web__read_page": 6, "files__create_html": 2},
+    "tool_limits": {"web__search": 3, "web__read_page": 6, "files__create_html": 2, "infographic__create_infographic": 3},
     "tool_timeout_sec": 60,
     "check_timeout_sec": 120,
     "mcp_connect_timeout_sec": 30
@@ -116,6 +116,30 @@
         "구절을 인용할 때는 검색 · 읽기 결과의 본문을 글자 그대로 쓰고 '요한복음 3:16' 처럼 장절을 함께 적으세요. 기억에 의존해 구절을 지어내지 마세요.",
         "결과가 부족하면 {tool:search} 로 다른 말로 다시 찾거나, 앞뒤 문맥이 필요하면 {tool:read} 로 그 장을 읽으세요.",
         "성경에서 근거를 찾지 못했으면 찾지 못했다고 말하고, 그 뒤에 덧붙이는 설명은 성경 본문이 아니라는 것을 밝히세요."
+      ]
+    },
+    "infographic": {
+      "_설명": [
+        "PNG 인포그래픽 (mcp_servers/infographic.py). 파일은 tools.files.dir 에 저장하고, 사용자마다 tools.files.keep 개까지 남긴다",
+        "chrome : 그림을 찍을 Chrome · Chromium 의 경로. 비우면 흔한 자리에서 찾는다 / max_height : 그림의 최대 세로 길이 (가로는 1080)",
+        "prefix : 질문을 이것으로 시작하면 그림도 그린다 (인포그래픽 스위치도 같다). word : 스위치가 꺼져 있어도 이 말이 있으면 도구를 쓸 수 있다",
+        "mode_prompt : 그때 시스템 프롬프트에 붙일 말. draw_prompt : 모델이 답만 쓰고 그리지 않았을 때, 그 답으로 그림만 시키는 말"
+      ],
+      "chrome": "",
+      "max_height": 4200,
+      "timeout_sec": 40,
+      "prefix": "/info",
+      "word": "인포그래픽",
+      "mode_prompt": [
+        "[인포그래픽] 이번 질문에는 글 답변과 함께 {tool:create_infographic} 로 인포그래픽 한 장을 그려야 합니다. 어떤 주제든 그릴 수 있습니다.",
+        "1) 그리기 전에 사실을 확인하세요. 성경의 인물 · 사건 · 가르침이면 이전 대화에 답이 있어도 반드시 먼저 성경 도구로 그 이야기가 처음부터 끝까지 담긴 장들을 읽고, 항목마다 source 에 장절을 다세요. 최신 정보 · 통계는 (켜져 있으면) 웹에서 찾고, 첨부 문서는 읽으세요. 잘 아는 일반 지식은 바로 그려도 됩니다.",
+        "2) 주제에 맞는 블록을 3~6개 골라 {tool:create_infographic} 를 한 번 부르세요. 역사 · 과정은 timeline · steps, 구조는 layers · tree, 비교는 compare · table, 수학은 plot · formula, 수치는 chart · stats 가 알맞습니다. 사건은 일어난 순서대로 빠짐없이 고르고 같은 내용을 되풀이하지 마세요.",
+        "3) 확인하지 못한 수치 · 연도 · 인용은 넣지 마세요.",
+        "4) 그린 뒤에는 그림의 내용을 글로도 정리해 답하세요. 사용자가 고칠 곳을 말하면 고친 내용 전체로 다시 그리세요."
+      ],
+      "draw_prompt": [
+        "{tool:create_infographic} 도구를 한 번 불러 [답변]의 내용을 인포그래픽 한 장으로 그리세요. 글로 대답하지 말고 도구만 부르세요.",
+        "[답변]에 있는 사실만 쓰고, 내용에 맞는 블록을 3~6개 고르세요. 글은 자연스러운 한국어로 짧게 쓰세요 ([질문]이 다른 언어면 그 언어로)."
       ]
     }
   },

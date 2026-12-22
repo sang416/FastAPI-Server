@@ -69,6 +69,7 @@ class AnswerView {
     if (event.tool_call) this.startTool(event.tool_call);            // [행동]
     if (event.tool_result) this.finishTool(event.tool_result);       // [관찰]
     if (event.check) this.showCheck(event.check);
+    if (event.drawing) this.showDrawing();
     if (event.done) this.finish(event);
     scrollDown();
   }
@@ -138,12 +139,21 @@ class AnswerView {
   }
 
   finishTool(result) {
-    if (!this.toolBox) return;
-    fillToolBox(this.toolBox, result);
+    if (this.toolBox) fillToolBox(this.toolBox, result);  // 답변 뒤에 따로 그린 그림(drawing)은 상자가 없다
     for (const name of result.downloads || []) {          // 내려받기 버튼은 접히는 상자 밖, 답변 아래에
+      if (name.endsWith(".png")) this.bubble.querySelector(".picture")?.remove();      // 다시 그렸으면 새 그림만
       this.answer.after(makeDownloadLink(name));
     }
     this.toolBox = null;
+  }
+
+  /** 답변은 다 나왔고 인포그래픽만 남았다 → 답변 아래에 알린다. */
+  showDrawing() {
+    this.painter.flush();
+    this.drawing = document.createElement("div");
+    this.drawing.className = "notice";
+    this.drawing.textContent = "인포그래픽을 그리는 중...";
+    this.answer.after(this.drawing);
   }
 
   /** 답변 점검. 고칠 점이 있으면 초안은 점검 항목 안에 접어 두고, 고쳐 쓴 답을 새로 받는다. */
@@ -165,6 +175,7 @@ class AnswerView {
   /** 마지막 조각 : 남은 글을 마저 그리고 시계 대신 정보 한 줄을 붙인다. */
   finish(done) {
     this.finished = true;
+    this.drawing?.remove();
     this.painter.flush();
     this.timer.stop();
     addMeta(this.bubble, this.startedAt, done);
@@ -172,6 +183,7 @@ class AnswerView {
 
   /** 요청이 끝난 뒤 (성공 · 오류 · 취소 모두) 기다리던 그리기와 시계를 멈춘다. */
   close() {
+    this.drawing?.remove();
     this.painter.cancel();
     this.timer.stop();
   }

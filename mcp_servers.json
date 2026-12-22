@@ -110,6 +110,24 @@
       ]
     },
 
+    "infographic": {
+      "command": "{python}",
+      "args": ["-m", "mcp_servers.infographic"],
+      "_설명": "PNG 인포그래픽 그리기 (mcp_servers/infographic.py). 스위치를 켜거나 /info 로 물으면 답변과 함께 그림을 한 장 그린다. 꺼져 있을 때는 도구를 숨긴다 (설명이 길어 모든 답변이 느려지므로)",
+      "switch": {
+        "label": "인포그래픽",
+        "placement": "toolbar",
+        "default": false,
+        "title": "켜면 답변과 함께 내용을 정리한 PNG 그림을 한 장 그려 내려받을 수 있습니다. 꺼져 있어도 /info 로 시작하면 그 질문만 그립니다"
+      },
+      "prompt": [
+        "사용자가 인포그래픽이나 정리한 그림을 원하면 {tool:create_infographic} 를 부르세요."
+      ],
+      "prompt_off": [
+        "그림 · 인포그래픽 파일은 지금 만들 수 없습니다. 사용자가 원하면 메뉴의 옵션에서 '인포그래픽'을 켜거나 질문을 /info 로 시작하라고 알려 주세요."
+      ]
+    },
+
     "fetch": {
       "_설명": "공개 MCP 서버를 붙이는 예시 (uv 설치 후 enabled 를 true 로). 이 앱에서 실행 검증은 하지 않았다",
       "enabled": false,

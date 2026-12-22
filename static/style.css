@@ -194,6 +194,9 @@ header {
 .msg      { margin-bottom: 16px; display: flex; }
 .bubble .download { display: block; width: fit-content; margin-top: 10px; padding: 10px 16px; border-radius: 12px; white-space: normal;
                     background: var(--primary-grad); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+.picture     { margin-top: 10px; }
+.picture img { display: block; max-width: 100%; max-height: min(520px, 60dvh); border-radius: 12px; cursor: zoom-in; }   /* 누르면 말풍선 너비만큼 커진다 */
+.picture.large img { max-height: none; cursor: zoom-out; }
 .msg.user { flex-direction: column; align-items: flex-end; }   /* 말풍선 아래에 복사 버튼 */
 .msg .copy { margin-top: 4px; padding: 5px 10px; font-size: 12px; font-weight: 500; line-height: 1.4;
              color: var(--text-muted); background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: none; }

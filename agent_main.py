@@ -8,7 +8,7 @@
   config.py           : 설정 파일을 읽고 검사한다 (CONFIG · load_mcp_servers)
   config.json         : 앱 설정 (Ollama · 컨텍스트 크기 · 업로드 · DB · 도구 · 기본 프롬프트)
   mcp_servers.json    : MCP 서버 목록 · 화면 스위치 · 서버별 프롬프트
-  mcp_servers/*.py    : 이 앱의 MCP 도구 서버 (notes · lunar · docs · web · history)
+  mcp_servers/*.py    : 이 앱의 MCP 도구 서버 (notes · lunar · docs · web · files · history · bible · infographic)
   static/             : 화면 (index.html · style.css · js/)
   tests/              : 자동 시험  →  python -m unittest
 
@@ -37,7 +37,7 @@
   GET  /api/chat/{id}  끊긴 답변 이어 받기 (?after=받은 이벤트 수)
   POST /api/chat/{id}/cancel  답변 그만 만들기
   POST /api/upload     문서 첨부 → {name, original, size}
-  GET  /api/files/{name}  챗봇이 만든 HTML 파일 내려받기
+  GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG) 내려받기
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
@@ -70,6 +70,7 @@
                                           files = uploads/ 에 저장한 파일 {name, original, size}, downloads = 내려받을 파일 이름)
   {"check": {status, issues}}             답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)
+  {"drawing": true}                       답변은 끝났고 인포그래픽만 그리는 중 (뒤에 tool_call 없이 tool_result 가 온다)
   {"replace": "..."}                      답변 전체를 이 글로 바꾼다 (섞인 중국어 · 일본어를 고쳤을 때, chatbot/foreign.py)
   {"notice": "..."}                       안내 (예: 지금 모델이 이미지를 볼 수 없어 이미지를 빼고 보냄)
   {"error": "..."}                        오류 (답변은 기록 · 저장하지 않는다)
@@ -238,10 +239,10 @@ async def upload(file: UploadFile = File(...), user: User = Depends(current_user
 
 @app.get("/api/files/{name}")
 async def download_file(name: str, user: User = Depends(current_user)):
-    """챗봇이 만든 파일 내려받기. 자기 폴더의 .html 만 준다."""
+    """챗봇이 만든 파일 내려받기. 자기 폴더의 .html · .png 만 준다."""
     folder = user_folder(CONFIG.tools.files.path, user.id).resolve()
     path = (folder / name).resolve()
-    if path.parent != folder or path.suffix != ".html" or not path.is_file():
+    if path.parent != folder or path.suffix not in (".html", ".png") or not path.is_file():
         raise HTTPException(404, "파일이 없습니다.")
     # attachment : 이 사이트의 화면으로 열지 않고 내려받게 한다 (파일 안의 무엇도 로그인 쿠키에 닿지 않게)
     return FileResponse(path, filename=name, content_disposition_type="attachment",

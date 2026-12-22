@@ -17,6 +17,11 @@
     ② 화면의 '성경 우선' 스위치가 켜져 있음      → bible__search(질문)
     ③ 질문에 '요한복음 3:16' 같은 장절이 있음    → bible__read(장절)  (정식 책 이름으로 쓴 것만)
 
+  인포그래픽 : '/info 질문' (tools.infographic.prefix) 이거나 화면의 '인포그래픽' 스위치가 켜져 있으면
+  모델에게 그림 도구(infographic__create_infographic)와 그리는 방법(mode_prompt)을 준다.
+  모델이 그리지 않고 답만 쓰면 (그렸다고 거짓으로 말하기도 한다 — 실측) 그 답변을 새 대화로 보내 그림만 그리게 한다 (draw_answer).
+  스위치를 끄고 '인포그래픽으로 그려 줘'라고만 쓴 질문에는 도구만 준다 (그릴지는 모델이 정한다).
+
   생각을 억지로 글로 쓰게 하는 프롬프트는 넣지 않았다. gemma4 는 그러면 생각만 쓰고 도구를 안 부르는 일이 잦았다 (실측).
   화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
 """
@@ -31,10 +36,10 @@ import httpx
 
 from chatbot import models, ollama
 from chatbot.database import db
-from chatbot.foreign import remove_foreign, stray_lines
+from chatbot.foreign import fix_words, remove_foreign, stray_lines
 from chatbot.latex import fix_math
 from chatbot.log import log
-from chatbot.mcp_hub import hub
+from chatbot.mcp_hub import hub, limit_reached
 from chatbot.ollama import OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
 from chatbot.review import check_answer, check_enabled
@@ -50,15 +55,24 @@ PROMPTS = CONFIG.prompts
 BIBLE = CONFIG.tools.bible
 BIBLE_SEARCH = tool_full_name("bible", "search")
 BIBLE_READ = tool_full_name("bible", "read")
+INFO = CONFIG.tools.infographic
+INFO_TOOL = tool_full_name("infographic", "create_infographic")
 MAX_AUTO_REFS = 3                 # ③ 에서 한 질문에 미리 읽는 장절 수
 
 
-def bible_question(text: str) -> str | None:
+def is_picture(download: str) -> bool:
+    return download.endswith(".png")
+
+
+def without_attachments(text: str) -> str:
+    """질문에서 첨부 목록을 뺀 글."""
+    return text.split(CONFIG.upload.attach_mark)[0].strip()
+
+
+def prefixed_question(text: str, prefix: str) -> str | None:
     """'/bible 질문' → '질문' (첨부 목록은 뺀다).  prefix 로 시작하지 않으면 None."""
-    m = re.match(rf"\s*{re.escape(BIBLE.prefix)}(?=\s|$)", text, re.IGNORECASE)
-    if not m:
-        return None
-    return text[m.end():].split(CONFIG.upload.attach_mark)[0].strip()
+    m = re.match(rf"\s*{re.escape(prefix)}(?=\s|$)", text, re.IGNORECASE)
+    return without_attachments(text[m.end():]) if m else None
 
 
 @dataclass
@@ -79,15 +93,18 @@ class AgentTurn:
         self.client = client
         self.model = req.model                      # 화면에서 고른 모델
         self.started = time.monotonic()             # 걸린 시간을 재는 시작점
-        self.timing = timing_conditions(req)        # 예상 시간을 어림할 때 쓰는 조건
         self.system = ""                            # 시스템 프롬프트
         self.conversation = [m.model_dump(exclude_none=True) for m in req.messages]
         self.turn_start = max(len(self.conversation) - 1, 0)   # 지금 질문의 위치 (이 뒤로 도구 메시지가 붙는다)
-        self.bible_query = self.take_bible_prefix()             # '/bible 질문' 이면 질문, 아니면 None
+        self.info_query = self.take_prefix(INFO.prefix)         # '/info 질문' 이면 질문, 아니면 None
+        self.bible_query = self.take_prefix(BIBLE.prefix)       # '/bible 질문' 이면 질문, 아니면 None
+        self.must_draw = self.take_drawing_request()            # 인포그래픽을 꼭 그려야 하는지
+        self.timing = timing_conditions(self.req)   # 예상 시간을 어림할 때 쓰는 조건
 
         self.step = 0                               # 몇 번째 모델 호출인지
         self.reply = ModelReply()                   # 가장 최근 모델 호출의 결과
         self.used_tools: list[str] = []             # 부른 도구 이름들 (횟수 제한 · DB 기록용)
+        self.downloads: list[str] = []              # 도구가 만든 내려받을 파일 이름들
         self.dropped = 0                            # 자리가 모자라 빼고 보낸 옛 메시지 수
         self.retried_empty = False                  # 빈 답 때문에 다시 부른 적이 있는지
         self.check: dict | None = None              # 점검 결과 {"status", "issues"} (안 했으면 None)
@@ -98,12 +115,21 @@ class AgentTurn:
         return self.step >= AGENT.max_steps
 
     async def run(self) -> AsyncIterator[dict]:
+        if self.info_query == "" and not self.conversation[self.turn_start]["content"].strip():
+            yield {"error": f"{INFO.prefix} 뒤에 그릴 내용을 써 주세요. 예) {INFO.prefix} 물의 순환 과정"}
+            return
         if self.bible_query == "":
             yield {"error": f"{BIBLE.prefix} 뒤에 질문을 써 주세요. 예) {BIBLE.prefix} 원수를 사랑하라는 말씀은 어디에 있나요?"}
             return
         if expected := expectation(await db.recent_timings(), self.timing):
             yield expected
         self.system = await build_system_prompt(self.req, self.user_id)
+        if self.must_draw:
+            if hub.active("infographic", self.req) and models.can(self.model, "tools"):
+                self.system += "\n\n" + render_prompt(INFO.mode_prompt, "infographic")
+            else:
+                self.must_draw = False
+                yield {"notice": "지금은 인포그래픽을 그릴 수 없어 글로만 답합니다 (그림 도구가 꺼져 있거나, 고른 모델이 도구를 쓰지 못합니다)."}
         if calls := self.bible_first_calls():
             async for event in self.run_bible_first(calls):
                 yield event
@@ -141,6 +167,10 @@ class AgentTurn:
         """모델을 한 번 부른다. 글 조각은 바로 내보내고, 전체 결과는 self.reply 에 모은다."""
         # 못 하는 일을 시키면 Ollama 가 오류를 내므로 도구 · 추론은 할 수 있는 모델에만 요청한다
         tools = hub.enabled_tools(self.req, self.used_tools) if models.can(self.model, "tools") and not self.is_last_step else []
+        if self.must_draw and not self.drawn and self.step >= AGENT.max_steps - 2:   # 찾기만 하다 그릴 차례를 놓치지 않게
+            tools = [t for t in tools if t["function"]["name"] == INFO_TOOL]
+        if self.drawn and not (self.check and self.check["status"] == "revise"):    # 한 질문에 그림은 한 장 (점검에서 고칠 때만 다시)
+            tools = [t for t in tools if t["function"]["name"] != INFO_TOOL]
         think = self.req.think and models.can(self.model, "thinking")
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
             self.add_user_note(PROMPTS.empty_retry)          # 도구 없이 지금까지의 결과로 답하라고 알린다
@@ -174,8 +204,7 @@ class AgentTurn:
             name, args = fn.get("name", ""), fn.get("arguments", {})
             # step : 화면이 같은 단계의 도구들을 한 항목으로 묶는 데 쓴다
             yield {"tool_call": {"name": name, "arguments": args, "step": self.step}}
-            result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
-            self.used_tools.append(name)
+            result = await (self.draw(args) if name == INFO_TOOL else self.call_tool(name, args))
             yield tool_result_event(name, result)
             message = {"role": "tool", "tool_name": name, "content": result.text}
             if result.images:
@@ -184,14 +213,74 @@ class AgentTurn:
                     message = ollama.strip_images(message, self.model)
             self.conversation.append(message)
 
+    async def call_tool(self, name: str, args):
+        """도구를 실행하고, 부른 도구와 만든 파일을 적어 둔다."""
+        result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
+        self.used_tools.append(name)
+        if any(is_picture(d) for d in result.downloads):         # 다시 그렸으면 새 그림만 남긴다
+            self.downloads = [d for d in self.downloads if not is_picture(d)]
+        self.downloads += result.downloads
+        return result
+
+    # ── 인포그래픽 ────────────────────────────────────────────
+    def take_drawing_request(self) -> bool:
+        """그려야 하는 질문이면 이 질문에서만 스위치를 켠 것으로 바꾸고 True.
+        '/info' 만 썼으면 지금까지의 대화를 그린다."""
+        last = self.conversation[self.turn_start] if self.conversation else {}
+        wanted = self.info_query is not None or self.req.switches.get("infographic", False)
+        if wanted or (last.get("role") == "user" and INFO.word in without_attachments(last.get("content") or "")):
+            self.req = self.req.model_copy(update={"switches": {**self.req.switches, "infographic": True}})
+        if self.info_query == "" and self.turn_start and not last["content"].strip():
+            last["content"] = "이 대화에서 지금까지 묻고 답한 내용을 인포그래픽으로 정리해 주세요. (이전 대화 기록에 있는 다른 대화의 내용은 넣지 마세요.)"
+        return wanted
+
+    @property
+    def drawn(self) -> bool:
+        return any(map(is_picture, self.downloads))
+
+    async def draw_answer(self, answer: str) -> AsyncIterator[dict]:
+        """그림 없이 답만 나왔을 때 : 질문과 답변만 담은 새 대화로 그림 도구를 부르게 한다. 답변 글은 그대로 둔다."""
+        yield {"drawing": True}
+        question = without_attachments(self.conversation[self.turn_start]["content"])
+        messages = [{"role": "system", "content": render_prompt(INFO.draw_prompt, "infographic")},
+                    {"role": "user", "content": f"[질문]\n{question}\n\n[답변]\n{answer}"}]
+        while not self.drawn and not limit_reached(INFO_TOOL, self.used_tools):
+            tools = [t for t in hub.enabled_tools(self.req) if t["function"]["name"] == INFO_TOOL]
+            calls = []
+            async with aclosing(ollama.chat_stream(self.client, self.model, messages, tools, False)) as chunks:
+                async for chunk in chunks:
+                    calls += chunk.get("message", {}).get("tool_calls") or []
+            call = next((c for c in calls if c.get("function", {}).get("name") == INFO_TOOL), None)
+            if not call:
+                return
+            result = await self.draw(call["function"].get("arguments", {}))
+            yield tool_result_event(INFO_TOOL, result)
+            messages += [{"role": "assistant", "content": "", "tool_calls": [call]},       # 오류면 읽고 고쳐 다시 부른다
+                         {"role": "tool", "tool_name": INFO_TOOL, "content": result.text}]
+
+    async def draw(self, args):
+        """그림 도구를 부른다. 그림에 들어간 글은 나중에 고칠 수 없으므로 섞인 외국어를 먼저 고친다."""
+        args = await fix_words(self.client, self.model, await self.without_foreign(args))
+        return await self.call_tool(INFO_TOOL, args)
+
+    async def without_foreign(self, value):
+        """그림에 들어갈 글들에서 섞인 중국어 · 일본어를 고친다 (foreign.py)."""
+        if isinstance(value, dict):
+            return {k: v if k == "code" else await self.without_foreign(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [await self.without_foreign(v) for v in value]
+        if isinstance(value, str) and (found := stray_lines(value, self.conversation)):
+            return await remove_foreign(self.client, self.model, value, found)
+        return value
+
     # ── '/bible 질문' : 성경부터 찾기 ─────────────────────────
-    def take_bible_prefix(self) -> str | None:
-        """지금 질문이 '/bible …' 이면 prefix 를 떼어 모델에게는 질문만 보내고, 검색할 질문을 돌려준다.
+    def take_prefix(self, prefix: str) -> str | None:
+        """지금 질문이 '/bible …' 처럼 prefix 로 시작하면 떼어 모델에게는 질문만 보내고, 그 질문을 돌려준다.
         (DB 에는 사용자가 쓴 그대로 저장된다 — db.save_turn 은 req 를 쓴다)"""
         last = self.conversation[-1] if self.conversation else None
-        if not last or last.get("role") != "user" or (query := bible_question(last.get("content") or "")) is None:
+        if not last or last.get("role") != "user" or (query := prefixed_question(last.get("content") or "", prefix)) is None:
             return None
-        last["content"] = re.sub(rf"^\s*{re.escape(BIBLE.prefix)}\s*", "", last["content"], flags=re.IGNORECASE)
+        last["content"] = re.sub(rf"^\s*{re.escape(prefix)}\s*", "", last["content"], flags=re.IGNORECASE)
         return query
 
     def bible_first_calls(self) -> list[tuple[str, dict]]:
@@ -199,7 +288,7 @@ class AgentTurn:
         if self.bible_query:                                              # ① /bible
             return [(BIBLE_SEARCH, {"query": self.bible_query})]
         last = self.conversation[self.turn_start] if self.conversation else {}
-        question = (last.get("content") or "").split(CONFIG.upload.attach_mark)[0].strip()
+        question = without_attachments(last.get("content") or "")
         if last.get("role") != "user" or not question or not hub.available("bible"):
             return []
         if hub.switch_on("bible", self.req):                              # ② 성경 우선
@@ -217,8 +306,7 @@ class AgentTurn:
                                   "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in calls]})
         for name, args in calls:
             yield {"tool_call": {"name": name, "arguments": args, "step": 0}}
-            result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
-            self.used_tools.append(name)
+            result = await self.call_tool(name, args)
             yield tool_result_event(name, result)
             self.conversation.append({"role": "tool", "tool_name": name, "content": result.text})
 
@@ -260,6 +348,13 @@ class AgentTurn:
         if fixed != answer:
             answer = fixed
             yield {"replace": answer}
+        if self.must_draw and not self.drawn:
+            if answer.strip():
+                async with aclosing(self.draw_answer(answer)) as events:
+                    async for event in events:
+                        yield event
+            if not self.drawn:
+                yield {"notice": "인포그래픽을 그리지 못했습니다. 내용을 줄이거나 다시 요청해 주세요."}
         saved = False
         if answer.strip():
             saved = await db.save_turn(self.user_id, self.req, answer, self.meta())
@@ -271,6 +366,7 @@ class AgentTurn:
         """DB 에 답변과 함께 저장할 부가 정보."""
         return {"seconds": round(time.monotonic() - self.started, 2), "timing": self.timing,
                 "steps": self.step, "tools": self.used_tools, "dropped": self.dropped, "check": self.check,
+                "downloads": self.downloads,
                 "switches": {s: hub.switch_on(s, self.req) for s, c in hub.servers.items() if c.switch},
                 "sliders": {s: v for s in hub.servers if (v := hub.slider_value(s, self.req)) is not None}}
 

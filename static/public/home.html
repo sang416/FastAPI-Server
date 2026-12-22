@@ -25,23 +25,33 @@ __THEME__
   .ghost{font-size:15px;font-weight:600;color:var(--ink);text-decoration:none;padding:12px 6px}
   .ghost:hover{color:var(--brand)}
 
-  /* 메뉴에서 고르는 기능 강조 : 성경 우선 · 모델 선택 · 답변 점검 · 추론 과정 보기 */
+  /* 메뉴에서 고르는 기능 강조 : 성경 우선 · 모델 선택 · 인포그래픽 · 답변 점검 · 추론 과정 보기 */
   .pills{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
   .pill{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;background:#fff;border:1.5px solid var(--brand);
         font-size:14.5px;font-weight:700;color:var(--brand);text-decoration:none;box-shadow:0 8px 20px -10px rgba(79,70,229,.5)}
   .check{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--brand);color:#fff;font-size:12px;font-weight:800}
   .spot{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:32px}
-  .spot article{scroll-margin-top:88px;background:linear-gradient(135deg,var(--brand),#7c3aed);color:#fff;border-radius:26px;padding:30px;
-        box-shadow:0 24px 50px -22px rgba(79,70,229,.7);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .25s,box-shadow .25s}
+  .spot article{scroll-margin-top:88px;background:linear-gradient(135deg,#eef1ff,#f4efff);color:var(--ink);border:1px solid #dcdffa;border-radius:26px;padding:30px;
+        box-shadow:0 18px 40px -26px rgba(79,70,229,.35);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .25s,box-shadow .25s}
   /* 마우스를 올리거나 누르면 떠오른다. 휴대폰은 누른 카드에 focus 가 남도록 article 에 tabindex 를 달았다 */
-  .spot article:hover,.spot article:focus,.spot article:active{transform:translateY(-6px);box-shadow:0 34px 56px -20px rgba(79,70,229,.85);outline:none}
+  .spot article:hover,.spot article:focus,.spot article:active{transform:translateY(-6px);box-shadow:0 28px 48px -24px rgba(79,70,229,.5);outline:none}
   .spot article:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
   .spot h3{display:flex;align-items:center;gap:10px;font-size:23px;font-weight:800;letter-spacing:-.03em;margin-bottom:10px}
-  .spot .check{width:24px;height:24px;border-radius:7px;background:#fff;color:var(--brand);font-size:15px}
-  .spot p{font-size:15.5px;color:rgba(255,255,255,.92)}
-  .demo{margin-top:18px;padding:13px 15px;border-radius:14px;background:#fff;color:var(--sub);font-size:13.5px}
+  .spot .check{width:24px;height:24px;border-radius:7px;font-size:15px}
+  .spot p{font-size:15.5px;color:var(--sub)}
+  .demo{margin-top:18px;padding:13px 15px;border-radius:14px;background:#fff;border:1px solid #e4e6f8;color:var(--sub);font-size:13.5px}
   .demo b{color:var(--brand)}
-  .spot .fine{margin-top:14px;font-size:13px;color:rgba(255,255,255,.8)}
+  /* 인포그래픽 카드 : 한 줄을 다 쓰고, 오른쪽에 작은 견본 그림 */
+  .spot .wide{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.05fr;gap:30px;align-items:center}
+  .sample{padding:20px 18px;border-radius:16px;background:#fdfbf6;border:1px solid #e9e4d8;color:#1b2440;text-align:center}
+  .sample>b{display:block;font-size:20px;letter-spacing:-.02em;color:#0b4f4a}
+  .sample ol{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin:14px 0 12px;padding:0;list-style:none}
+  .sample li{position:relative;padding:10px 4px;border:1.5px solid #dfe3ea;border-radius:11px;background:#fff;font-size:12px;line-height:1.4;color:#56607a}
+  .sample li b{display:block;font-size:14px;color:#1b2440}
+  .sample li+li::before{content:"➜";position:absolute;left:-16px;top:50%;transform:translateY(-50%);font-size:13px;color:#d9601a}
+  .sample>span{display:block;padding:9px;border-radius:10px;background:#0b4f4a;color:#fff;font-size:12.5px;font-weight:600}
+  @media(max-width:760px){.spot .wide{grid-template-columns:1fr;gap:18px}.sample ol{grid-template-columns:1fr 1fr}.sample li:nth-child(3)::before{content:none}}
+  .spot .fine{margin-top:14px;font-size:13px}
 
   /* 채팅 목업 */
   .mock{position:relative;background:var(--card);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
@@ -117,6 +127,7 @@ __THEME__
       <div class="pills">
         <a class="pill" href="#bible"><span class="check">✓</span>성경 우선 검색</a>
         <a class="pill" href="#models"><span class="check">✓</span>AI 모델 선택</a>
+        <a class="pill" href="#infographic"><span class="check">✓</span>인포그래픽</a>
         <a class="pill" href="#review"><span class="check">✓</span>답변 점검</a>
         <a class="pill" href="#thinking"><span class="check">✓</span>추론 과정 보기</a>
       </div>
@@ -156,6 +167,18 @@ __THEME__
         <!-- 설치한 모델이 바뀌면 여기도 고친다 (ollama list) -->
         <div class="demo"><b>기본</b> Qwen4 35B<br><b>Uncensored</b> Qwen4 35B · Qwen3.8 27B<br><b>가벼운 모델</b> DeepSeek V4.1 Flash 9B</div>
         <p class="fine">Uncensored 모델은 부정확하거나 불쾌한 내용을 걸러 내지 않을 수 있습니다. 어떤 모델을 쓰든 <a href="/terms">서비스 약관</a>을 지켜 주세요.</p>
+      </article>
+      <article tabindex="0" id="infographic" class="wide">
+        <div>
+          <h3><span class="check">✓</span>인포그래픽</h3>
+          <p>답변 내용을 한 장의 그림으로 정리해 PNG 파일로 내려받습니다. 연대표, 흐름도, 비교, 표, 차트, 함수 그래프를 주제에 맞게 골라 그립니다. 역사, 수학, AI, 개발, 성경, 생활 정보까지 분야를 가리지 않습니다.</p>
+          <div class="demo"><b>옵션 › 인포그래픽</b>을 켜면 모든 답변에 그림이 함께 나옵니다.<br><b>/info</b> 물의 순환 : 이 질문만 그림으로 정리합니다.<br><b>/info</b> 만 쓰면 지금까지의 대화를 정리합니다.</div>
+        </div>
+        <div class="sample" aria-hidden="true">
+          <b>물의 순환</b>
+          <ol><li><b>☀️ 증발</b>물이 수증기로</li><li><b>☁️ 응결</b>모여서 구름으로</li><li><b>🌧️ 강수</b>비와 눈으로</li><li><b>🌊 모임</b>강과 바다로</li></ol>
+          <span>태양 에너지와 중력이 물을 돌게 합니다</span>
+        </div>
       </article>
       <article tabindex="0" id="review">
         <h3><span class="check">✓</span>답변 점검</h3>

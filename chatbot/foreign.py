@@ -9,8 +9,11 @@
     · 질문 · 첨부 · 도구 결과에 있던 글자를 옮긴 것
     · 괄호 안의 표기  예) 방한(防寒)
     · 코드 블록 안
+
+  인포그래픽에 들어갈 글은 그린 뒤에 고칠 수 없어서, 그리기 전에 섞인 외국어 낱말(esperance, phục …)도 찾는다 (fix_words)
 """
 
+import json
 import re
 
 import httpx
@@ -71,3 +74,50 @@ async def remove_foreign(client: httpx.AsyncClient, model: str, answer: str, fou
         lines[number] = indent + fixed if usable else _erase(line, runs)
     log(f"[한국어] 섞인 글자를 고침: {[r for runs in found.values() for r in runs]}")
     return "\n".join(lines)
+
+
+# ── 그림에 들어갈 글 ───────────────────────────────────────────
+WORD = re.compile(r"(?<![A-Za-z0-9_$\\./@`{-])[a-zà-ɏḁ-ỿ]{4,}(?![A-Za-z0-9_/(`}-]|\.[a-z])"      # 소문자로만 쓴 4글자 이상의 외국어 낱말
+                  r"|(?<=[가-힣])[A-Za-z]{3,}")                                               # 한글 바로 뒤에 붙은 영어 (성City)
+NOT_TEXT = {"type", "kind", "code", "language", "latex", "plot", "icon", "theme", "parent"}   # 글이 아닌 칸 (infographic_draw.py)
+WORDS_SCHEMA = {"type": "object", "required": ["fixes"], "properties": {"fixes": {"type": "array", "items": {
+    "type": "object", "required": ["word", "korean"], "properties": {"word": {"type": "string"}, "korean": {"type": "string"}}}}}}
+WORDS_PROMPT = ("한국어 글에 실수로 섞여 들어간 외국어 낱말을 찾습니다. [낱말] 중에서 전문용어 · 고유명사 · 단위 · 프로그램이나 코드의 이름처럼 "
+                "일부러 쓴 것은 빼고, 한국어로 써야 할 자리에 잘못 들어간 것만 fixes 에 넣으세요. "
+                "korean 에는 그 자리에 바꿔 넣을 한국어를 씁니다. 없으면 fixes 를 비우세요.")
+
+
+def _change_texts(value, change, key: str = ""):
+    """dict · list 안의 글마다 change(글) 로 바꾼 것 (NOT_TEXT 칸은 그대로)."""
+    if isinstance(value, dict):
+        return {k: v if k in NOT_TEXT else _change_texts(v, change, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_change_texts(v, change, key) for v in value]
+    return change(value) if isinstance(value, str) else value
+
+
+async def fix_words(client: httpx.AsyncClient, model: str, value):
+    """도구 인자(value) 안의 한국어 글에 섞인 외국어 낱말을 고친다. 의심스러운 낱말이 있을 때만 모델에게 한 번 묻는다."""
+    texts: list[str] = []
+    _change_texts(value, texts.append)
+    texts = [t for t in texts if HANGUL.search(t) and WORD.search(t)]
+    words = list(dict.fromkeys(w for t in texts for w in WORD.findall(t)))
+    if not words:
+        return value
+    try:
+        reply = await ollama.ask(client, model, [{"role": "system", "content": WORDS_PROMPT},
+                                                 {"role": "user", "content": "[글]\n" + "\n".join(texts) + "\n\n[낱말]\n" + ", ".join(words)}],
+                                 format=WORDS_SCHEMA)
+        fixes = {f["word"]: f["korean"].strip() for f in json.loads(reply)["fixes"]}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log(f"[한국어] 낱말 확인 실패, 그대로 씁니다: {e!r}")
+        return value
+    fixes = {w: k for w, k in fixes.items() if w in words and re.fullmatch(r"[가-힣 ]{1,20}", k)}
+    if fixes:
+        log(f"[한국어] 그림에 섞인 낱말을 고침: {fixes}")
+
+    def swap(text: str) -> str:
+        for word, korean in fixes.items() if HANGUL.search(text) else ():
+            text = re.sub(re.escape(word) + f"(?:{korean})?", korean, text)      # '3년 phục종속' → '3년 종속' (종속종속 이 되지 않게)
+        return text
+    return _change_texts(value, swap)

@@ -23,6 +23,7 @@
   모델에게 주는 안내       prompts.py (글 자체는 config.json · mcp_servers.json)
   답변 점검               review.py
   '/bible' 질문           agent.py (검색은 mcp_servers/bible.py, 본문 넣기는 mcp_servers/bible_load.py)
+  '/info' 인포그래픽       agent.py (그리기는 mcp_servers/infographic.py, 모양은 infographic_draw.py · infographic_plot.py)
   섞인 중국어 고치기       foreign.py
   틀린 수식 고치기         latex.py (KaTeX 가 아는 명령 목록은 katex_commands.txt)
   대화 저장 · 이전 대화    database.py

@@ -26,7 +26,7 @@
      GET  /api/models     { models[이름] }  — 맨 앞이 기본 모델
      POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool}, sliders{id:int} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {expected_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {check} {notice} {error}
+                            {expected_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {check} {drawing} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
                             check       = { status: running | ok | revise | skipped, issues }
                             tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }

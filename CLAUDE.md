@@ -49,6 +49,6 @@ ruff check --no-cache --select E9,F .
 
 ## 알아 둘 것
 
-- KaTeX 버전은 `static/index.html`, `static/public/share.html`, `chatbot/history.py`(SHARE_POLICY), `mcp_servers/files.py`에 있다. 올릴 때는 모두 같이 바꾸고 `chatbot/katex_commands.txt`도 다시 만든다(방법은 그 파일 맨 위).
+- KaTeX 버전은 `static/index.html`, `static/public/share.html`, `chatbot/history.py`(SHARE_POLICY), `mcp_servers/files.py`(인포그래픽도 이것을 쓴다)에 있다. 올릴 때는 모두 같이 바꾸고 `chatbot/katex_commands.txt`도 다시 만든다(방법은 그 파일 맨 위).
 - pgvector는 PostgreSQL 17용으로 직접 빌드한 것이라, PostgreSQL을 올리면 다시 빌드해야 할 수 있다.
 - 기본 모델은 큰 모델이라 처음 부를 때 30초쯤 걸린다. 멈춘 것으로 보지 않는다.

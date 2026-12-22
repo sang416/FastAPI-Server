@@ -2,7 +2,7 @@
 
 import unittest
 
-from chatbot.agent import bible_question
+from chatbot.agent import prefixed_question
 from mcp_servers.bible import fuse, keywords, like
 from mcp_servers.bible_text import BOOKS, find_refs, parse_ref
 
@@ -60,8 +60,8 @@ class SearchHelpersTest(unittest.TestCase):
         self.assertEqual(fuse([a, b], [b, c]), [b, a, c])
 
     def test_prefix(self):
-        self.assertEqual(bible_question("/bible 원수를 사랑하라"), "원수를 사랑하라")
-        self.assertEqual(bible_question("  /Bible\n시편 23편\n\n[첨부 문서]\n- a.pdf"), "시편 23편")
-        self.assertEqual(bible_question("/bible"), "")
-        self.assertIsNone(bible_question("/bibles"))
-        self.assertIsNone(bible_question("성경 /bible"))
+        self.assertEqual(prefixed_question("/bible 원수를 사랑하라", "/bible"), "원수를 사랑하라")
+        self.assertEqual(prefixed_question("  /Bible\n시편 23편\n\n[첨부 문서]\n- a.pdf", "/bible"), "시편 23편")
+        self.assertEqual(prefixed_question("/bible", "/bible"), "")
+        self.assertIsNone(prefixed_question("/bibles", "/bible"))
+        self.assertIsNone(prefixed_question("성경 /bible", "/bible"))

@@ -156,7 +156,7 @@ function splitAttachments(content) {
 }
 
 /** 저장된 메시지 하나를 말풍선으로 그린다. */
-function showSavedMessage({ role, content, images }) {
+function showSavedMessage({ role, content, images, downloads = [] }) {
   if (role === "user") {
     const { text, docs } = splitAttachments(content);
     const bubble = addMessage("user", text, [], docs);
@@ -170,7 +170,7 @@ function showSavedMessage({ role, content, images }) {
     const answer = document.createElement("div");
     answer.className = "md";
     answer.innerHTML = renderMarkdown(content);
-    addMessage("assistant", "").appendChild(answer);
+    addMessage("assistant", "").append(answer, ...downloads.map(makeDownloadLink));      // bubbles.js
   }
 }
 
@@ -193,5 +193,6 @@ async function openConversation(id) {
   list.replaceChildren();
   messages.forEach(showSavedMessage);
   scrollDown();
+  for (const image of list.querySelectorAll(".picture img")) image.addEventListener("load", scrollDown, { once: true });   // 그림이 늦게 와 밀린 만큼 다시
   leaveMenu();
 }

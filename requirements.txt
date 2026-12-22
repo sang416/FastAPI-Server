@@ -28,3 +28,6 @@ korean-lunar-calendar
 asyncpg
 
 # Pillow 는 도구 결과 이미지 중 Ollama 가 못 읽는 형식(BMP · TIFF 등)을 PNG 로 바꿀 때도 쓴다
+
+# 인포그래픽의 함수 그래프 (infographic 서버) : x² + y² = 1 같은 식의 곡선 찾기. numpy 도 함께 설치된다
+contourpy

@@ -26,6 +26,7 @@ from chatbot.database import ATTACH_MARK, db
 from chatbot.jobs import jobs
 from chatbot.latex import macros as math_macros
 from chatbot.public_pages import fill, read_page, static_version
+from config import CONFIG, user_folder
 
 HISTORY_PAGE = 50      # 한 번에 몇 개씩 보낼지
 
@@ -72,7 +73,11 @@ async def history_list(before: AwareDatetime | None = None, user: User = Depends
 
 @router.get("/api/history/{session_id}")
 async def history_open(session_id: str, user: User = Depends(current_user)):
-    return {"messages": found(await db.load_session(user.id, session_id))}
+    messages = found(await db.load_session(user.id, session_id))
+    folder = user_folder(CONFIG.tools.files.path, user.id)
+    for m in messages:                           # 오래돼 지워진 파일은 뺀다 (tools.files.keep)
+        m["downloads"] = [name for name in m["downloads"] if (folder / name).is_file()]
+    return {"messages": messages}
 
 
 @router.delete("/api/history/{session_id}")

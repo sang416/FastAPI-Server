@@ -76,14 +76,22 @@ function makeCopyButton(text) {
   return button;
 }
 
-/** 챗봇이 만든 파일의 '내려받기' 버튼. name = 서버 저장 이름 (앞의 시각은 버튼 글에서 뺀다). */
+/** 챗봇이 만든 파일의 '내려받기' 버튼. name = 서버 저장 이름 (앞의 시각은 버튼 글에서 뺀다). 그림이면 위에 미리 보여 준다. */
 function makeDownloadLink(name) {
   const link = document.createElement("a");
   link.className = "download";
   link.href = "/api/files/" + encodeURIComponent(name);
   link.download = name;
   link.textContent = "⬇ " + name.replace(/^\d{8}-\d{6}_/, "") + " 내려받기";
-  return link;
+  if (!name.endsWith(".png")) return link;
+  const box = document.createElement("div");
+  box.className = "picture";
+  const image = document.createElement("img");
+  image.src = link.href;
+  image.alt = "인포그래픽";
+  image.addEventListener("click", () => box.classList.toggle("large"));      // 누르면 크게 · 작게
+  box.append(image, link);
+  return box;
 }
 
 /** 말풍선 안, 답변(answer) 앞에 접이식 '추론 과정' 상자를 만든다.
