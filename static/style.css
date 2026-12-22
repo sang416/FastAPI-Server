@@ -13,6 +13,7 @@
      8. 도구 사용 상자
      9. 입력 폼            : + 버튼 · 입력창 · 전송 버튼
     10. 첨부               : 미리보기 썸네일 · 문서 칩 · 말풍선 속 첨부
+    11. 공유된 대화 화면
    ========================================================================== */
 
 
@@ -79,7 +80,7 @@ header {
   padding: 10px;
   background: rgba(255, 255, 255, .6);
   border-right: 1px solid var(--border);
-  animation: menu-push .4s ease-out;         /* hidden 이 풀릴 때마다 처음부터 : 왼쪽에서 서서히 나온다 */
+  animation: menu-push .3s ease-out;         /* hidden 이 풀릴 때마다 처음부터 : 왼쪽에서 서서히 나온다 */
 }
 @keyframes menu-push  { from { margin-left: -280px; } }                /* 넓은 화면 : 대화를 밀면서 */
 @keyframes menu-slide { from { transform: translateX(-100%); } }       /* 휴대폰 : 대화 위로 */
@@ -87,7 +88,7 @@ header {
 #menuShade { display: none; }
 @media (max-width: 760px) {                  /* 휴대폰 : 대화를 밀지 않고 위에 겹친다 (너비는 menu.js 의 phoneSize 와 같게) */
   #menu { position: absolute; inset: 0 auto 0 0; z-index: 2; width: min(78vw, 300px); background: var(--bg); animation-name: menu-slide; }
-  #menuShade { display: block; position: absolute; inset: 0; z-index: 1; background: rgba(15, 18, 34, .35); animation: shade-in .4s ease-out; }
+  #menuShade { display: block; position: absolute; inset: 0; z-index: 1; background: rgba(15, 18, 34, .35); animation: shade-in .3s ease-out; }
 }
 @media (prefers-reduced-motion: reduce) { #menu, #menuShade { animation: none; } }   /* 기기에서 '동작 줄이기'를 켠 사람 */
 
@@ -123,15 +124,41 @@ header {
 #thermalValues i { font-style: normal; }
 
 /* 대화이력 : 메뉴 내용 자리에 */
-#menu #historyBack { position: sticky; top: -10px; z-index: 1; padding-left: 32px; background: var(--bg); }
+#historyTop { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 0; padding: 10px 10px 0; background: var(--bg); }   /* 목록을 내려도 남는다 */
+#historyPinned { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }     /* 많이 고정해도 목록을 다 가리지 않게 */
+#historyPinned:not(:empty) { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+#historyPinned:not(:empty)::before { content: "고정됨"; display: block; padding: 4px 12px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+#menu #historyBack { padding-left: 32px; }
 #historyBack::before { content: "‹"; position: absolute; left: 13px; top: 9px; font-size: 18px; line-height: 1.2; color: var(--text-muted); }
-#menu .history-item { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 9px 12px; border-radius: 10px; font-size: 14px; }
+.history-item { display: flex; align-items: center; border-radius: 10px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* 길게 눌러도 글자가 선택되지 않게 */
+#menu .history-item .open { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; font-size: 14px; }
+#menu .history-item .dots { flex: none; width: 28px; margin-left: -8px; align-self: stretch; text-align: center; font-size: 16px; color: var(--text-sub); opacity: 0; }
+#menu .history-item:hover .dots, #menu .history-item.menu-open .dots, #menu .dots:focus-visible { opacity: 1; }
+@media (hover: none) { #menu .history-item .dots { display: none; } }      /* 손가락 : 줄을 길게 누른다 */
 .history-item .title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* 질문의 앞부분만 */
 .history-item .when  { flex: none; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-#menu .history-item.current { background: var(--primary-soft); }
+#menu .history-item.current, #menu .history-item.menu-open { background: var(--primary-soft); }
 .history-item.current .title { font-weight: 600; color: var(--primary); }
 #menu .history-more { display: block; width: 100%; padding: 10px; border-radius: 10px; font-size: 13px; text-align: center; color: var(--primary); }
 .note-line { padding: 10px 12px; font-size: 13px; color: var(--text-muted); }
+
+/* 대화이력의 추가 메뉴 (고정 · 공유 · 삭제). 자리는 js/history_menu.js 가 정한다 */
+#historyMenu { position: fixed; width: 150px; padding: 6px; border: 1px solid var(--border); border-radius: 14px;
+               background: #fff; box-shadow: 0 18px 40px -12px rgba(30, 40, 90, .35); }
+#historyMenu::backdrop { background: none; }
+#historyMenu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: none; border-radius: 9px;
+                      background: none; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+#historyMenu button:hover { background: var(--primary-soft); }
+#historyMenu button:focus { outline: none; }
+#historyMenu button:focus-visible { outline: 2px solid var(--primary-light); }
+#historyMenu [data-do=delete] { color: var(--error); }
+#historyMenu svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 화면 아래에 잠깐 뜨는 안내 */
+#toast { position: fixed; left: 50%; bottom: 96px; z-index: 5; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+         width: max-content; max-width: min(92vw, 460px); padding: 12px 16px; border-radius: 12px; font-size: 13.5px; line-height: 1.5;
+         overflow-wrap: anywhere; color: #fff; background: #23263b; box-shadow: 0 18px 40px -12px rgba(15, 18, 34, .5); }
+#toast button { flex: none; padding: 4px 2px; border: none; background: none; font: inherit; font-weight: 700; color: var(--primary-light); cursor: pointer; }
 
 
 /* ===== 4. 대화 영역 · 첫 화면 ===== */
@@ -377,3 +404,10 @@ textarea:focus { outline: 2px solid var(--primary-light); border-color: transpar
 .user .bubble .chip      { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.35); color: #fff; }
 .user .bubble .chip .ext { color: #e0e7ff; }
 .lost-images { font-size: 12px; opacity: .8; }   /* 지난 대화 : 이미지는 저장하지 않아 장수만 */
+
+
+/* ===== 11. 공유된 대화 화면 (public/share.html · js/share.js) ===== */
+.shared header { padding: 10px 20px; justify-content: space-between; font-size: 13px; color: var(--text-sub); }
+.shared .logo  { color: var(--ink); }
+.shared .foot  { padding: 12px 0 20px; font-size: 12px; text-align: center; color: var(--text-muted); }
+.shared .assistant .bubble { contain: paint; overflow-x: auto; }   /* 답변 속 HTML 이 말풍선 밖을 덮지 못하게. 넓은 표는 옆으로 민다 */

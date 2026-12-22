@@ -1,34 +1,47 @@
-"""대화이력 (/api/history) : 자기 대화만, 최근 순으로, 쪽을 나눠."""
+"""대화이력 : 목록 · 고정 · 삭제 · 공유. 자기 대화만 다룰 수 있고, 공유 화면만 로그인 없이 열린다."""
 
+import asyncio
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 import agent_main
+from chatbot import auth, history
 from chatbot.auth import User
-from chatbot.database import Database, db
+from chatbot.database import ATTACH_MARK, Database, db
+from chatbot.jobs import Jobs
 
 ME = User("g-1", "me@example.com", "나")
 
 
 class HistoryApi(unittest.IsolatedAsyncioTestCase):
     async def test_pages(self):
-        for found, more in ((agent_main.HISTORY_PAGE, False), (agent_main.HISTORY_PAGE + 1, True)):
-            with patch.object(db, "list_sessions", AsyncMock(return_value=[{"id": str(i)} for i in range(found)])) as rows:
-                page = await agent_main.history_list(None, ME)
-            self.assertEqual((len(page["sessions"]), page["more"]), (agent_main.HISTORY_PAGE, more))
+        for found, more in ((history.HISTORY_PAGE, False), (history.HISTORY_PAGE + 1, True)):
+            with patch.object(db, "list_sessions", AsyncMock(return_value=[{"id": str(i)} for i in range(found)])) as rows, \
+                 patch.object(db, "list_pinned", AsyncMock(return_value=[{"id": "p"}])) as pinned:
+                page = await history.history_list(None, ME)
+                next_page = await history.history_list(datetime.now(timezone.utc), ME)
+            self.assertEqual((len(page["sessions"]), page["more"]), (history.HISTORY_PAGE, more))
             self.assertEqual(rows.await_args.args[0], ME.id)
+            pinned.assert_awaited_once_with(ME.id)               # 고정한 대화는 첫 쪽에만
+            self.assertEqual((page["pinned"], next_page["pinned"]), ([{"id": "p"}], []))
 
     async def test_missing_conversation_is_404(self):
-        with patch.object(db, "load_session", AsyncMock(return_value=None)), self.assertRaises(HTTPException) as e:
-            await agent_main.history_open("x", ME)
-        self.assertEqual(e.exception.status_code, 404)
+        for query, call in (("load_session", history.history_open), ("delete_session", history.history_delete),
+                            ("set_pinned", history.history_pin), ("set_pinned", history.history_unpin),
+                            ("share_session", history.history_share), ("unshare_session", history.history_unshare)):
+            with self.subTest(call.__name__), patch.object(db, query, AsyncMock(return_value=None)) as found, \
+                 self.assertRaises(HTTPException) as e:
+                await call("x", ME)
+            self.assertEqual(e.exception.status_code, 404)
+            self.assertEqual(found.await_args.args[:2], (ME.id, "x"))
 
     def test_no_db_is_503(self):
         with patch.object(db, "pool", None), self.assertRaises(HTTPException) as e:
-            agent_main.require_db()
+            history.require_db()
         self.assertEqual(e.exception.status_code, 503)
 
 
@@ -49,6 +62,70 @@ class HistoryRows(unittest.IsolatedAsyncioTestCase):
         sql, *args = base.pool.fetch.await_args.args
         self.assertIn("s.user_id = $1", sql)
         self.assertEqual(args, ["g-1", "남의 대화"])
+
+    async def test_changes_are_limited_to_the_user(self):
+        base = Database()
+        base.pool = AsyncMock()
+        for call in (base.set_pinned("g-1", "s", True), base.delete_session("g-1", "s"),
+                     base.share_session("g-1", "s"), base.unshare_session("g-1", "s")):
+            await call
+            sql, *args = base.pool.fetchval.await_args.args
+            self.assertIn("WHERE id = $2 AND user_id = $1", sql)
+            self.assertEqual(args[:2], ["g-1", "s"])
+
+
+class DeleteWhileAnswering(unittest.IsolatedAsyncioTestCase):
+    async def test_only_that_conversation_stops(self):
+        async def endless():
+            yield "{}"
+            await asyncio.Event().wait()
+        jobs = Jobs()
+        mine, other_chat, other_user = (jobs.start(u, r, endless, s) for u, r, s in
+                                        (("g-1", "1", "s"), ("g-1", "2", "t"), ("g-2", "3", "s")))
+        await jobs.cancel_conversation("g-1", "s")
+        self.assertTrue(mine.task.cancelled())
+        self.assertFalse(other_chat.task.done() or other_user.task.done())
+        await jobs.shutdown(0)
+
+
+class SharePage(unittest.TestCase):
+    """로그인이 켜진 서버에 로그인하지 않은 사람이 왔을 때."""
+
+    def setUp(self):
+        for target, name, value in ((auth, "APP_PASSWORD", "pw"), (auth, "GOOGLE_ON", False), (db, "pool", object())):
+            p = patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.client = TestClient(agent_main.app, base_url="https://chat.test")      # lifespan 은 돌리지 않는다
+
+    def test_opens_without_login(self):
+        rows = [{"role": "user", "images": 1, "content":
+                 f"</script><script>bad()</script> __CONTACT__\n\n{ATTACH_MARK}\n- 20261222-1_x.pdf  (원래 이름: 보고서.pdf)"},
+                {"role": "assistant", "images": 0, "content": "답"}]
+        with patch.object(db, "load_shared", AsyncMock(return_value=rows)) as load:
+            r = self.client.get("/share/abc")
+        load.assert_awaited_once_with("abc")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("<script>bad", r.text)
+        self.assertIn("__CONTACT__", r.text)                      # 대화 글은 자리표시자로 보지 않는다
+        self.assertIn("보고서.pdf", r.text)
+        self.assertNotIn("20261222-1_x", r.text)                  # 서버에 저장한 파일 이름은 보이지 않는다
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        self.assertIn("script-src 'self'", r.headers["content-security-policy"])
+
+    def test_page_files_open_and_others_stay_closed(self):
+        page = (agent_main.STATIC_DIR / "public" / "share.html").read_text(encoding="utf-8")
+        files = [part.split("?")[0] for part in page.split('"') if part.startswith("/static/")]
+        self.assertEqual(len(files), 4)
+        for file in files:
+            self.assertEqual(self.client.get(file).status_code, 200, file)
+        for closed in ("/static/js/app.js", "/api/history", "/api/history/s", "/share"):
+            self.assertEqual(self.client.get(closed).status_code, 401, closed)
+        self.assertEqual(self.client.post("/api/history/s/share").status_code, 401)
+
+    def test_unknown_link_is_404(self):
+        with patch.object(db, "load_shared", AsyncMock(return_value=None)):
+            self.assertEqual(self.client.get("/share/abc").status_code, 404)
 
 
 if __name__ == "__main__":

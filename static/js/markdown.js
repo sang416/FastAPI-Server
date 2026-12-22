@@ -54,4 +54,6 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");
   }
+  // 답변에 섞인 HTML 이 화면을 덮어 단추를 못 누르게 하는 일을 막는다 (KaTeX 는 relative 만 쓴다)
+  if (/fixed|absolute|sticky/.test(node.style?.position)) node.style.position = "";
 });

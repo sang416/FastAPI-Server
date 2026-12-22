@@ -44,7 +44,9 @@ SIGN_KEY = hashlib.sha256(f"chatbot-session-v2\n{GOOGLE_CLIENT_SECRET}\n{APP_PAS
 AUTH_COOKIE = "chat_session"
 AUTH_MAX_AGE = 30 * 24 * 3600
 OPEN_PATHS = {"/login", "/logout", "/auth/google/login", "/auth/google/callback",
-              "/", "/privacy", "/terms", "/logo.png"}   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
+              "/", "/privacy", "/terms", "/logo.png",   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
+              "/static/style.css", "/static/public/theme.css", "/static/js/markdown.js", "/static/js/share.js"}   # 공유 화면이 쓰는 파일
+OPEN_PREFIX = "/share/"                      # 공유한 대화 (chatbot/history.py)
 
 LOGIN_MAX_FAILS, LOGIN_WINDOW = 5, 600       # 비밀번호 : 접속 IP 별로 LOGIN_WINDOW 초 동안 이만큼만 틀릴 수 있다
 login_fails: dict[str, list[float]] = {}     # IP → 최근 실패 시각들
@@ -131,14 +133,15 @@ def password_allowed(request: Request) -> bool:
 
 
 async def require_login(request: Request, call_next):
-    """로그인하지 않은 요청은 OPEN_PATHS 만 통과시키고, 그 밖(API · 파일)은 401."""
+    """로그인하지 않은 요청은 OPEN_PATHS · OPEN_PREFIX 만 통과시키고, 그 밖(API · 파일)은 401."""
     if not GOOGLE_ON and not APP_PASSWORD:
         if from_tunnel(request):
             return JSONResponse({"detail": "서버에 로그인을 설정해야 외부에서 접속할 수 있습니다."}, 403)
         request.state.user = OWNER
         return await call_next(request)
     request.state.user = user_from_cookie(request)
-    if request.state.user or request.url.path in OPEN_PATHS:
+    path = request.url.path
+    if request.state.user or path in OPEN_PATHS or path.startswith(OPEN_PREFIX):
         return await call_next(request)
     return JSONResponse({"detail": "로그인이 필요합니다."}, 401)
 

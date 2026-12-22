@@ -12,8 +12,11 @@
      models.js       모델 고르기
      menu.js         왼쪽 메뉴 (햄버거 단추) : 열고 닫기 · 항목 펼치기
      history.js      대화이력 : 지난 대화 목록 · 열기
+     history_menu.js 대화이력의 추가 메뉴 : 고정 · 공유 · 삭제
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
      thermal.js      컴퓨터 온도 · 팬 속도 · 소비전력 (1초마다 갱신)
+
+   share.js 는 이 화면이 아니라 공유된 대화 화면(public/share.html)의 것이다.
 
    서버(agent_main.py)와 주고받는 것
      GET  /api/config     시작할 때 한 번 : { model, user{email,name}, attach_mark, doc_ext, reflect, db_available, switches[] }
@@ -32,8 +35,9 @@
      POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w }  — 1초마다
-     GET  /api/history?before=시각   { sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
+     GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
+     DELETE /api/history/{id} · PUT · DELETE …/pin · POST · DELETE …/share   삭제 · 고정 · 공유 (chatbot/history.py)
      GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 DB 카드 표시용
 
    한 번의 질문 흐름
@@ -308,9 +312,12 @@ function switchConversation(id, history) {
 }
 
 // 새 대화
-clearBtn.addEventListener("click", () => {
+function startNewConversation() {
   switchConversation(newSessionId(), []);
   if (CFG) renderWelcome("새 대화를 시작하세요.");
+}
+clearBtn.addEventListener("click", () => {
+  startNewConversation();
   leaveMenu();
   input.focus();
 });

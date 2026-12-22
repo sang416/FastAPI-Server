@@ -17,7 +17,8 @@ from config import BASE_DIR, read_env
 
 router = APIRouter()
 APP_NAME = "홈 챗봇"
-PAGES_DIR = BASE_DIR / "static" / "public"
+STATIC_DIR = BASE_DIR / "static"
+PAGES_DIR = STATIC_DIR / "public"
 LOGO_FILE = BASE_DIR / "logo.png"
 CONTACT_EMAIL = html.escape(read_env("CONTACT_EMAIL"))
 
@@ -31,6 +32,11 @@ GOOGLE_ICON = """<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="tr
 
 def read_page(file: str) -> str:
     return (PAGES_DIR / file).read_text(encoding="utf-8")
+
+
+def static_version() -> str:
+    """static/ 파일 중 가장 최근 수정 시각. 파일을 고치면 주소의 ?v= 가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다."""
+    return str(int(max(f.stat().st_mtime for f in STATIC_DIR.rglob("*") if f.is_file())))
 
 
 def logo_url() -> str:

@@ -26,6 +26,7 @@
   섞인 중국어 고치기       foreign.py
   틀린 수식 고치기         latex.py (KaTeX 가 아는 명령 목록은 katex_commands.txt)
   대화 저장 · 이전 대화    database.py
+  대화이력 · 공유 링크     history.py (화면은 static/js/history.js · history_menu.js · share.js)
   답변 예상 시간          timing.py
   로그인 · 사용자 구분     auth.py · google_login.py
   접속 기록               access_log.py

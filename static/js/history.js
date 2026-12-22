@@ -1,12 +1,15 @@
 /* =====================================================================
    대화이력 : 메뉴 자리에 지난 대화 목록을 보여 주고, 고른 대화를 연다
    ---------------------------------------------------------------------
-   GET /api/history?before=시각  { sessions: [{id, title, updated_at}], more }   title = 첫 질문의 앞부분
+   GET /api/history?before=시각  { pinned, sessions: [{id, title, updated_at}], more }   title = 첫 질문의 앞부분
+                                 pinned = 고정한 대화 (모양은 sessions 와 같다. 첫 쪽에만 온다) → 목록 위에 늘 보인다
    GET /api/history/{id}         { messages: [{role, content, images}] }         images = 붙였던 이미지 수
+   고정 · 공유 · 삭제 메뉴는 history_menu.js
    연 대화는 이어서 질문할 수 있다 (같은 대화 id 로 저장된다).
    ===================================================================== */
 const historyView = document.getElementById("historyView");
 const historyList = document.getElementById("historyList");
+const historyPinned = document.getElementById("historyPinned");
 let listTurn = 0;            // 목록을 새로 받을 때마다 1씩 늘린다 → 늦게 온 옛 응답을 버린다
 let openTurn = 0;            // 대화를 열거나 바꿀 때마다 (새 대화 · 질문 전송도) → 늦게 온 대화가 화면을 덮지 않게
 
@@ -38,27 +41,69 @@ function historyNote(text) {
   return note;
 }
 
-/** 목록의 한 줄 : 질문 앞부분(넘치면 …) + 날짜 */
+/** 목록의 한 줄 : 질문 앞부분(넘치면 …) + 날짜 + ⋯ (추가 메뉴. 마우스가 없는 기기에서는 줄을 길게 누른다) */
 function makeHistoryItem(session) {
-  const item = document.createElement("button");
-  item.type = "button";
+  const item = document.createElement("div");
   item.className = "history-item";
   item.dataset.id = session.id;
+  item.dataset.at = session.updated_at;
   item.title = session.title;
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "open";
   const title = document.createElement("span");
   title.className = "title";
   title.textContent = session.title;
   const when = document.createElement("span");
   when.className = "when";
   when.textContent = whenText(session.updated_at);
-  item.append(title, when);
-  item.addEventListener("click", () => openConversation(session.id));
+  open.append(title, when);
+  open.addEventListener("click", () => openConversation(session.id));
+  const dots = document.createElement("button");
+  dots.type = "button";
+  dots.className = "dots";
+  dots.textContent = "⋯";
+  dots.setAttribute("aria-label", "추가 메뉴");
+  dots.addEventListener("click", () => {
+    const { left, bottom } = dots.getBoundingClientRect();
+    openHistoryMenu(item, left, bottom - 4);     // history_menu.js
+  });
+  item.append(open, dots);
   return item;
+}
+
+function isPinned(row) {
+  return row.parentElement === historyPinned;
+}
+
+/** 줄을 고정 칸의 맨 아래로, 또는 고정을 풀어 목록의 제 날짜 자리로 옮긴다. */
+function placeRow(row, pin) {
+  if (pin) {
+    historyPinned.append(row);
+  } else {
+    const older = [...historyList.children].find((el) => el.dataset.at && new Date(el.dataset.at) < new Date(row.dataset.at));
+    const more = historyList.querySelector(".history-more");
+    if (older) older.before(row);
+    else if (more) row.remove();                 // 아직 받지 않은 쪽에 있을 대화다 → '더 보기'를 누르면 나온다
+    else historyList.append(row);
+  }
+  showIfEmpty();
+}
+
+function removeRow(row) {
+  row.remove();
+  showIfEmpty();
+}
+
+/** 목록이 비었으면 안내를 보여 주고, 아니면 지운다. */
+function showIfEmpty() {
+  historyList.querySelector(".note-line")?.remove();
+  if (!historyView.querySelector(".history-item, .history-more")) historyList.append(historyNote("저장된 대화가 없습니다."));
 }
 
 /** 지금 열려 있는 대화를 목록에서 표시한다. */
 function markCurrent() {
-  for (const item of historyList.querySelectorAll(".history-item")) {
+  for (const item of historyView.querySelectorAll(".history-item")) {
     item.classList.toggle("current", item.dataset.id === sessionId);
   }
 }
@@ -69,10 +114,12 @@ async function loadHistory(before) {
   if (!before) historyList.replaceChildren(historyNote("불러오는 중…"));
   const tail = historyList.lastElementChild;     // "불러오는 중…" 또는 "더 보기" → 받은 것으로 바꾼다
   let items;
+  let pinnedItems = null;
   try {
     const res = await fetch("/api/history" + (before ? "?before=" + encodeURIComponent(before) : ""));
     if (!res.ok) throw new Error(await errorText(res));
-    const { sessions, more } = await res.json();
+    const { pinned, sessions, more } = await res.json();
+    if (!before) pinnedItems = pinned.map(makeHistoryItem);
     items = sessions.map(makeHistoryItem);
     if (more) {
       const button = document.createElement("button");
@@ -85,7 +132,7 @@ async function loadHistory(before) {
       });
       items.push(button);
     }
-    if (!items.length) items = [historyNote("저장된 대화가 없습니다.")];
+    if (!items.length && !before && !pinned.length) items = [historyNote("저장된 대화가 없습니다.")];
   } catch (e) {
     items = [historyNote("대화이력을 불러오지 못했습니다: " + e.message)];
     if (before) {                                // 이어 받기 실패 → 단추를 남겨 다시 누를 수 있게
@@ -94,6 +141,7 @@ async function loadHistory(before) {
     }
   }
   if (turn !== listTurn) return;
+  if (pinnedItems) historyPinned.replaceChildren(...pinnedItems);
   historyList.querySelectorAll(".note-line").forEach((note) => note !== tail && note.remove());
   if (tail.isConnected) tail.replaceWith(...items);
   else historyList.append(...items);

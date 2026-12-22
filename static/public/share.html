@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- 공유된 대화 (/share/...). 로그인 없이 열린다.  chatbot/history.py 가 자리표시자를 채운다.
+     KaTeX 등의 버전은 static/index.html 과 같게 둔다.
+     여기서 부르는 파일을 바꾸면 chatbot/history.py 의 SHARE_POLICY 와 chatbot/auth.py 의 OPEN_PATHS 도 고쳐야 한다. -->
+<html lang="ko">
+<head>
+__HEAD__
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<link rel="stylesheet" href="/static/public/theme.css?v=__VERSION__">
+<link rel="stylesheet" href="/static/style.css?v=__VERSION__">
+</head>
+<body class="shared">
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+<header>
+  <a class="logo" href="/"><img src="__LOGO_URL__" alt="">홈 챗봇</a>
+  <span>__TITLE__</span>
+</header>
+<div id="chat">
+  <div class="wrap" id="list"></div>
+  <p class="wrap foot">홈 챗봇 이용자가 공유한 대화입니다. AI 답변에는 틀린 내용이 있을 수 있습니다.</p>
+</div>
+<script id="data" type="application/json">__DATA__</script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="/static/js/markdown.js?v=__VERSION__"></script>
+<script src="/static/js/share.js?v=__VERSION__"></script>
+</body>
+</html>

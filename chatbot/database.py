@@ -1,12 +1,13 @@
 """
 대화 기록 DB (PostgreSQL) : 질문 · 답변 저장, 최근 대화 불러오기, 대화이력 (화면의 메뉴)
 
-모든 대화에는 주인(user_id)이 있고, 읽을 때는 반드시 user_id 로 거른다.
+모든 대화에는 주인(user_id)이 있고, 읽을 때는 반드시 user_id 로 거른다 (예외는 공유한 대화를 읽는 load_shared 하나).
 
 DB 에 연결하지 못해도 챗봇은 동작한다 (저장 · 이전 대화 참조만 꺼진다).
 """
 
 import json
+import secrets
 from datetime import datetime
 
 import asyncpg
@@ -43,6 +44,11 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 -- 사용자 구분이 없던 때의 대화는 소유자의 것으로 한다. 그 뒤로는 기본값을 없애 user_id 를 빠뜨린 저장이 실패하게 한다
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '{OWNER_ID}';
 ALTER TABLE chat_sessions ALTER COLUMN user_id DROP DEFAULT;
+-- 대화이력의 고정 · 공유 (chatbot/history.py)
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_at   TIMESTAMPTZ;   -- 고정한 시각. 없으면 고정하지 않은 대화
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS share_token TEXT;          -- 공유 링크의 주소. 없으면 공유하지 않은 대화
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS share_upto  BIGINT;        -- 공유한 마지막 메시지의 id
+CREATE UNIQUE INDEX IF NOT EXISTS chat_sessions_share_idx ON chat_sessions (share_token);
 CREATE INDEX IF NOT EXISTS chat_sessions_user_idx ON chat_sessions (user_id);
 CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages (session_id, id);
 CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_at DESC);
@@ -150,13 +156,24 @@ class Database:
 
     # ── 대화이력 (화면의 메뉴) ─────────────────────────────────
     async def list_sessions(self, user_id: str, before: datetime | None, limit: int) -> list[dict]:
-        """이 사용자의 대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
+        """고정하지 않은 대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
         before : 이 시각보다 먼저 쓴 대화만 (다음 쪽을 받을 때, 앞쪽 마지막 대화의 updated_at)."""
         rows = await self.pool.fetch(
             """SELECT id, title, updated_at FROM chat_sessions
-                WHERE user_id = $1 AND ($2::timestamptz IS NULL OR updated_at < $2)
+                WHERE user_id = $1 AND pinned_at IS NULL AND ($2::timestamptz IS NULL OR updated_at < $2)
                 ORDER BY updated_at DESC LIMIT $3""", user_id, before, limit)
-        return [{"id": r["id"], "title": r["title"], "updated_at": r["updated_at"].isoformat()} for r in rows]
+        return [self._session(r) for r in rows]
+
+    async def list_pinned(self, user_id: str) -> list[dict]:
+        """고정한 대화들. 먼저 고정한 것이 위 → 이어서 대화해도, 새로 고정해도 순서가 바뀌지 않는다."""
+        rows = await self.pool.fetch(
+            """SELECT id, title, updated_at FROM chat_sessions
+                WHERE user_id = $1 AND pinned_at IS NOT NULL ORDER BY pinned_at, id""", user_id)
+        return [self._session(r) for r in rows]
+
+    @staticmethod
+    def _session(row) -> dict:
+        return {"id": row["id"], "title": row["title"], "updated_at": row["updated_at"].isoformat()}
 
     async def load_session(self, user_id: str, session_id: str) -> list[dict] | None:
         """대화 하나의 질문 · 답변 (오래된 → 최근 순). 없거나 다른 사용자의 대화면 None.
@@ -166,6 +183,43 @@ class Database:
                  FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
                 WHERE s.id = $2 AND s.user_id = $1
                 ORDER BY m.id""", user_id, session_id)
+        return self._messages(rows)
+
+    # 아래 넷은 바꾼 대화가 없으면(없는 대화 · 다른 사용자의 대화) None 을 돌려준다
+    async def set_pinned(self, user_id: str, session_id: str, pinned: bool) -> bool | None:
+        return await self.pool.fetchval(
+            """UPDATE chat_sessions SET pinned_at = CASE WHEN $3 THEN COALESCE(pinned_at, now()) END
+                WHERE id = $2 AND user_id = $1 RETURNING true""", user_id, session_id, pinned)
+
+    async def delete_session(self, user_id: str, session_id: str) -> bool | None:
+        """대화와 그 질문 · 답변을 지운다 (chat_messages 는 ON DELETE CASCADE 로 함께 지워진다)."""
+        return await self.pool.fetchval(
+            "DELETE FROM chat_sessions WHERE id = $2 AND user_id = $1 RETURNING true", user_id, session_id)
+
+    async def share_session(self, user_id: str, session_id: str) -> str | None:
+        """지금까지의 대화를 공유하고 token 을 돌려준다. 이미 공유한 대화면 같은 token 에 새 대화까지 더한다."""
+        return await self.pool.fetchval(
+            """UPDATE chat_sessions SET share_token = COALESCE(share_token, $3),
+                      share_upto = (SELECT max(id) FROM chat_messages WHERE session_id = $2)
+                WHERE id = $2 AND user_id = $1 RETURNING share_token""",
+            user_id, session_id, secrets.token_urlsafe(16))
+
+    async def unshare_session(self, user_id: str, session_id: str) -> bool | None:
+        return await self.pool.fetchval(
+            """UPDATE chat_sessions SET share_token = NULL, share_upto = NULL
+                WHERE id = $2 AND user_id = $1 RETURNING true""", user_id, session_id)
+
+    async def load_shared(self, token: str) -> list[dict] | None:
+        """공유한 대화의 질문 · 답변. 없는 링크면 None. (user_id 로 거르지 않는 유일한 읽기 : token 을 아는 것이 권한이다)"""
+        rows = await self.pool.fetch(
+            """SELECT m.role, m.content, (m.meta->>'images')::int AS images
+                 FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
+                WHERE s.share_token = $1 AND m.id <= s.share_upto
+                ORDER BY m.id""", token)
+        return self._messages(rows)
+
+    @staticmethod
+    def _messages(rows) -> list[dict] | None:
         return [{"role": r["role"], "content": r["content"], "images": r["images"] or 0} for r in rows] or None
 
     async def recent_timings(self) -> list[dict]:

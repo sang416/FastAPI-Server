@@ -4,7 +4,7 @@
   휴대폰은 화면을 떠나거나 다른 앱을 띄우면 연결을 끊는다. 연결에 답변 만들기가 묶여 있으면 그때 함께 취소된다.
   → 질문마다 서버 안에서 따로 도는 작업(Job)이 이벤트를 모아 두고, 브라우저는 그것을 '따라 읽는다'.
     끊겼다가 다시 오면 받은 개수(after)를 알려 주고 그 뒤부터 이어 받는다.
-  작업은 '새 대화'(cancel)를 누르거나 서버가 꺼질 때만 멈춘다. 끝까지 만든 답은 화면이 없어도 DB 에 저장된다.
+  작업은 '새 대화'(cancel)를 누르거나, 그 대화를 지우거나, 서버가 꺼질 때만 멈춘다. 끝까지 만든 답은 화면이 없어도 DB 에 저장된다.
   작업은 메모리에만 있으므로 서버가 다시 뜨면 사라진다.
 """
 
@@ -22,7 +22,8 @@ MAX_RUNNING = 3         # 한 사용자가 동시에 만들 수 있는 답변 �
 class Job:
     """답변 하나를 만드는 작업과, 지금까지 나온 이벤트(NDJSON 줄)."""
 
-    def __init__(self, source: AsyncIterator[str]):
+    def __init__(self, source: AsyncIterator[str], session_id: str | None = None):
+        self.session_id = session_id                # 어느 대화의 답변인지
         self.events: list[str] = []
         self.finished_at: float | None = None       # 끝난 시각 (None = 만드는 중)
         self._changed = asyncio.Event()             # 새 이벤트가 생기거나 끝나면 켜진다
@@ -64,7 +65,7 @@ class Jobs:
     def get(self, user_id: str, request_id: str) -> Job | None:
         return self.jobs.get((user_id, request_id))
 
-    def start(self, user_id: str, request_id: str, make_source) -> Job | None:
+    def start(self, user_id: str, request_id: str, make_source, session_id: str | None = None) -> Job | None:
         """작업을 시작한다. 같은 요청이 다시 오면 새로 만들지 않고 있던 것을 돌려준다.
         make_source : 이벤트 줄을 내는 비동기 생성기를 만드는 함수.
         이 사용자가 이미 MAX_RUNNING 개를 만드는 중이면 None."""
@@ -73,12 +74,20 @@ class Jobs:
         self._forget_old()
         if sum(1 for (uid, _), job in self.jobs.items() if uid == user_id and job.finished_at is None) >= MAX_RUNNING:
             return None
-        job = self.jobs[(user_id, request_id)] = Job(make_source())
+        job = self.jobs[(user_id, request_id)] = Job(make_source(), session_id)
         return job
 
     def cancel(self, user_id: str, request_id: str) -> None:
         if job := self.get(user_id, request_id):
             job.task.cancel()
+
+    async def cancel_conversation(self, user_id: str, session_id: str) -> None:
+        """이 대화의 답변을 만드는 중이면 멈추고, 정말 멈출 때까지 기다린다 (대화를 지우기 전에)."""
+        running = [job.task for (uid, _), job in self.jobs.items()
+                   if uid == user_id and job.session_id == session_id and job.finished_at is None]
+        for task in running:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
 
     def _forget_old(self) -> None:
         done = sorted((key for key, job in self.jobs.items() if job.finished_at is not None),

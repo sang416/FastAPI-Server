@@ -25,13 +25,13 @@ __THEME__
   .ghost{font-size:15px;font-weight:600;color:var(--ink);text-decoration:none;padding:12px 6px}
   .ghost:hover{color:var(--brand)}
 
-  /* 답변 점검 · 추론 과정 보기 강조 */
+  /* 메뉴에서 고르는 기능 강조 : 성경 우선 · 모델 선택 · 답변 점검 · 추론 과정 보기 */
   .pills{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
   .pill{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;background:#fff;border:1.5px solid var(--brand);
         font-size:14.5px;font-weight:700;color:var(--brand);text-decoration:none;box-shadow:0 8px 20px -10px rgba(79,70,229,.5)}
   .check{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--brand);color:#fff;font-size:12px;font-weight:800}
-  .spot{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:32px;scroll-margin-top:88px}
-  .spot article{background:linear-gradient(135deg,var(--brand),#7c3aed);color:#fff;border-radius:26px;padding:30px;
+  .spot{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:32px}
+  .spot article{scroll-margin-top:88px;background:linear-gradient(135deg,var(--brand),#7c3aed);color:#fff;border-radius:26px;padding:30px;
         box-shadow:0 24px 50px -22px rgba(79,70,229,.7);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .25s,box-shadow .25s}
   /* 마우스를 올리거나 누르면 떠오른다. 휴대폰은 누른 카드에 focus 가 남도록 article 에 tabindex 를 달았다 */
   .spot article:hover,.spot article:focus,.spot article:active{transform:translateY(-6px);box-shadow:0 34px 56px -20px rgba(79,70,229,.85);outline:none}
@@ -41,6 +41,7 @@ __THEME__
   .spot p{font-size:15.5px;color:rgba(255,255,255,.92)}
   .demo{margin-top:18px;padding:13px 15px;border-radius:14px;background:#fff;color:var(--sub);font-size:13.5px}
   .demo b{color:var(--brand)}
+  .spot .fine{margin-top:14px;font-size:13px;color:rgba(255,255,255,.8)}
 
   /* 채팅 목업 */
   .mock{position:relative;background:var(--card);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
@@ -112,10 +113,12 @@ __THEME__
     <div>
       <div class="badge"><i></i>무료 · 개인 운영 · 국산 AI 챗봇</div>
       <h1><span>홈 챗봇</span></h1>
-      <p class="lead">문서를 읽고, 웹을 검색하고, 지난 대화를 기억해 질문에 답하는 AI 챗봇입니다. AI 모델은 운영자의 컴퓨터에서 직접 실행하며, 외부 AI 업체에 질문을 보내지 않습니다.</p>
+      <p class="lead">성경에서 구절을 찾아 답하고, 문서와 웹을 읽고, 지난 대화를 기억하는 AI 챗봇입니다. 대화할 AI 모델도 직접 고를 수 있습니다. AI 모델은 운영자의 컴퓨터에서 직접 실행하며, 외부 AI 업체에 질문을 보내지 않습니다.</p>
       <div class="pills">
-        <a class="pill" href="#trust"><span class="check">✓</span>답변 점검</a>
-        <a class="pill" href="#trust"><span class="check">✓</span>추론 과정 보기</a>
+        <a class="pill" href="#bible"><span class="check">✓</span>성경 우선 검색</a>
+        <a class="pill" href="#models"><span class="check">✓</span>AI 모델 선택</a>
+        <a class="pill" href="#review"><span class="check">✓</span>답변 점검</a>
+        <a class="pill" href="#thinking"><span class="check">✓</span>추론 과정 보기</a>
       </div>
       <div class="cta">
         <a class="gbtn lg" href="__LOGIN_URL__">
@@ -129,37 +132,55 @@ __THEME__
 
     <div class="mock" aria-hidden="true">
       <div class="mock-top"><img src="__LOGO_URL__" alt=""><b>홈 챗봇</b><small>● 온라인</small></div>
-      <div class="msg me">이번 주말 날씨 알려줘</div>
-      <div class="msg bot">토요일은 맑고, 일요일 오후부터 비 소식이 있어요.<br><em>🔗 출처 2개</em></div>
+      <div class="msg me">/bible 원수를 사랑하라는 말씀</div>
+      <div class="msg bot">“나는 너희에게 이르노니 너희 원수를 사랑하며 너희를 핍박하는 자를 위하여 기도하라”<br><em>📖 마태복음 5:44 · 개역한글</em></div>
       <div class="msg me">음력 1월 1일은 양력으로 언제야?</div>
       <div class="msg bot typing"><span></span><span></span><span></span></div>
     </div>
   </div>
+
+  <!-- 메뉴에서 고르는 기능 (이름은 채팅 화면의 메뉴와 같게 둔다) -->
+  <section id="options">
+    <p class="eyebrow">Options</p>
+    <h2>필요한 기능을 골라 쓰세요</h2>
+    <p class="desc">로그인한 뒤 왼쪽 위 MENU를 누르면 옵션과 모델을 고를 수 있습니다.</p>
+    <div class="spot">
+      <article tabindex="0" id="bible">
+        <h3><span class="check">✓</span>성경 우선 검색</h3>
+        <p>개역한글 성경 31,103절에서 먼저 찾아, 구절을 장절과 함께 인용해 답합니다. 장절이나 낱말은 물론, 정확한 표현이 기억나지 않아도 뜻이 비슷한 구절을 찾습니다.</p>
+        <div class="demo"><b>옵션 › 성경 우선</b>을 켜면 모든 질문에서 성경부터 찾습니다.<br><b>/bible</b> 염려하지 말라는 말씀 : 이 질문만 성경에서 찾습니다.<br><b>요한복음 3:16</b> : 장절만 적어도 본문을 찾습니다.</div>
+      </article>
+      <article tabindex="0" id="models">
+        <h3><span class="check">✓</span>AI 모델 선택</h3>
+        <p>운영자의 컴퓨터에 설치한 오픈소스 AI 모델 가운데 하나를 골라 대화합니다. 기본 모델 말고도, 답변 거절을 줄인 Uncensored 모델을 고를 수 있습니다.</p>
+        <!-- 설치한 모델이 바뀌면 여기도 고친다 (ollama list) -->
+        <div class="demo"><b>기본</b> Qwen4 35B<br><b>Uncensored</b> Qwen4 35B · Qwen3.8 27B<br><b>가벼운 모델</b> DeepSeek V4.1 Flash 9B</div>
+        <p class="fine">Uncensored 모델은 부정확하거나 불쾌한 내용을 걸러 내지 않을 수 있습니다. 어떤 모델을 쓰든 <a href="/terms">서비스 약관</a>을 지켜 주세요.</p>
+      </article>
+      <article tabindex="0" id="review">
+        <h3><span class="check">✓</span>답변 점검</h3>
+        <p>답을 내놓기 전에 AI가 질문과 검색 결과에 맞는지 한 번 더 확인하고, 고칠 점이 있으면 다시 씁니다. 시간은 조금 더 걸립니다.</p>
+        <div class="demo"><b>점검</b> 통과: 질문 · 도구 결과와 어긋나는 점이 없습니다.</div>
+      </article>
+      <article tabindex="0" id="thinking">
+        <h3><span class="check">✓</span>추론 과정 보기</h3>
+        <p>AI가 답에 이르기까지 어떻게 생각했는지 펼쳐 볼 수 있습니다. 답만 믿지 않고 근거를 따라가 보세요.</p>
+        <div class="demo"><b>▼ 추론 과정</b><br>날짜를 물었으니 음력을 양력으로 바꾸는 도구를 써야겠다…</div>
+      </article>
+    </div>
+  </section>
 
   <!-- 기능 -->
   <section id="features">
     <p class="eyebrow">Features</p>
     <h2>홈 챗봇은 무엇을 하나요?</h2>
     <p class="desc">홈 챗봇은 일상과 공부에서 생기는 질문을 대화로 풀 수 있게 돕는 개인 운영 서비스입니다.</p>
-    <div class="spot" id="trust">
-      <article tabindex="0">
-        <h3><span class="check">✓</span>답변 점검</h3>
-        <p>답을 내놓기 전에 AI가 질문과 검색 결과에 맞는지 한 번 더 확인하고, 고칠 점이 있으면 다시 씁니다. 시간은 조금 더 걸립니다.</p>
-        <div class="demo"><b>점검</b> 통과: 질문 · 도구 결과와 어긋나는 점이 없습니다.</div>
-      </article>
-      <article tabindex="0">
-        <h3><span class="check">✓</span>추론 과정 보기</h3>
-        <p>AI가 답에 이르기까지 어떻게 생각했는지 펼쳐 볼 수 있습니다. 답만 믿지 않고 근거를 따라가 보세요.</p>
-        <div class="demo"><b>▼ 추론 과정</b><br>날짜를 물었으니 음력을 양력으로 바꾸는 도구를 써야겠다…</div>
-      </article>
-    </div>
-
     <div class="grid">
       <div class="card"><div class="ic" style="background:#eef2ff">💬</div><h3>질문과 답변</h3><p>궁금한 것을 한국어로 묻고 답을 받습니다.</p></div>
       <div class="card"><div class="ic" style="background:#ecfeff">📄</div><h3>문서와 이미지</h3><p>PDF, DOCX, PPTX, XLSX, TXT, JSON, MD 문서와 사진을 올리고 내용을 묻습니다.</p></div>
       <div class="card"><div class="ic" style="background:#f0fdf4">🌐</div><h3>웹 검색</h3><p>최신 정보가 필요하면 웹에서 찾아 출처와 함께 답합니다.</p></div>
-      <div class="card"><div class="ic" style="background:#fff7ed">📝</div><h3>노트</h3><p>정리한 내용을 노트로 저장하고 다시 불러옵니다.</p></div>
-      <div class="card"><div class="ic" style="background:#fdf2f8">🕘</div><h3>이전 대화</h3><p>예전에 나눈 대화를 찾아 이어서 답합니다.</p></div>
+      <div class="card"><div class="ic" style="background:#fff7ed">📝</div><h3>노트와 파일</h3><p>정리한 내용을 노트로 저장하거나 HTML 파일로 만들어 내려받습니다.</p></div>
+      <div class="card"><div class="ic" style="background:#fdf2f8">🕘</div><h3>대화이력</h3><p>지난 대화를 다시 열어 이어서 묻고, 고정하거나 링크로 공유합니다.</p></div>
       <div class="card"><div class="ic" style="background:#f5f3ff">📅</div><h3>날짜 계산</h3><p>양력과 음력 날짜를 서로 바꿉니다.</p></div>
     </div>
     <p class="warn">⚠️ AI 답변은 틀릴 수 있으니 중요한 내용은 직접 확인하세요.</p>

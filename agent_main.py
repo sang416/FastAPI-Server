@@ -39,6 +39,8 @@
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 HTML 파일 내려받기
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
+  /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
+  GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 (화면이 1초마다 부른다)
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
@@ -89,19 +91,19 @@ import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AwareDatetime
 
 from chatbot import auth, google_login, models
 from chatbot.access_log import AccessLog, close_log, open_log
 from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
 from chatbot.database import db
+from chatbot.history import router as history_router
 from chatbot.jobs import Job, jobs
 from chatbot.latex import macros as math_macros
 from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
-from chatbot.public_pages import home_page, logo_url, router as public_router
+from chatbot.public_pages import home_page, logo_url, router as public_router, static_version
 from chatbot.schema import ChatRequest
 from chatbot.stream import with_heartbeat
 from chatbot.thermal import thermal
@@ -111,7 +113,6 @@ from config import BASE_DIR, CONFIG, TOOL_SEP, user_folder
 OLLAMA = CONFIG.ollama
 UPLOAD = CONFIG.upload
 STATIC_DIR = BASE_DIR / "static"
-HISTORY_PAGE = 50      # 대화이력을 한 번에 몇 개씩 보낼지
 RELOAD_WAIT_SEC = 10   # 서버가 다시 뜰 때, 답변 중인 요청 · 작업을 기다리는 최대 시간
 
 add_time_to_uvicorn_logs()
@@ -141,6 +142,7 @@ app.middleware("http")(auth.require_login)           # 모든 요청이 로그�
 app.add_middleware(AccessLog)                        # 접속 기록 (나중에 더한 것이 바깥 → 막힌 요청도 남는다)
 app.include_router(auth.router)                      # /login · /logout
 app.include_router(google_login.router)              # /auth/google/...
+app.include_router(history_router)                   # /api/history · /share/...
 app.include_router(public_router)                    # /privacy · /terms · /logo.png
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style.css · js/
 
@@ -152,12 +154,10 @@ def render_index() -> str:
     """static/index.html 의 자리표시자를 채운다.
       __MODEL__    → 모델 이름
       __LOGO_URL__ → 로고 주소
-      __VERSION__  → static/ 파일 중 가장 최근 수정 시각
-                    (파일을 고치면 주소의 ?v= 가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
+      __VERSION__  → static/ 파일 중 가장 최근 수정 시각 (public_pages.py 의 static_version)
     요청마다 파일을 읽으므로 화면 파일을 고치면 서버 재시작 없이 새로고침만으로 반영된다."""
-    version = int(max(f.stat().st_mtime for f in STATIC_DIR.rglob("*") if f.is_file()))
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    for name, value in {"MODEL": OLLAMA.model, "LOGO_URL": logo_url(), "VERSION": str(version)}.items():
+    for name, value in {"MODEL": OLLAMA.model, "LOGO_URL": logo_url(), "VERSION": static_version()}.items():
         html = html.replace(f"__{name}__", value)
     return html
 
@@ -197,7 +197,7 @@ async def chat(req: ChatRequest, user: User = Depends(current_user)):
     """답변 작업을 시작하고 따라 읽는다. 연결이 끊겨도 작업은 계속된다 (chatbot/jobs.py)."""
     if not await models.is_usable(req.model):
         raise HTTPException(400, "지금 쓸 수 없는 모델입니다. 페이지를 새로고침한 뒤 다시 골라 주세요.")
-    job = jobs.start(user.id, req.request_id or uuid4().hex, lambda: stream_agent(req, user.id))
+    job = jobs.start(user.id, req.request_id or uuid4().hex, lambda: stream_agent(req, user.id), req.session_id)
     if job is None:
         raise HTTPException(429, "이전 답변을 아직 만드는 중입니다. 잠시 뒤에 다시 보내 주세요.")
     return follow_response(job)
@@ -248,26 +248,6 @@ async def download_file(name: str, user: User = Depends(current_user)):
 @app.get("/api/db/status")
 async def db_status(user: User = Depends(current_user)):
     return await db.status(user.id)
-
-
-def require_db() -> None:
-    if not db.available:
-        raise HTTPException(503, "DB 에 연결되지 않아 대화이력을 볼 수 없습니다.")
-
-
-@app.get("/api/history", dependencies=[Depends(require_db)])
-async def history_list(before: AwareDatetime | None = None, user: User = Depends(current_user)):
-    """대화이력 한 쪽 (최근 순). more 가 참이면 마지막 대화의 updated_at 을 before 로 다시 부른다."""
-    rows = await db.list_sessions(user.id, before, HISTORY_PAGE + 1)     # 하나 더 읽어 다음 쪽이 있는지 안다
-    return {"sessions": rows[:HISTORY_PAGE], "more": len(rows) > HISTORY_PAGE}
-
-
-@app.get("/api/history/{session_id}", dependencies=[Depends(require_db)])
-async def history_open(session_id: str, user: User = Depends(current_user)):
-    messages = await db.load_session(user.id, session_id)
-    if messages is None:
-        raise HTTPException(404, "대화를 찾을 수 없습니다.")
-    return {"messages": messages}
 
 
 @app.get("/api/thermal")

@@ -80,7 +80,10 @@
     </div>
 
     <div id="historyView" hidden>
-      <button id="historyBack" class="item" type="button" title="메뉴로 돌아가기">대화이력</button>
+      <div id="historyTop">                                   <!-- 목록을 내려도 위에 남는다 -->
+        <button id="historyBack" class="item" type="button" title="메뉴로 돌아가기">대화이력</button>
+        <div id="historyPinned" aria-label="고정한 대화" role="group"></div>
+      </div>
       <div id="historyList"></div>
     </div>
   </nav>
@@ -109,6 +112,14 @@
   </div>   <!-- #talk -->
   </div>   <!-- #main -->
 
+  <!-- 대화이력 한 줄의 추가 메뉴 · 화면 아래 안내 (js/history_menu.js) -->
+  <dialog id="historyMenu" aria-label="대화 추가 메뉴">
+    <button type="button" data-do="pin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg><span>고정</span></button>
+    <button type="button" data-do="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8"/></svg><span>공유</span></button>
+    <button type="button" data-do="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg><span>삭제</span></button>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+
   <!-- 이 앱의 동작 (DOM 이 다 만들어진 뒤 실행되도록 body 맨 끝에 둔다) -->
   <script src="/static/js/state.js?v=__VERSION__"></script>
   <script src="/static/js/bubbles.js?v=__VERSION__"></script>
@@ -120,6 +131,7 @@
   <script src="/static/js/models.js?v=__VERSION__"></script>
   <script src="/static/js/menu.js?v=__VERSION__"></script>
   <script src="/static/js/history.js?v=__VERSION__"></script>
+  <script src="/static/js/history_menu.js?v=__VERSION__"></script>
   <script src="/static/js/app.js?v=__VERSION__"></script>
   <script src="/static/js/thermal.js?v=__VERSION__"></script>
 </body>
