@@ -39,7 +39,7 @@
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 HTML 파일 내려받기
   GET  /api/db/status  첫 화면에 보여 줄 DB 상태
-  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 (화면이 1초마다 부른다)
+  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 (화면이 1초마다 부른다)
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃

@@ -1,9 +1,9 @@
 /* =====================================================================
-   컴퓨터 온도 · 팬 속도 : 메뉴의 "서버정보"
+   컴퓨터 온도 · 팬 속도 · 소비전력 : 메뉴의 "서버정보"
    ---------------------------------------------------------------------
    처음에는 접혀 있다. 누르면 펼치고, 다시 누를 때까지 펼친 채로 둔다 (펼치고 접는 것은 menu.js).
    메뉴가 열려 있고 이 칸이 펼쳐져 실제로 보이는 동안에만 1초마다 GET /api/thermal 을 불러 값을 바꾼다.
-   응답 { available, cpu_max, gpu_max, fan_rpm }  — 아직 모르는 값은 null → "--"
+   응답 { available, cpu_max, gpu_max, fan_rpm, power_w }  — 아직 모르는 값은 null → "--"
    화면이 안 보이는 동안(다른 탭 · 다른 앱)에도 묻지 않는다.
    ===================================================================== */
 const THERMAL_MS = 1000;
@@ -23,11 +23,12 @@ function whenThermalShown() {
   });
 }
 
-function showThermal({ cpu_max, gpu_max, fan_rpm }) {
+function showThermal({ cpu_max, gpu_max, fan_rpm, power_w }) {
   const text = (value, digits) => (value == null ? "--" : value.toFixed(digits));
   document.getElementById("cpuMax").textContent = text(cpu_max, 1);
   document.getElementById("gpuMax").textContent = text(gpu_max, 1);
   document.getElementById("fanRpm").textContent = text(fan_rpm, 0);
+  document.getElementById("powerW").textContent = text(power_w, 1);
 }
 
 async function watchThermal() {

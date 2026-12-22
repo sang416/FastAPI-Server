@@ -79,12 +79,17 @@ header {
   padding: 10px;
   background: rgba(255, 255, 255, .6);
   border-right: 1px solid var(--border);
+  animation: menu-push .4s ease-out;         /* hidden 이 풀릴 때마다 처음부터 : 왼쪽에서 서서히 나온다 */
 }
+@keyframes menu-push  { from { margin-left: -280px; } }                /* 넓은 화면 : 대화를 밀면서 */
+@keyframes menu-slide { from { transform: translateX(-100%); } }       /* 휴대폰 : 대화 위로 */
+@keyframes shade-in   { from { opacity: 0; } }
 #menuShade { display: none; }
 @media (max-width: 760px) {                  /* 휴대폰 : 대화를 밀지 않고 위에 겹친다 (너비는 menu.js 의 phoneSize 와 같게) */
-  #menu { position: absolute; inset: 0 auto 0 0; z-index: 2; width: min(78vw, 300px); background: var(--bg); }
-  #menuShade { display: block; position: absolute; inset: 0; z-index: 1; background: rgba(15, 18, 34, .35); }
+  #menu { position: absolute; inset: 0 auto 0 0; z-index: 2; width: min(78vw, 300px); background: var(--bg); animation-name: menu-slide; }
+  #menuShade { display: block; position: absolute; inset: 0; z-index: 1; background: rgba(15, 18, 34, .35); animation: shade-in .4s ease-out; }
 }
+@media (prefers-reduced-motion: reduce) { #menu, #menuShade { animation: none; } }   /* 기기에서 '동작 줄이기'를 켠 사람 */
 
 /* 메뉴 글씨 한 줄 */
 #menu button { font: inherit; text-align: left; color: var(--ink); background: none; border: none; cursor: pointer; }
@@ -132,7 +137,7 @@ header {
 /* ===== 4. 대화 영역 · 첫 화면 ===== */
 #chat  { flex: 1 1 0; overflow-y: auto; padding: 20px; }   /* 남은 높이를 모두 차지, 넘치면 스크롤 */
 #chat  { position: relative; }               /* 수식(KaTeX)의 숨은 글이 대화 영역 밖으로 나가 페이지 전체에 스크롤이 생기지 않게 */
-.empty { text-align: center; color: var(--text-sub); margin-top: 15vh; }   /* 첫 화면 안내 */
+.empty { text-align: center; text-wrap: balance; color: var(--text-sub); margin-top: 15vh; }   /* 첫 화면 안내. balance : 줄이 넘치면 두 줄의 길이를 비슷하게 */
 
 /* 첫 화면의 스위치 카드 (예: '이전 대화 기록 (PostgreSQL)') */
 .switch-card {

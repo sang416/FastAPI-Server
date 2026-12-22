@@ -18,7 +18,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - **답변 점검**: 답을 내기 전에 질문, 도구 결과와 맞는지 모델이 한 번 더 확인합니다(선택).
 - **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
 - **모델 고르기**: Ollama에 설치된 모델 가운데 하나를 메뉴에서 골라 대화합니다. 기본값은 `config.json`의 `ollama.model`입니다.
-- **컴퓨터 상태 표시**: CPU와 GPU의 최고 온도, 팬 속도를 메뉴의 서버정보에서 1초마다 보여 줍니다(Apple Silicon 맥에 `macmon`이 있을 때).
+- **컴퓨터 상태 표시**: CPU와 GPU의 최고 온도, 팬 속도, 소비전력을 메뉴의 서버정보에서 1초마다 보여 줍니다(Apple Silicon 맥에 `macmon`이 있을 때).
 - 실시간 답변, 추론 과정 보기, 마크다운과 수식 표시, 답변의 경과 시간과 예상 시간 표시
 
 ## 준비물
@@ -26,7 +26,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - Python 3.12 (이 버전에서 확인했습니다)
 - [Ollama](https://ollama.com)와 **도구 호출(tools)을 지원하는 모델**
 - PostgreSQL (선택). 없어도 실행되지만 대화 저장과 이전 대화 참조가 꺼집니다.
-- [macmon](https://github.com/vladkens/macmon) (선택, `brew install macmon`). 없으면 온도와 팬 속도가 표시되지 않습니다.
+- [macmon](https://github.com/vladkens/macmon) (선택, `brew install macmon`). 없으면 온도, 팬 속도, 소비전력이 표시되지 않습니다.
 
 ## 설치와 실행
 

@@ -1,10 +1,12 @@
 """
-이 컴퓨터의 온도 · 팬 속도 (Apple Silicon 맥 전용, macmon 사용 : brew install macmon)
+이 컴퓨터의 온도 · 팬 속도 · 소비전력 (Apple Silicon 맥 전용, macmon 사용 : brew install macmon)
 
 - 화면이 1초마다 GET /api/thermal 을 부른다 (static/js/thermal.js).
 - macmon 은 보는 사람이 몇 명이든 하나만 실행하고, 아무도 묻지 않으면 IDLE_SEC 초 뒤에 끈다.
-- 온도는 최근 WINDOW_SEC 초 동안의 최고값, 팬은 지금 속도.
+- 온도는 최근 WINDOW_SEC 초 동안의 최고값, 팬 속도와 소비전력은 지금 값.
   macmon 은 코어마다의 온도가 아니라 '코어 센서들의 평균'을 주므로, 그 평균값의 최고값이다.
+- 소비전력은 컴퓨터 전체가 전원에서 받는 전력(dc_in_power)이다. macmon 의 sys_power 는 같은 값을 1초 늦게 주고,
+  all_power 는 칩만 잰 값이라 쓰지 않는다. 배터리로 쓰는 맥처럼 dc_in_power 가 없으면 sys_power 로 대신한다.
 """
 
 import asyncio
@@ -25,17 +27,18 @@ def number(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def parse(sample: dict) -> tuple[float | None, float | None, float | None]:
-    """macmon 의 JSON 한 줄 → (CPU 온도, GPU 온도, 팬 속도). 없는 값은 None. 팬이 여럿이면 가장 빠른 것."""
+def parse(sample: dict) -> tuple[float | None, float | None, float | None, float | None]:
+    """macmon 의 JSON 한 줄 → (CPU 온도, GPU 온도, 팬 속도, 소비전력 W). 없는 값은 None. 팬이 여럿이면 가장 빠른 것."""
     temp = sample.get("temp") or {}
     cpu, gpu = number(temp.get("cpu_temp_avg")), number(temp.get("gpu_temp_avg"))
     speeds = [rpm for fan in sample.get("fans") or [] if (rpm := number(fan.get("rpm"))) is not None]
-    return cpu or None, gpu or None, max(speeds, default=None)     # 온도 0 은 센서를 못 읽은 것
+    power = number(sample.get("dc_in_power")) or number(sample.get("sys_power"))
+    return cpu or None, gpu or None, max(speeds, default=None), power or None     # 온도 · 전력 0 은 센서를 못 읽은 것
 
 
 class Thermal:
     def __init__(self):
-        self.samples: deque = deque(maxlen=WINDOW_SEC * 2)         # (시각, CPU, GPU, 팬)
+        self.samples: deque = deque(maxlen=WINDOW_SEC * 2)         # (시각, CPU, GPU, 팬, 전력)
         self.task: asyncio.Task | None = None
         self.asked_at = 0.0
         self.retry_at = 0.0
@@ -48,11 +51,11 @@ class Thermal:
             self.task = asyncio.create_task(self.watch())
         recent = [s for s in self.samples if now - s[0] <= WINDOW_SEC]
         if not recent or now - recent[-1][0] > STALE_SEC:
-            return {"available": self.installed, "cpu_max": None, "gpu_max": None, "fan_rpm": None}
+            return {"available": self.installed, "cpu_max": None, "gpu_max": None, "fan_rpm": None, "power_w": None}
         return {"available": True,
                 "cpu_max": max((s[1] for s in recent if s[1] is not None), default=None),
                 "gpu_max": max((s[2] for s in recent if s[2] is not None), default=None),
-                "fan_rpm": recent[-1][3]}
+                "fan_rpm": recent[-1][3], "power_w": recent[-1][4]}
 
     async def watch(self) -> None:
         """macmon 을 켜고, 보는 사람이 있는 동안 값을 모은다."""
