@@ -1,33 +1,25 @@
 /* =====================================================================
-   컴퓨터 온도 · 팬 속도 : 도구 막대 왼쪽의 "Server 정보" 단추
+   컴퓨터 온도 · 팬 속도 : 메뉴의 "서버정보"
    ---------------------------------------------------------------------
-   처음에는 접혀 있다. 단추를 누르면 펼치고, 다시 누를 때까지 계속 보인다.
-   펼쳐 있는 동안에만 1초마다 GET /api/thermal 을 불러 값을 바꾼다.
+   처음에는 접혀 있다. 누르면 펼치고, 다시 누를 때까지 펼친 채로 둔다 (펼치고 접는 것은 menu.js).
+   메뉴가 열려 있고 이 칸이 펼쳐져 실제로 보이는 동안에만 1초마다 GET /api/thermal 을 불러 값을 바꾼다.
    응답 { available, cpu_max, gpu_max, fan_rpm }  — 아직 모르는 값은 null → "--"
    화면이 안 보이는 동안(다른 탭 · 다른 앱)에도 묻지 않는다.
    ===================================================================== */
 const THERMAL_MS = 1000;
 const thermalBox = document.getElementById("thermal");
-const thermalToggle = document.getElementById("thermalToggle");
 const thermalValues = document.getElementById("thermalValues");
-let wakeThermal = null;                          // 접혀 있는 동안 기다리는 watchThermal 을 깨우는 함수
 
-function thermalOpen() {
-  return thermalToggle.getAttribute("aria-expanded") === "true";
-}
-
-thermalToggle.addEventListener("click", () => {
-  const open = !thermalOpen();
-  thermalToggle.setAttribute("aria-expanded", String(open));
-  thermalValues.hidden = !open;
-  if (open && wakeThermal) wakeThermal();
-});
-
-/** 펼쳐질 때까지 기다린다. */
-function whenThermalOpen() {
-  if (thermalOpen()) return Promise.resolve();
+/** 값이 화면에 보일 때까지 기다린다 (메뉴가 닫혔거나 접혔거나 대화이력을 보는 중이면 안 보인다). */
+function whenThermalShown() {
   return new Promise((resolve) => {
-    wakeThermal = () => { wakeThermal = null; resolve(); };
+    const check = () => {
+      if (!thermalValues.getClientRects().length) return;
+      document.removeEventListener("menuchange", check);
+      resolve();
+    };
+    document.addEventListener("menuchange", check);
+    check();
   });
 }
 
@@ -40,7 +32,7 @@ function showThermal({ cpu_max, gpu_max, fan_rpm }) {
 
 async function watchThermal() {
   while (true) {
-    await whenThermalOpen();
+    await whenThermalShown();
     await whenVisible();                         // app.js
     const startedAt = Date.now();
     try {

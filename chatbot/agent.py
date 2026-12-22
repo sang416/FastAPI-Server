@@ -32,6 +32,7 @@ import httpx
 from chatbot import models, ollama
 from chatbot.database import db
 from chatbot.foreign import remove_foreign, stray_lines
+from chatbot.latex import fix_math
 from chatbot.log import log
 from chatbot.mcp_hub import hub
 from chatbot.ollama import OllamaError
@@ -39,7 +40,7 @@ from chatbot.prompts import build_system_prompt, render_prompt
 from chatbot.review import check_answer, check_enabled
 from chatbot.schema import ChatRequest
 from chatbot.stream import to_ndjson
-from chatbot.timing import expected_seconds, timing_conditions
+from chatbot.timing import expectation, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
 from config import CONFIG, tool_full_name
 from mcp_servers.bible_text import find_refs
@@ -100,8 +101,8 @@ class AgentTurn:
         if self.bible_query == "":
             yield {"error": f"{BIBLE.prefix} 뒤에 질문을 써 주세요. 예) {BIBLE.prefix} 원수를 사랑하라는 말씀은 어디에 있나요?"}
             return
-        if expected := expected_seconds(await db.recent_timings(), self.timing):
-            yield {"expected_seconds": expected}
+        if expected := expectation(await db.recent_timings(), self.timing):
+            yield expected
         self.system = await build_system_prompt(self.req, self.user_id)
         if calls := self.bible_first_calls():
             async for event in self.run_bible_first(calls):
@@ -252,8 +253,12 @@ class AgentTurn:
             answer = self.draft
             yield {"notice": "고친 답변을 받지 못해 처음 답변을 보여 줍니다."}
             yield {"content": answer}
-        if found := stray_lines(answer, self.conversation):      # 한국어 답에 섞인 중국어 · 일본어
-            answer = await remove_foreign(self.client, self.model, answer, found)
+        fixed = answer
+        if found := stray_lines(fixed, self.conversation):       # 한국어 답에 섞인 중국어 · 일본어
+            fixed = await remove_foreign(self.client, self.model, fixed, found)
+        fixed = await fix_math(self.client, self.model, fixed)    # KaTeX 가 모르는 명령을 쓴 수식
+        if fixed != answer:
+            answer = fixed
             yield {"replace": answer}
         saved = False
         if answer.strip():

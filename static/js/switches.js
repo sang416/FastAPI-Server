@@ -2,8 +2,8 @@
    스위치 · 첫 화면
    ---------------------------------------------------------------------
    CFG.switches 의 각 스위치를
-     placement "toolbar" → 헤더의 체크박스 (+ 슬라이더)
-     placement "welcome" → 첫 화면 카드의 체크박스 + 도구 막대 오른쪽의 켜짐/끔 배지
+     placement "toolbar" → 메뉴 › 옵션의 체크박스 (+ 슬라이더)
+     placement "welcome" → 첫 화면 카드의 체크박스 + 메뉴 › 옵션의 켜짐/끔 배지
    로 그린다.  available=false (서버 연결 실패 · DB 없음) 면 끈 채로 막아 둔다.
    ===================================================================== */
 
@@ -43,7 +43,7 @@ function sliderText(sw) {
   return sw.slider.label.replace("{n}", sliderVal[sw.id]);
 }
 
-/** 스위치 하나의 체크박스 + 글. 헤더와 첫 화면 카드가 함께 쓴다. */
+/** 스위치 하나의 체크박스 + 글. 메뉴와 첫 화면 카드가 함께 쓴다. */
 function makeSwitchLabel(sw, text) {
   const label = document.createElement("label");
   const box = document.createElement("input");
@@ -55,7 +55,7 @@ function makeSwitchLabel(sw, text) {
   return label;
 }
 
-/** 헤더의 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
+/** 메뉴의 체크박스 하나 (+ 슬라이더가 있으면 그 뒤에). */
 function makeToolbarSwitch(sw) {
   const group = document.createElement("span");
   group.className = "switch-group";
@@ -87,7 +87,7 @@ function makeToolbarSwitch(sw) {
   return group;
 }
 
-/** 헤더의 toolbar 스위치들 + 도구 막대 오른쪽의 welcome 스위치 배지. */
+/** 메뉴 › 옵션의 toolbar 스위치들 + welcome 스위치 배지. */
 function renderToolbar() {
   toolbarSwitches.innerHTML = "";
   badges.innerHTML = "";
@@ -145,7 +145,7 @@ function renderWelcome(message) {
   const lines = [
     message,
     '예) "지금 몇 시야?" · "RAG 개념을 정리해서 rag-basics.md 로 저장해 줘"',
-    '/bible 로 시작하거나 성경 우선을 켜면 성경(개역한글)에서 먼저 찾아 답합니다. 예) "/bible 원수를 사랑하라는 말씀" · "요한복음 3:16 풀이"',
+    '/bible 로 시작하거나 메뉴 › 옵션에서 성경 우선을 켜면 성경(개역한글)에서 먼저 찾아 답합니다. 예) "/bible 원수를 사랑하라는 말씀" · "요한복음 3:16 풀이"',
     "+ 버튼: 이미지 · " + CFG.doc_ext.map((e) => e.slice(1).toUpperCase()).join(" · ")
       + " 첨부 · Enter: 전송 · Shift+Enter: 줄바꿈",
   ];

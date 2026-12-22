@@ -242,22 +242,51 @@ function clockText(seconds) {
   return two(Math.floor(cs / 6000)) + ":" + two(Math.floor(cs / 100) % 60) + ":" + two(cs % 100);
 }
 
-/** 답변을 기다리는 동안 답변 칸 아래에서 흐르는 시계 : "경과 00:03:27 / 예상 00:12:50".
- *  답변이 끝나면 stop() 으로 지우고, 그 자리에 addMeta 의 정보 한 줄이 들어간다.
- *  expected 는 서버가 알려 줄 때까지(또는 참고할 지난 기록이 없으면) "--:--:--" 로 둔다. */
+/** 답변을 기다리는 동안 답변 칸 아래에서 흐르는 시계 : "경과 00:03:27 [■■■■□□]".
+ *  막대 = 경과 ÷ 예상 (예상은 eta.js 의 EtaEstimator 가 시간 · 받은 글자에 따라 고쳐 잡는다).
+ *  예상이 늘어도 막대는 줄지 않고, 경과가 따라잡을 때까지 그 자리에서 기다린다.
+ *  참고할 지난 기록이 없으면 막대에 흐르는 무늬만 보인다. 예상 값은 막대에 마우스를 올리면 보인다.
+ *  답변이 끝나면 stop() 으로 지우고, 그 자리에 addMeta 의 정보 한 줄이 들어간다. */
 function startTimer(bubble, startedAt) {
   const el = document.createElement("div");
   el.className = "meta timer";
+  const clock = document.createElement("span");
+  const bar = document.createElement("span");
+  bar.className = "eta-bar unknown";
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", "예상 시간 대비 경과");
+  const fill = document.createElement("span");
+  bar.appendChild(fill);
+  el.append(clock, bar);
   bubble.appendChild(el);
-  let expected = "--:--:--";
+
+  const eta = new EtaEstimator();
+  let left = null;                               // 화면에 쓰는 '남은 시간' (갑자기 튀지 않게 천천히 따라간다)
+  let filled = 0;                                // 지금 막대 길이 (0~1, 줄지 않는다)
+  let last = 0;
   let frame = 0;
-  function tick() {                              // 화면을 그릴 때마다 (다른 탭을 보는 동안은 저절로 쉰다)
-    el.textContent = "경과 " + clockText((Date.now() - startedAt) / 1000) + " / 예상 " + expected;
+  function tick(now) {                           // 화면을 그릴 때마다 (다른 탭을 보는 동안은 저절로 쉰다)
+    const elapsed = (Date.now() - startedAt) / 1000;
+    clock.textContent = "경과 " + clockText(elapsed);
+    const total = eta.total(elapsed);
+    if (total !== null) {
+      const dt = Math.min(1, ((now || 0) - last) / 1000);
+      const goal = Math.max(0, total - elapsed);
+      left = left === null ? goal : left + (goal - left) * Math.min(1, dt / 0.8);
+      const shown = elapsed + left;
+      filled = Math.max(filled, Math.min(0.98, elapsed / Math.max(shown, 0.1)));   // 끝나기 전에는 꽉 채우지 않는다
+      fill.style.width = (filled * 100).toFixed(1) + "%";
+      bar.classList.remove("unknown");
+      bar.setAttribute("aria-valuenow", Math.round(filled * 100));
+      bar.title = "예상 약 " + clockText(shown) + " · " + eta.basis();
+    }
+    last = now || 0;
     frame = requestAnimationFrame(tick);
   }
   tick();
   return {
-    setExpected(seconds) { expected = clockText(seconds); },
+    setPast(event) { eta.setPast(event); },
+    answerChars(n) { eta.answerChars(n, (Date.now() - startedAt) / 1000); },
     stop() { cancelAnimationFrame(frame); el.remove(); },
   };
 }

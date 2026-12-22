@@ -1,5 +1,5 @@
 """
-고를 수 있는 모델 : Ollama 에 설치된 것 중 대화할 수 있는 모델 (화면 오른쪽 위의 드롭다운)
+고를 수 있는 모델 : Ollama 에 설치된 것 중 대화할 수 있는 모델 (화면 메뉴의 "모델")
 
 - 기본 모델은 config.json 의 ollama.model. 화면을 새로 열면 늘 기본 모델로 시작한다.
 - 고른 모델은 질문마다 요청(ChatRequest.model)에 실려 온다 → 사용자 · 기기마다 따로 고를 수 있다.
@@ -40,7 +40,7 @@ async def installed() -> dict[str, list[str] | None]:
 
 
 async def choices() -> list[str]:
-    """드롭다운에 보일 이름들. 기본 모델이 맨 앞."""
+    """메뉴에 보일 이름들. 기본 모델이 맨 앞."""
     return [OLLAMA.model, *sorted(name for name in await installed() if name != OLLAMA.model)]
 
 

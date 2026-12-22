@@ -1,0 +1,65 @@
+"""틀린 수식 고치기 (chatbot/latex.py)"""
+
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import httpx
+
+from chatbot import latex
+from chatbot.latex import fix_aliases, fix_math, macros, unknown_commands
+
+
+class FindTest(unittest.TestCase):
+    def test_unknown_commands(self):
+        self.assertEqual(unknown_commands(r"\frac{a}{b} + \foo + \mathbb{R} + \bar{x} \foo"), ["foo"])
+        self.assertEqual(unknown_commands(r"a \\ b \\c"), [])                  # \\ 는 줄바꿈이지 명령이 아니다
+        self.assertEqual(unknown_commands(r"\mathF_p"), [])                    # 오타 표에 있는 것은 바꾸면 된다
+        self.assertEqual(unknown_commands(r"\RR", {"RR"}), [])                 # 답변에서 직접 만든 명령
+
+    def test_defined_names(self):
+        self.assertEqual(latex.defined_names(r"\newcommand{\RR}{\mathbb{R}} \def\eps{\varepsilon} \let\phi\varphi"),
+                         {"RR", "eps", "phi"})
+
+    def test_aliases(self):
+        text = r"체 $\mathF_p$ 와 $$\mathbbR^n \to \mathcalO$$ 그리고 코드 `\mathF` 와 글 \mathF"
+        self.assertEqual(fix_aliases(text),
+                         r"체 $\mathbb{F}_p$ 와 $$\mathbb{R}^n \to \mathcal{O}$$ 그리고 코드 `\mathF` 와 글 \mathF")
+        self.assertEqual(macros()["\\mathF"], "\\mathbb{F}")
+        self.assertNotIn("\\mathbb", macros())                                  # 원래 있는 명령은 건드리지 않는다
+
+    def test_known_list_has_common_commands(self):
+        for name in ("frac", "mathbb", "operatorname", "begin", "text", "tilde", "sqrt", "cr", "R", "N", "Z"):
+            self.assertIn(name, latex.KNOWN)
+        self.assertNotIn("mathF", latex.KNOWN)
+
+
+class FixTest(unittest.IsolatedAsyncioTestCase):
+    async def fix(self, answer, replies):
+        ask = AsyncMock(side_effect=replies)
+        with patch("chatbot.latex.ollama.ask", ask):
+            return await fix_math(None, "m", answer), ask
+
+    async def test_nothing_to_fix_does_not_call_model(self):
+        for answer in ("수식 없음", r"$\frac{1}{2}$ 와 $\mathF_p$", "```\n$\\foo$\n```"):
+            fixed, ask = await self.fix(answer, [])
+            ask.assert_not_called()
+        self.assertEqual(fixed, "```\n$\\foo$\n```")
+        self.assertEqual((await self.fix(r"$\mathF_p$", []))[0], r"$\mathbb{F}_p$")
+
+    async def test_model_fixes_only_bad_formulas(self):
+        answer = "앞 $\\frac{1}{2}$ 가운데 $$\n\\foo{x} + 1\n$$ 뒤 $\\barr{y}$"
+        fixed, ask = await self.fix(answer, ["```latex\n\\bar{x} + 1\n```", "$\\bar{y}$"])
+        self.assertEqual(fixed, "앞 $\\frac{1}{2}$ 가운데 $$\n\\bar{x} + 1\n$$ 뒤 $\\bar{y}$")
+        self.assertEqual(ask.await_count, 2)
+        self.assertIn("\\foo", ask.await_args_list[0].args[2][1]["content"])
+
+    async def test_bad_fix_keeps_original(self):
+        answer = r"$\foo{x}$ 와 $\barr{y}$"
+        for replies in (["\\baz{x}", "아주 길게 늘어놓은 설명입니다. 이 수식은 다음과 같이 고칠 수 있습니다: \\bar{y}"],
+                        [httpx.ConnectError("끊김")]):
+            fixed, _ = await self.fix(answer, replies)
+            self.assertEqual(fixed, answer)
+
+
+if __name__ == "__main__":
+    unittest.main()

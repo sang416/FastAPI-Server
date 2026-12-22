@@ -1,0 +1,149 @@
+/* =====================================================================
+   대화이력 : 메뉴 자리에 지난 대화 목록을 보여 주고, 고른 대화를 연다
+   ---------------------------------------------------------------------
+   GET /api/history?before=시각  { sessions: [{id, title, updated_at}], more }   title = 첫 질문의 앞부분
+   GET /api/history/{id}         { messages: [{role, content, images}] }         images = 붙였던 이미지 수
+   연 대화는 이어서 질문할 수 있다 (같은 대화 id 로 저장된다).
+   ===================================================================== */
+const historyView = document.getElementById("historyView");
+const historyList = document.getElementById("historyList");
+let listTurn = 0;            // 목록을 새로 받을 때마다 1씩 늘린다 → 늦게 온 옛 응답을 버린다
+let openTurn = 0;            // 대화를 열거나 바꿀 때마다 (새 대화 · 질문 전송도) → 늦게 온 대화가 화면을 덮지 않게
+
+/** 메뉴 내용과 대화이력을 맞바꾼다. */
+function showHistory(open) {
+  menuMain.hidden = open;
+  historyView.hidden = !open;
+  document.dispatchEvent(new Event("menuchange"));
+  if (open) loadHistory();
+}
+document.getElementById("historyOpen").addEventListener("click", () => showHistory(true));
+document.getElementById("historyBack").addEventListener("click", () => showHistory(false));
+
+/** 오늘이면 시각, 올해면 월 · 일, 아니면 연도까지 */
+function whenText(iso) {
+  const at = new Date(iso);
+  const now = new Date();
+  if (at.toDateString() === now.toDateString()) {
+    return at.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  }
+  const year = at.getFullYear() === now.getFullYear() ? undefined : "2-digit";
+  return at.toLocaleDateString("ko-KR", { year, month: "numeric", day: "numeric" });
+}
+
+function historyNote(text) {
+  const note = document.createElement("p");
+  note.className = "note-line";
+  note.textContent = text;
+  return note;
+}
+
+/** 목록의 한 줄 : 질문 앞부분(넘치면 …) + 날짜 */
+function makeHistoryItem(session) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "history-item";
+  item.dataset.id = session.id;
+  item.title = session.title;
+  const title = document.createElement("span");
+  title.className = "title";
+  title.textContent = session.title;
+  const when = document.createElement("span");
+  when.className = "when";
+  when.textContent = whenText(session.updated_at);
+  item.append(title, when);
+  item.addEventListener("click", () => openConversation(session.id));
+  return item;
+}
+
+/** 지금 열려 있는 대화를 목록에서 표시한다. */
+function markCurrent() {
+  for (const item of historyList.querySelectorAll(".history-item")) {
+    item.classList.toggle("current", item.dataset.id === sessionId);
+  }
+}
+
+/** 목록을 받는다. before 가 있으면 그보다 오래된 것을 이어 붙인다. */
+async function loadHistory(before) {
+  const turn = ++listTurn;
+  if (!before) historyList.replaceChildren(historyNote("불러오는 중…"));
+  const tail = historyList.lastElementChild;     // "불러오는 중…" 또는 "더 보기" → 받은 것으로 바꾼다
+  let items;
+  try {
+    const res = await fetch("/api/history" + (before ? "?before=" + encodeURIComponent(before) : ""));
+    if (!res.ok) throw new Error(await errorText(res));
+    const { sessions, more } = await res.json();
+    items = sessions.map(makeHistoryItem);
+    if (more) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "history-more";
+      button.textContent = "더 보기";
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        loadHistory(sessions.at(-1).updated_at);
+      });
+      items.push(button);
+    }
+    if (!items.length) items = [historyNote("저장된 대화가 없습니다.")];
+  } catch (e) {
+    items = [historyNote("대화이력을 불러오지 못했습니다: " + e.message)];
+    if (before) {                                // 이어 받기 실패 → 단추를 남겨 다시 누를 수 있게
+      tail.disabled = false;
+      items.push(tail);
+    }
+  }
+  if (turn !== listTurn) return;
+  historyList.querySelectorAll(".note-line").forEach((note) => note !== tail && note.remove());
+  if (tail.isConnected) tail.replaceWith(...items);
+  else historyList.append(...items);
+  markCurrent();
+}
+
+/** 저장된 질문 글 → { text, docs }  (app.js 의 withAttachmentList 가 붙인 첨부 목록을 떼어 낸다) */
+function splitAttachments(content) {
+  const [text, names] = content.split("\n\n" + CFG.attach_mark + "\n");
+  const docs = (names || "").split("\n").map((line) => line.match(/\(원래 이름: (.+)\)$/)).filter(Boolean);
+  return { text, docs: docs.map((m) => ({ original: m[1] })) };
+}
+
+/** 저장된 메시지 하나를 말풍선으로 그린다. */
+function showSavedMessage({ role, content, images }) {
+  if (role === "user") {
+    const { text, docs } = splitAttachments(content);
+    const bubble = addMessage("user", text, [], docs);
+    if (images) {
+      const note = document.createElement("div");
+      note.className = "lost-images";
+      note.textContent = `이미지 ${images}장 (저장되지 않음)`;
+      bubble.prepend(note);
+    }
+  } else {
+    const answer = document.createElement("div");
+    answer.className = "md";
+    answer.innerHTML = renderMarkdown(content);
+    addMessage("assistant", "").appendChild(answer);
+  }
+}
+
+/** 지난 대화를 화면에 열고, 이어서 질문할 수 있게 한다. */
+async function openConversation(id) {
+  if (id === sessionId) return leaveMenu();      // 이미 열려 있다
+  const turn = ++openTurn;
+  let messages;
+  try {
+    const res = await fetch("/api/history/" + encodeURIComponent(id));
+    if (!res.ok) throw new Error(await errorText(res));
+    messages = (await res.json()).messages;
+  } catch (e) {
+    if (turn === openTurn) alert("대화를 열지 못했습니다: " + e.message);
+    return;
+  }
+  if (turn !== openTurn) return;                 // 그새 다른 대화를 골랐거나 질문을 보냈다
+  if (controller && !confirm("답변을 만드는 중입니다. 멈추고 이 대화를 열까요?")) return;
+  switchConversation(id, messages.map(({ role, content }) => ({ role, content })));   // app.js
+  list.replaceChildren();
+  messages.forEach(showSavedMessage);
+  scrollDown();
+  leaveMenu();
+}

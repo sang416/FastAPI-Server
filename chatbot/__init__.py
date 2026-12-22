@@ -24,6 +24,7 @@
   답변 점검               review.py
   '/bible' 질문           agent.py (검색은 mcp_servers/bible.py, 본문 넣기는 mcp_servers/bible_load.py)
   섞인 중국어 고치기       foreign.py
+  틀린 수식 고치기         latex.py (KaTeX 가 아는 명령 목록은 katex_commands.txt)
   대화 저장 · 이전 대화    database.py
   답변 예상 시간          timing.py
   로그인 · 사용자 구분     auth.py · google_login.py

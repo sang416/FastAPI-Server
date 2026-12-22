@@ -21,7 +21,10 @@ function renderMarkdown(src) {
       const tex = d1 ?? d2 ?? i1 ?? i2;
       let html;
       try {
-        html = katex.renderToString(tex.trim(), { displayMode: display, throwOnError: false });
+        // macros : 모델이 자주 틀리는 명령(예: \mathF → \mathbb{F}). 서버(chatbot/latex.py)가 /api/config 로 준다.
+        //          KaTeX 가 \gdef 등으로 이 객체를 고칠 수 있어 매번 새로 복사해 넘긴다.
+        html = katex.renderToString(tex.trim(), { displayMode: display, throwOnError: false,
+                                                  macros: { ...(CFG && CFG.math_macros) } });
       } catch (e) {
         return m;                                   // 렌더 실패 시 원문 유지
       }

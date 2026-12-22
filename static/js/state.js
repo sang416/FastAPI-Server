@@ -12,8 +12,8 @@ const reflectBox = document.getElementById("reflect");          // "답변 점�
 const attachBtn = document.getElementById("attach");            // + 버튼
 const fileInput = document.getElementById("file");              // 숨겨진 파일 선택 창
 const previews  = document.getElementById("previews");          // 첨부 미리보기 영역
-const toolbarSwitches = document.getElementById("toolbarSwitches");  // 헤더의 스위치들 (답변 점검 왼쪽)
-const badges    = document.getElementById("badges");            // 도구 막대 오른쪽 : 켜짐/끔 배지
+const toolbarSwitches = document.getElementById("toolbarSwitches");  // 메뉴 › 옵션의 스위치들 (답변 점검 위)
+const badges    = document.getElementById("badges");            // 메뉴 › 옵션 : 켜짐/끔 배지
 
 
 /* =====================================================================

@@ -11,9 +11,9 @@
                  (파일을 고치면 주소가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다)
   - 색 · 배경 · 글꼴은 홈페이지와 같은 public/theme.css, 나머지 모양은 style.css, 동작은 js/ 에 있다 (파일별 역할은 js/app.js 맨 위).
   - 화면 구성 (위 → 아래)
-      ① 헤더      : 로고 · 앱 이름 · 모델 배지 · 스위치(웹 검색) · 답변 점검 · 추론 과정 보기 · 새 대화 · 로그인한 계정
-      ② 도구 막대  : 컴퓨터 온도 · 팬 속도(js/thermal.js) · 상태 배지 · 모델 고르기(js/models.js)
-      ※ 스위치 · 배지는 js/switches.js 가 /api/config 의 스위치 목록(mcp_servers.json)으로 채운다
+      ① 헤더      : 메뉴 단추(MENU) · 로고 · 앱 이름 · 로그아웃
+      ② 메뉴      : 새 대화 · 옵션 · 모델 · 대화이력 · 서버정보 (js/menu.js). 메뉴 단추를 눌러야 보인다
+      ※ 옵션의 스위치는 js/switches.js 가 /api/config 의 스위치 목록(mcp_servers.json)으로 채운다
       ③ 대화 영역  : 말풍선 목록 (대화 전에는 첫 화면 — js/switches.js 의 renderWelcome)
       ④ 입력 폼    : 첨부 미리보기 · + 버튼 · 입력창 · 전송
 -->
@@ -41,37 +41,51 @@
 
   <!-- ① 헤더 -->
   <header>
+    <button id="menuToggle" type="button" aria-expanded="false" aria-controls="menu">
+      <span class="bars" aria-hidden="true"></span>MENU
+    </button>
     <h1 class="logo"><img src="__LOGO_URL__" alt="">홈 챗봇</h1>
-    <span class="model"><span id="modelName">__MODEL__</span> · Ollama · MCP</span>
-    <span class="spacer"></span>
-    <span class="switches" id="toolbarSwitches"></span>   <!-- placement "toolbar" 스위치들 (웹 검색) -->
-    <!-- 답변 점검 : 최종 답 전에 같은 모델이 질문 · 도구 결과와 맞는지 한 번 더 확인 (처음 값은 config.json 의 agent.reflect) -->
-    <label title="답하기 전에 질문 · 도구 결과와 맞는지 한 번 더 확인합니다 (1~2초 더 걸림)"><input type="checkbox" id="reflect"> 답변 점검</label>
-    <label><input type="checkbox" id="think"> 추론 과정 보기</label>
-    <button id="clear" type="button">새 대화</button>
-    <span class="user"><span id="userName"></span><a href="/logout">로그아웃</a></span>
+    <a id="logout" href="/logout">로그아웃</a>
   </header>
 
-  <!-- ② 도구 막대 : 왼쪽 = 컴퓨터 온도 · 팬 속도 (처음엔 접혀 있고, "Server 정보"를 누르면 펼치고 다시 누르면 접는다.
-                     펼쳐 있는 동안만 js/thermal.js 가 1초마다 갱신),
-       오른쪽 = placement "welcome" 스위치의 켜짐/끔 배지 (js/switches.js 의 renderToolbar) · 모델 고르기 (js/models.js) -->
-  <div id="toolbar">
-    <div class="wrap">
-      <span id="thermal">
-        <button type="button" id="thermalToggle" aria-expanded="false" aria-controls="thermalValues"
-                title="눌러서 펼치기 / 접기">Server 정보 <span class="arrow" aria-hidden="true">▸</span></button>
-        <span id="thermalValues" hidden>
-          <span title="최근 10초 동안의 최고값 (CPU 코어 센서 평균 기준)">CPU 최고온도 <b id="cpuMax">--</b>°C</span>
-          <span title="최근 10초 동안의 최고값 (GPU 센서 평균 기준)">GPU 최고온도 <b id="gpuMax">--</b>°C</span>
-          <span title="지금 속도">팬 속도 <b id="fanRpm">--</b> RPM</span>
-        </span>
-      </span>
-      <span class="spacer"></span>
-      <span class="badges" id="badges"></span>
-      <label class="model-pick">모델 <select id="modelSelect"><option>__MODEL__</option></select></label>
-    </div>
-  </div>
+  <div id="main">
+  <!-- ② 메뉴 : 옵션 · 모델 · 서버정보는 바로 아래로 펼쳐지고, 대화이력은 메뉴 내용과 자리를 맞바꾼다 -->
+  <nav id="menu" aria-label="메뉴" hidden>
+    <div id="menuMain">
+      <button id="clear" class="item" type="button">새 대화</button>
 
+      <button id="optionsToggle" class="item" type="button" aria-expanded="false" aria-controls="options">옵션</button>
+      <div id="options" class="section" hidden>
+        <span class="switches" id="toolbarSwitches"></span>   <!-- placement "toolbar" 스위치들 (웹 검색 · 성경 우선) -->
+        <!-- 답변 점검 : 최종 답 전에 같은 모델이 질문 · 도구 결과와 맞는지 한 번 더 확인 (처음 값은 config.json 의 agent.reflect) -->
+        <label title="답하기 전에 질문 · 도구 결과와 맞는지 한 번 더 확인합니다 (1~2초 더 걸림)"><input type="checkbox" id="reflect"> 답변 점검</label>
+        <label><input type="checkbox" id="think"> 추론 과정 보기</label>
+        <span class="badges" id="badges"></span>              <!-- placement "welcome" 스위치의 켜짐/끔 배지 -->
+      </div>
+
+      <button id="modelToggle" class="item" type="button" aria-expanded="false" aria-controls="modelList">모델<small id="modelName">__MODEL__</small></button>
+      <div id="modelList" class="section" hidden></div>
+
+      <button id="historyOpen" class="item" type="button">대화이력</button>
+
+      <div id="thermal">                                      <!-- 온도를 읽을 수 없는 컴퓨터면 js/thermal.js 가 숨긴다 -->
+        <button id="thermalToggle" class="item" type="button" aria-expanded="false" aria-controls="thermalValues">서버정보</button>
+        <div id="thermalValues" class="section" hidden>
+          <span title="최근 10초 동안의 최고값 (CPU 코어 센서 평균 기준)">CPU 최고온도 <b><i id="cpuMax">--</i> °C</b></span>
+          <span title="최근 10초 동안의 최고값 (GPU 센서 평균 기준)">GPU 최고온도 <b><i id="gpuMax">--</i> °C</b></span>
+          <span title="지금 속도">팬 속도 <b><i id="fanRpm">--</i> RPM</b></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="historyView" hidden>
+      <button id="historyBack" class="item" type="button" title="메뉴로 돌아가기">대화이력</button>
+      <div id="historyList"></div>
+    </div>
+  </nav>
+  <div id="menuShade" hidden></div>
+
+  <div id="talk">
   <!-- ③ 대화 영역 : 말풍선이 #list 안에 차례로 쌓인다 -->
   <div id="chat">
     <div class="wrap" id="list"></div>
@@ -91,15 +105,20 @@
       <button id="send" type="submit">전송</button>
     </div>
   </form>
+  </div>   <!-- #talk -->
+  </div>   <!-- #main -->
 
   <!-- 이 앱의 동작 (DOM 이 다 만들어진 뒤 실행되도록 body 맨 끝에 둔다) -->
   <script src="/static/js/state.js?v=__VERSION__"></script>
   <script src="/static/js/bubbles.js?v=__VERSION__"></script>
   <script src="/static/js/markdown.js?v=__VERSION__"></script>
+  <script src="/static/js/eta.js?v=__VERSION__"></script>
   <script src="/static/js/answer.js?v=__VERSION__"></script>
   <script src="/static/js/attachments.js?v=__VERSION__"></script>
   <script src="/static/js/switches.js?v=__VERSION__"></script>
   <script src="/static/js/models.js?v=__VERSION__"></script>
+  <script src="/static/js/menu.js?v=__VERSION__"></script>
+  <script src="/static/js/history.js?v=__VERSION__"></script>
   <script src="/static/js/app.js?v=__VERSION__"></script>
   <script src="/static/js/thermal.js?v=__VERSION__"></script>
 </body>

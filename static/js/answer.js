@@ -45,7 +45,7 @@ class AnswerView {
     this.bubble.appendChild(this.answer);
     this.painter = markdownPainter(this.answer);
     this.startedAt = Date.now();
-    this.timer = startTimer(this.bubble, this.startedAt);   // 답변 칸 아래의 시계 (경과 / 예상)
+    this.timer = startTimer(this.bubble, this.startedAt);   // 답변 칸 아래의 시계 (경과 + 진행 막대)
 
     this.text = "";          // 지금 단계에서 받은 글. 도구를 부르면 그 단계의 '생각'으로 옮겨 가고, 아니면 최종 답변
     this.think = null;       // 지금 단계의 추론 상자 { box, text, node }
@@ -60,7 +60,7 @@ class AnswerView {
 
   /** 서버가 보낸 이벤트 하나를 그린다 (이벤트 모양은 app.js 맨 위). */
   show(event) {
-    if (event.expected_seconds) return this.timer.setExpected(event.expected_seconds);   // 지난 답변들로 어림한 값
+    if (event.past_seconds) return this.timer.setPast(event);   // 비슷한 지난 답변들의 걸린 시간 · 글자 수 분포
     if (event.notice) return this.showNotice(event.notice);
     if (event.error) return this.showFailure(event.error);
     if (event.thinking) this.addThinking(event.thinking);
@@ -107,6 +107,7 @@ class AnswerView {
   addContent(piece) {
     if (!this.text && this.think) this.think.box.open = false;   // 글이 시작되면 추론 상자를 접는다
     this.text += piece;
+    this.timer.answerChars(this.text.length);                    // 받은 글자 수 → 남은 시간 다시 재기
     this.painter.set(this.text);                                 // 바로 그리지 않고 묶어서 그린다
   }
 
@@ -129,6 +130,7 @@ class AnswerView {
       const li = createStepItem(steps, ++this.stepCount, this.text, this.think && this.think.box);
       this.stepItem = { step: call.step, li };
       this.text = "";
+      this.timer.answerChars(0);                 // 이 단계의 글은 답변이 아니었다 → 다음 글부터 다시 잰다
       this.think = null;
     }
     this.toolBox = createToolBox(this.stepItem.li, call);
@@ -155,6 +157,7 @@ class AnswerView {
       this.think = null;
     }
     this.text = "";
+    this.timer.answerChars(0);
     this.setStatus("답변을 고쳐 쓰는 중...");
     this.stepItem = null;
   }

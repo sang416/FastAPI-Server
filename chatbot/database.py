@@ -1,5 +1,5 @@
 """
-대화 기록 DB (PostgreSQL) : 질문 · 답변 저장, 최근 대화 불러오기
+대화 기록 DB (PostgreSQL) : 질문 · 답변 저장, 최근 대화 불러오기, 대화이력 (화면의 메뉴)
 
 모든 대화에는 주인(user_id)이 있고, 읽을 때는 반드시 user_id 로 거른다.
 
@@ -7,6 +7,7 @@ DB 에 연결하지 못해도 챗봇은 동작한다 (저장 · 이전 대화 �
 """
 
 import json
+from datetime import datetime
 
 import asyncpg
 
@@ -147,20 +148,40 @@ class Database:
             return False
         return True
 
+    # ── 대화이력 (화면의 메뉴) ─────────────────────────────────
+    async def list_sessions(self, user_id: str, before: datetime | None, limit: int) -> list[dict]:
+        """이 사용자의 대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
+        before : 이 시각보다 먼저 쓴 대화만 (다음 쪽을 받을 때, 앞쪽 마지막 대화의 updated_at)."""
+        rows = await self.pool.fetch(
+            """SELECT id, title, updated_at FROM chat_sessions
+                WHERE user_id = $1 AND ($2::timestamptz IS NULL OR updated_at < $2)
+                ORDER BY updated_at DESC LIMIT $3""", user_id, before, limit)
+        return [{"id": r["id"], "title": r["title"], "updated_at": r["updated_at"].isoformat()} for r in rows]
+
+    async def load_session(self, user_id: str, session_id: str) -> list[dict] | None:
+        """대화 하나의 질문 · 답변 (오래된 → 최근 순). 없거나 다른 사용자의 대화면 None.
+        images : 질문에 붙였던 이미지 수 (이미지 자체는 저장하지 않는다)."""
+        rows = await self.pool.fetch(
+            """SELECT m.role, m.content, (m.meta->>'images')::int AS images
+                 FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
+                WHERE s.id = $2 AND s.user_id = $1
+                ORDER BY m.id""", user_id, session_id)
+        return [{"role": r["role"], "content": r["content"], "images": r["images"] or 0} for r in rows] or None
+
     async def recent_timings(self) -> list[dict]:
-        """최근 답변들에 걸린 시간과 조건 (최근 → 오래된 순). 예상 시간용이라, 실패하면 빈 목록으로 두고 답변은 계속한다."""
+        """최근 답변들에 걸린 시간 · 글자 수 · 조건 (최근 → 오래된 순). 예상 시간용이라, 실패하면 빈 목록으로 두고 답변은 계속한다."""
         if not self.pool:
             return []
         try:
             rows = await self.pool.fetch(
-                """SELECT (meta->>'seconds')::float AS seconds, meta->>'timing' AS timing
+                """SELECT (meta->>'seconds')::float AS seconds, char_length(content) AS chars, meta->>'timing' AS timing
                      FROM chat_messages
                     WHERE role = 'assistant' AND meta ? 'seconds' AND meta ? 'timing'
                     ORDER BY id DESC LIMIT 200""")
         except Exception as e:
             log(f"[DB] 걸린 시간 읽기 실패: {e!r}")
             return []
-        return [{"seconds": r["seconds"], "timing": json.loads(r["timing"])} for r in rows]
+        return [{"seconds": r["seconds"], "chars": r["chars"], "timing": json.loads(r["timing"])} for r in rows]
 
     async def status(self, user_id: str) -> dict:
         """첫 화면의 DB 카드에 보여 줄 이 사용자의 대화 수."""

@@ -55,7 +55,9 @@
   → DB 조건(user_id) · MCP 호출의 meta 순서로 전달된다.
 
 [/api/chat 가 보내는 NDJSON 이벤트]
-  {"expected_seconds": 12.3}              예상 시간(초). 맨 처음에 한 번, 참고할 지난 기록이 있을 때만 (chatbot/timing.py)
+  {"expected_seconds", "past_seconds", "past_chars", "check"}
+                                          예상 시간(초)과 비슷한 지난 답변들의 걸린 시간 · 글자 수 분포.
+                                          맨 처음에 한 번, 참고할 지난 기록이 있을 때만 (chatbot/timing.py → static/js/eta.js)
   {"thinking": "..."}                     추론 조각 (think=true 일 때)
   {"content": "..."}                      답변 조각
   {"tool_call": {name, arguments, step}}  모델이 도구를 요청함 (step = 몇 번째 모델 호출인지. 같은 단계끼리 묶는 데 씀)
@@ -87,6 +89,7 @@ import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import AwareDatetime
 
 from chatbot import auth, google_login, models
 from chatbot.access_log import AccessLog, close_log, open_log
@@ -94,6 +97,7 @@ from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
 from chatbot.database import db
 from chatbot.jobs import Job, jobs
+from chatbot.latex import macros as math_macros
 from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
@@ -107,6 +111,7 @@ from config import BASE_DIR, CONFIG, TOOL_SEP, user_folder
 OLLAMA = CONFIG.ollama
 UPLOAD = CONFIG.upload
 STATIC_DIR = BASE_DIR / "static"
+HISTORY_PAGE = 50      # 대화이력을 한 번에 몇 개씩 보낼지
 RELOAD_WAIT_SEC = 10   # 서버가 다시 뜰 때, 답변 중인 요청 · 작업을 기다리는 최대 시간
 
 add_time_to_uvicorn_logs()
@@ -171,7 +176,8 @@ async def ui_config(user: User = Depends(current_user)):
     return {"model": OLLAMA.model, "attach_mark": UPLOAD.attach_mark, "doc_ext": UPLOAD.doc_ext,
             "reflect": CONFIG.agent.reflect,
             "user": {"email": user.email, "name": user.name},
-            "db_available": db.available, "switches": hub.screen_switches()}
+            "db_available": db.available, "switches": hub.screen_switches(),
+            "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 
 @app.get("/api/models")
@@ -242,6 +248,26 @@ async def download_file(name: str, user: User = Depends(current_user)):
 @app.get("/api/db/status")
 async def db_status(user: User = Depends(current_user)):
     return await db.status(user.id)
+
+
+def require_db() -> None:
+    if not db.available:
+        raise HTTPException(503, "DB 에 연결되지 않아 대화이력을 볼 수 없습니다.")
+
+
+@app.get("/api/history", dependencies=[Depends(require_db)])
+async def history_list(before: AwareDatetime | None = None, user: User = Depends(current_user)):
+    """대화이력 한 쪽 (최근 순). more 가 참이면 마지막 대화의 updated_at 을 before 로 다시 부른다."""
+    rows = await db.list_sessions(user.id, before, HISTORY_PAGE + 1)     # 하나 더 읽어 다음 쪽이 있는지 안다
+    return {"sessions": rows[:HISTORY_PAGE], "more": len(rows) > HISTORY_PAGE}
+
+
+@app.get("/api/history/{session_id}", dependencies=[Depends(require_db)])
+async def history_open(session_id: str, user: User = Depends(current_user)):
+    messages = await db.load_session(user.id, session_id)
+    if messages is None:
+        raise HTTPException(404, "대화를 찾을 수 없습니다.")
+    return {"messages": messages}
 
 
 @app.get("/api/thermal")

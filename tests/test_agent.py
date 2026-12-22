@@ -13,7 +13,7 @@ from chatbot import agent, mcp_hub, models
 from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
-from chatbot.timing import expected_seconds
+from chatbot.timing import expectation
 from config import CONFIG
 
 READ, SEARCH = "docs__read_document", "web__search"
@@ -155,17 +155,20 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("expected_seconds", (await self.ask(say("답")))[0])          # 기록이 없으면 알리지 않는다
         meta = json.loads(self.pool.saved[-1][3])
         self.assertGreaterEqual(meta["seconds"], 0)
-        self.pool.timings = [{"seconds": s, "timing": json.dumps(meta["timing"])} for s in (10, 90, 20)]
-        self.assertEqual((await self.ask(say("답")))[0], {"expected_seconds": 20})
+        self.pool.timings = [{"seconds": s, "chars": c, "timing": json.dumps(meta["timing"])}
+                             for s, c in ((10, 300), (90, 2000), (20, 0))]
+        self.assertEqual((await self.ask(say("답")))[0],
+                         {"expected_seconds": 20, "past_seconds": [10, 20, 90], "past_chars": [300, 2000], "check": False})
 
     def test_expected_time_prefers_same_conditions(self):
         now = {"model": "m", "think": True, "check": False, "attach": False, "switches": ["web"]}
         def past(seconds, **other):
-            return {"seconds": seconds, "timing": {**now, **other}}
+            return {"seconds": seconds, "chars": seconds * 10, "timing": {**now, **other}}
         slow = [past(100, check=True)] * 5
-        self.assertEqual(expected_seconds([*slow, past(10), past(12), past(14)], now), 12)
-        self.assertEqual(expected_seconds([*slow, past(10)], now), 100)                # 같은 조건이 모자라면 넓혀서 본다
-        self.assertIsNone(expected_seconds([past(10, model="다른 모델")], now))
+        same = expectation([*slow, past(14), past(10), past(12)], now)
+        self.assertEqual((same["expected_seconds"], same["past_seconds"], same["past_chars"]), (12, [10, 12, 14], [100, 120, 140]))
+        self.assertEqual(expectation([*slow, past(10)], now)["expected_seconds"], 100)   # 같은 조건이 모자라면 넓혀서 본다
+        self.assertIsNone(expectation([past(10, model="다른 모델")], now))
 
     async def test_empty_answer_is_an_error_and_not_saved(self):
         events = await self.ask(say(""))

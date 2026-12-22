@@ -19,6 +19,7 @@ import re
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import ResourceLink, TextContent
 
+from chatbot.latex import fix_aliases
 from chatbot.uploads import upload_file_name
 from config import CONFIG, DOWNLOAD_SCHEME, user_folder
 from mcp_servers.common import ToolError, caller_id
@@ -89,7 +90,7 @@ def render(title: str, content: str) -> str:
 
     if not content.lstrip().startswith("# "):
         content = f"# {title}\n\n{content}"
-    text, maths = take_out_math(content)
+    text, maths = take_out_math(fix_aliases(content))          # 수식 오타(\mathF 등) → 바른 명령 (chatbot/latex.py)
     body = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]).render(text)
     # '**이름(Name)**가' 처럼 표준 마크다운이 굵은 글씨로 보지 않아 남은 별표 (코드 안은 그대로 둔다)
     parts = re.split(r"(<pre>.*?</pre>|<code>.*?</code>)", body, flags=re.DOTALL)

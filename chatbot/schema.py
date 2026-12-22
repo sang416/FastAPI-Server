@@ -13,7 +13,7 @@ class Message(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[Message]                               # 지금 대화의 전체 기록
-    model: str = Field(CONFIG.ollama.model, max_length=200)   # 답할 모델 (화면의 드롭다운, chatbot/models.py)
+    model: str = Field(CONFIG.ollama.model, max_length=200)   # 답할 모델 (화면 메뉴의 "모델", chatbot/models.py)
     think: bool = True                                    # 추론 과정 받기
     reflect: bool | None = None                           # 답변 점검 (None → config.json 의 agent.reflect)
     session_id: str | None = Field(None, max_length=64)  # 대화 id (DB 저장용). 없으면 저장 안 함

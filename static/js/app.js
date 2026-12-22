@@ -4,11 +4,14 @@
    파일 나눔 (index.html 이 이 순서로 불러온다. 앞 파일의 함수 · 변수를 뒤 파일이 그대로 쓴다)
      state.js        DOM 요소 · 상태
      bubbles.js      말풍선 · 추론 상자 · 진행 과정(ReAct 단계 · 도구 상자 · 점검)을 만드는 함수
+     eta.js          답변 예상 시간 어림 (진행 막대의 길이)
      answer.js       답변 말풍선 (AnswerView) : 서버 이벤트 → 화면
      markdown.js     마크다운 + LaTeX 수식 → 안전한 HTML
      attachments.js  첨부 (이미지 · 문서)
      switches.js     스위치 · 첫 화면
-     models.js       모델 고르기 (드롭다운)
+     models.js       모델 고르기
+     menu.js         왼쪽 메뉴 (햄버거 단추) : 열고 닫기 · 항목 펼치기
+     history.js      대화이력 : 지난 대화 목록 · 열기
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
      thermal.js      컴퓨터 온도 · 팬 속도 (1초마다 갱신)
 
@@ -29,6 +32,8 @@
      POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm }  — 1초마다
+     GET  /api/history?before=시각   { sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
+     GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
      GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 DB 카드 표시용
 
    한 번의 질문 흐름
@@ -42,10 +47,10 @@
      │ 점검   통과 / 고칠 점 → 처음 답변(접힘)          │
      └─────────────────────────────────────┘
      답변 (마크다운)                               도구를 부르지 않은 마지막 단계의 글
-     시계 (경과 / 예상)  →  답변이 끝나면 정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
+     시계 (경과 + 진행 막대)  →  답변이 끝나면 정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
 
    스위치
-     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 헤더의 체크박스(toolbar)와
+     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 메뉴 › 옵션의 체크박스(toolbar)와
      첫 화면 카드(welcome)를 만든다. 켜짐 상태 · 슬라이더 값은 기억하지 않고
      페이지를 열 때마다 mcp_servers.json 의 default 값으로 시작한다.
    ========================================================================== */
@@ -172,7 +177,7 @@ function withAttachmentList(text, docs) {
 function chatRequestBody() {
   return {
     messages: chatHistory,
-    model: modelSelect.value,       // 드롭다운에서 고른 모델
+    model: chosenModel,            // 메뉴에서 고른 모델
     think: thinkBox.checked,
     reflect: reflectBox.checked,    // 답변 점검
     request_id: newSessionId(),     // 끊긴 답변을 이어 받을 때 쓰는 이 질문의 id
@@ -194,7 +199,8 @@ async function send(text, images = [], docs = []) {
   //     기록(chatHistory)에 남겨 두므로 다음 질문에서도 같은 이미지·문서를 계속 참고할 수 있다.
   const userMsg = { role: "user", content: withAttachmentList(text, docs) };
   if (images.length) userMsg.images = images;
-  chatHistory.push(userMsg);
+  const history = chatHistory;                 // 답을 받는 동안 다른 대화를 열면 chatHistory 가 바뀐다 → 이 대화의 기록을 쥐고 있는다
+  history.push(userMsg);
   addMessage("user", text, images, docs);
 
   // (2) 모델의 말풍선을 만들고, 서버에 대화 전체를 보내 이벤트를 하나씩 그린다
@@ -214,20 +220,21 @@ async function send(text, images = [], docs = []) {
 
     // (3) 답변을 끝까지 받았으면 기록에 남기고, 아니면 방금 질문을 기록에서 뺀다
     //     진행 과정(생각 · 도구 · 점검)은 서버가 한 질문 안에서만 쓰고, 기록에는 최종 답변 글만 남긴다
-    if (view.text && !view.failed) chatHistory.push({ role: "assistant", content: view.text });
-    else chatHistory.pop();
+    if (view.text && !view.failed) history.push({ role: "assistant", content: view.text });
+    else history.pop();
+    if (!historyView.hidden) loadHistory();      // 펼쳐 둔 대화이력에 방금 대화를 올린다
 
   } catch (e) {
-    // "새 대화"로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
+    // "새 대화" · 지난 대화 열기로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
     view.close();
     if (e.name !== "AbortError") showError(view.answer, "요청 실패: " + e.message);
-    chatHistory.pop();
+    history.pop();
 
   } finally {
     view.close();
     sendBtn.disabled = false;
     controller = null;
-    input.focus();
+    if (!signal.aborted) input.focus();
   }
 }
 
@@ -246,6 +253,8 @@ form.addEventListener("submit", (e) => {
   if (uploading) { alert("문서 업로드가 끝난 뒤 전송하세요."); return; }
   if ((!text && !images.length && !docs.length) || sendBtn.disabled) return;   // 보낼 것이 없거나 응답 중이면 무시
 
+  openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
+  leaveMenu();                                   // menu.js
   input.value = "";
   pendingImages = [];
   pendingDocs = [];
@@ -286,15 +295,23 @@ input.addEventListener("paste", (e) => {
   addFiles(images);
 });
 
-// 새 대화 : 진행 중인 요청을 취소하고 기록과 화면을 비운다
-clearBtn.addEventListener("click", () => {
+/** 대화를 바꾼다 : 진행 중인 요청을 취소하고 기록 · 첨부를 비운다. 화면은 부른 쪽이 그린다. */
+function switchConversation(id, history) {
+  openTurn++;
   controller?.abort();
-  chatHistory = [];
+  chatHistory = history;
   pendingImages = [];
   pendingDocs = [];
   renderPreviews();
-  sessionId = newSessionId();                    // 새 대화는 DB 에서도 새 묶음으로 저장
+  sessionId = id;                                // 질문과 답변은 DB 에 이 id 로 묶여 저장된다
+  markCurrent();                                 // history.js
+}
+
+// 새 대화
+clearBtn.addEventListener("click", () => {
+  switchConversation(newSessionId(), []);
   if (CFG) renderWelcome("새 대화를 시작하세요.");
+  leaveMenu();
   input.focus();
 });
 
@@ -337,7 +354,7 @@ blockPullToRefresh();
 
 
 /* =====================================================================
-   시작 : 설정 받기 → 스위치 상태 복원 → 도구 막대 · 첫 화면 그리기
+   시작 : 설정 받기 → 스위치 상태 복원 → 메뉴 · 첫 화면 그리기
    ===================================================================== */
 async function init() {
   try {
@@ -349,9 +366,7 @@ async function init() {
     return;
   }
   fileInput.accept = fileAccept();
-  const userName = document.getElementById("userName");     // 로그인한 계정
-  userName.textContent = CFG.user.email || CFG.user.name;
-  userName.title = CFG.user.email;
+  document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
   forgetOldSettings();
   loadSwitchState();
