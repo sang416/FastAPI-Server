@@ -16,8 +16,9 @@ from chatbot.foreign import WORD, fix_words
 from chatbot.mcp_hub import hub
 from config import CONFIG, USER_META_KEY
 from mcp_servers import infographic
-from mcp_servers.infographic_draw import BACKGROUND, Section, parse_sections, read_spec, render
+from mcp_servers.infographic_draw import BACKGROUND, render
 from mcp_servers.infographic_plot import _places, compute, formula_text, plot_svg
+from mcp_servers.infographic_spec import EXAMPLES, TYPES, Section, parse_sections, read_spec
 from tests.test_agent import AgentTest, say, use
 
 ALL = [
@@ -56,9 +57,9 @@ class DrawTest(unittest.TestCase):
 
     def test_tree_and_small_marks(self):
         page = render(spec({"type": "tree", "items": [{"title": "이삭 (사라의 아들)"}, {"title": "야곱", "parent": "이삭"}]},
-                           {"type": "callout", "text": "log_{0.5} x, c_p, a^y, x^10 그리고 `a_b` my_name"}), "")
+                           {"type": "callout", "text": "log_{0.5} x, ord_{s=1} L, c_p, a^y, x^10 그리고 `a_b` my_name"}), "")
         self.assertRegex(page, r"사라의 아들\)</h3></div><ul><li>.*야곱")
-        self.assertIn("log<sub>0.5</sub> x, c<sub>p</sub>, a<sup>y</sup>, x<sup>10</sup> 그리고 <code>a_b</code> my_name", page)
+        self.assertIn("log<sub>0.5</sub> x, ord<sub>s=1</sub> L, c<sub>p</sub>, a<sup>y</sup>, x<sup>10</sup> 그리고 <code>a_b</code> my_name", page)
 
     def test_text_cannot_become_html(self):
         page = render(spec({"type": "cards", "items": [{"title": "<img src=x onerror=1>", "text": "<script>x</script>", "icon": "<em>"}]},
@@ -84,16 +85,62 @@ class DrawTest(unittest.TestCase):
             with self.subTest(section):
                 self.assertEqual([i.title for i in spec(section).sections[0].items], ["A", "B"])
 
+    def test_errors_name_the_field_that_has_to_be_filled(self):
+        """'formula 에는 formula 이 있어야 합니다' 라고 잘못 알려 줘서 모델이 끝내 고치지 못한 일이 있었다."""
+        for kind in TYPES:
+            with self.subTest(kind):
+                self.assertEqual(read_spec(title="", sections=[json.loads(EXAMPLES[kind]), {"type": "steps", "items": ["가"]}]).sections[0].type, kind)
+                if kind != "callout":
+                    with self.assertRaises(ValueError) as e:
+                        spec({"type": kind}, {"type": "steps", "items": ["가"]})
+                    self.assertIn(EXAMPLES[kind], str(e.exception))
+
+    def test_other_names_are_understood(self):
+        cases = [({"type": "formula", "formula": "E=mc^2"}, "latex", "E=mc^2"), ({"type": "formula", "text": r"\frac{a}{b} = 1"}, "latex", r"\frac{a}{b} = 1"),
+                 ({"type": "equation", "content": "a"}, "latex", "a"), ({"type": "formula", "text": "그냥 설명"}, "type", "callout"),
+                 ({"type": "formula", "items": [{"latex": "a"}, {"formula": "b"}]}, "type", "cards"), ({"type": "code", "content": "x"}, "code", "x"),
+                 ({"type": "table", "columns": ["가"], "data": [["1"]]}, "header", ["가"]), ({"type": "table", "rows": [{"가": 1, "나": 2}]}, "header", ["가", "나"]),
+                 ({"type": "chart", "data": [{"label": "a", "value": "1,200건"}]}, "values", [1200.0]), ({"type": "chart", "kind": "donut", "labels": ["a"], "values": ["30%"]}, "kind", "pie"),
+                 ({"type": "flowchart", "steps": ["가"]}, "type", "steps"), ({"type": "banner", "text": "가"}, "type", "callout"), ({"type": "conclusion", "content": "끝"}, "text", "끝")]
+        for section, name, want in cases:
+            with self.subTest(section):
+                self.assertEqual(getattr(spec(section, {"type": "steps", "items": ["가"]}).sections[0], name), want)
+        plots = ({"curves": ["y=x"]}, "y=x", ["y=x"], {"functions": [{"label": "가", "expression": "y=x"}]})
+        for plot in plots:
+            self.assertEqual(spec({"type": "plot", "plot": plot}).sections[0].plot.curves, ["y=x"])
+        self.assertEqual(spec({"type": "plot", "curves": ["y=x"], "x": [0, 1]}).sections[0].plot.x, (0, 1))
+        render(spec({"type": "plot", "plot": {"curves": [], "points": [[1, 2, "점"]]}}), "")
+
+    def test_broken_blocks_are_skipped_the_second_time(self):
+        good, bad = {"type": "steps", "items": ["가"]}, {"type": "plot", "plot": {"curves": ["y = foo(x)"]}}
+        with self.assertRaisesRegex(ValueError, "2번째 블록"):
+            spec(good, bad)
+        s = spec(good, bad, {"type": "formula", "latex": r"\nothing"}, 7, skip_broken=True)
+        self.assertEqual(([x.type for x in s.sections], len(s._dropped)), (["steps"], 3))
+        many = spec({"type": "steps", "items": ["가"] * 30}, {"type": "compare", "items": [{"title": "A", "plot": {"curves": ["?"]}}]}, *[good] * 20, skip_broken=True)
+        self.assertEqual((len(many.sections), len(many.sections[0].items), many.sections[1].items[0].plot), (10, 14, None))
+        with self.assertRaisesRegex(ValueError, "모양이 맞지"):
+            spec({"type": "plot", "plot": {"curves": ["y=x"], "points": [1, 2]}}, good)
+        for hopeless in ([bad], [], "글", None, [{}]):
+            with self.subTest(hopeless), self.assertRaises(ValueError):
+                read_spec(True, title="", sections=hopeless)
+
     def test_sections_written_as_text(self):
         self.assertEqual(parse_sections(r'[{"latex": "\sqrt{x}"}]'), [{"latex": r"\sqrt{x}"}])
         self.assertEqual(parse_sections('[{"type": "callout"}]}'), [{"type": "callout"}])
+        self.assertEqual(parse_sections("""[{"type": "callout", "text": '가 "나"'}, ]"""), [{"type": "callout", "text": '가 "나"'}])
+        self.assertEqual(parse_sections('[{"plot": {"points": [[Math.sqrt(4), 0, "점"]]}}]'), [{"plot": {"points": [[2.0, 0, "점"]]}}])
+        self.assertEqual(parse_sections('[{"type": "a", "text": "}{"}, {"type": "b", "x": foo}, {"type": "c"}]'),
+                         [{"type": "a", "text": "}{"}, {"unreadable": '{"type": "b", "x": foo}'}, {"type": "c"}])
         self.assertEqual(parse_sections("그냥 글"), "그냥 글")
 
 
 class PlotTest(unittest.TestCase):
     def test_formulas(self):
         for text, want in (("2x^2 - 3(x+1)", 2 * 9 - 12), ("(x+1)(x-1)", 8), ("-x^2", -9), ("max(x, 5)", 5), ("2pi", 6.283185307179586), ("x(x-1)", 6),
-                           (r"\frac{x}{2}", 1.5), (r"\log_2 x", 1.584962500721156), ("log2 x", 1.584962500721156), ("|x-5|", 2), ("sqrt(x+1)", 2), ("exp(-x^2)", 0.00012340980408667956), ("max(2x, x)", 6)):
+                           (r"\frac{x}{2}", 1.5), (r"\log_2 x", 1.584962500721156), ("log2 x", 1.584962500721156), ("|x-5|", 2), ("sqrt(x+1)", 2), ("exp(-x^2)", 0.00012340980408667956), ("max(2x, x)", 6),
+                           (r"\frac{1}{\sqrt{2\pi}} e^{-\frac{x^2}{2}}", 0.0044318484119380075), ("x e^x", 60.25661076956301), ("xsin(x)", 0.4233600241796016),
+                           (r"\sin^2 x", 0.019914856674816989), (r"2\cos\left(x\right)", -1.9799849932008908), (r"$\sqrt{x+1}$", 2)):
             with self.subTest(text):
                 self.assertAlmostEqual(float(compute(text, x=3.0)), want)
 
@@ -110,6 +157,7 @@ class PlotTest(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual(formula_text("y = x^3 - 3*x"), "y = x<sup>3</sup> - 3x")
+        self.assertEqual(formula_text(r"y = \frac{x}{2}"), r'<span class="math">y = \frac{x}{2}</span>')
         self.assertEqual(_places(["1970년", "2010", "2020"]), [0, 0.8, 1])
         self.assertEqual(_places(["1월", "2월", "3월"]), [0, 0.5, 1])
 
@@ -126,6 +174,14 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((s.sections[0].text, s.sections[0].source), ("본문", "요한복음 3:16"))
         self.assertEqual([i.source for i in s.sections[1].items], ["본문 **요한복음 3:17**", "어느 책"])
         self.assertIsInstance(s.sections[0], Section)
+
+    async def test_picture_is_shortened_until_it_fits(self):
+        s = spec(*[{"type": "steps", "items": [str(n)]} for n in range(4)])
+        with patch.object(infographic, "screenshot", AsyncMock(side_effect=[infographic.TooTall("길다"), infographic.TooTall("길다"), b"png"])):
+            self.assertEqual(await infographic.fit_picture(s, "", True), b"png")
+        self.assertEqual((len(s.sections), len(s._dropped)), (2, 2))
+        with patch.object(infographic, "screenshot", AsyncMock(side_effect=infographic.TooTall("길다"))), self.assertRaises(infographic.TooTall):
+            await infographic.fit_picture(s, "", False)
 
     def test_trim(self):
         image = Image.new("RGB", (20, 400), BACKGROUND)
@@ -195,6 +251,30 @@ class InfoFlow(AgentTest):
         self.assertEqual([k for e in events for k in e if k in ("content", "drawing", "tool_call", "tool_result", "notice")], ["content", "drawing", "tool_result"])
         self.assertEqual((self.pool.saved[1][2], json.loads(self.pool.saved[1][3])["downloads"]), ("글만", ["a.png"]))
 
+    async def test_failed_pictures_are_tried_again_without_the_broken_blocks(self):
+        real, seen = self.mcp.call_tool, []
+
+        async def fail_first(name, args, meta=None):
+            seen.append(args.get("skip_broken"))
+            result = await real(name, args, meta)
+            if len(seen) <= agent.DRAW_TRIES:
+                result.is_error, result.content = True, [TextContent(type="text", text="틀림")]
+            return result
+        self.mcp.call_tool = fail_first
+        events = await self.ask(*[use(self.TOOL)] * agent.DRAW_TRIES, say("답"), use(self.TOOL), question="/info 가")
+        self.assertEqual(seen, [False] + [True] * agent.DRAW_TRIES)               # 모델이 다 실패해도 draw_answer 가 이어받는다
+        self.assertNotIn(self.TOOL, self.tool_names(agent.DRAW_TRIES))
+        self.assertFalse(any("notice" in e for e in events))
+        self.assertEqual(json.loads(self.pool.saved[1][3])["downloads"], ["a.png"])
+
+    async def test_answer_survives_when_drawing_breaks(self):
+        broken = [{"error": "expected element type <function>"}]
+        events = await self.ask(say("답"), broken, use(self.TOOL), question="/info 가")
+        self.assertEqual((self.pool.saved[1][2], json.loads(self.pool.saved[1][3])["downloads"]), ("답", ["a.png"]))
+        events = await self.ask(say("답"), broken, question="/info 가")
+        self.assertTrue(any("그리지 못했습니다" in e.get("notice", "") for e in events))
+        self.assertTrue(events[-1]["saved"])
+
     async def test_only_one_picture(self):
         await self.ask(use(self.TOOL), use(self.TOOL), say("답"), question="/info 가")
         self.assertNotIn(self.TOOL, self.tool_names(1))
@@ -202,7 +282,7 @@ class InfoFlow(AgentTest):
 
     async def test_says_so_when_it_cannot_be_drawn(self):
         events = await self.ask(say("글만"), question="/info 가")
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 1 + agent.DRAW_TRIES)
         self.assertTrue(any("그리지 못했습니다" in e.get("notice", "") for e in events))
         self.assertTrue(events[-1]["saved"])
 

@@ -27,6 +27,10 @@ class OllamaError(Exception):
     """모델 호출 실패. 글은 화면에 그대로 보여 준다."""
 
 
+class BadReply(OllamaError):
+    """Ollama 가 모델의 답을 처리하지 못함 (500). 모델이 도구 요청의 형식을 깨뜨리면 난다 → 다시 부르면 대개 된다."""
+
+
 # ── 모델 호출 ────────────────────────────────────────────────
 async def chat_stream(client: httpx.AsyncClient, model: str, messages: list[dict], tools: list[dict],
                       think: bool) -> AsyncIterator[dict]:
@@ -41,13 +45,13 @@ async def chat_stream(client: httpx.AsyncClient, model: str, messages: list[dict
         async with client.stream("POST", f"{OLLAMA.url}/api/chat", json=payload) as resp:
             if resp.status_code != 200:
                 detail = (await resp.aread()).decode(errors="replace")
-                raise OllamaError(f"Ollama 오류 {resp.status_code}: {detail}")
+                raise (BadReply if resp.status_code == 500 else OllamaError)(f"Ollama 오류 {resp.status_code}: {detail}")
             async for line in resp.aiter_lines():
                 if not line:
                     continue
                 chunk = json.loads(line)
                 if chunk.get("error"):                     # 답변 도중에 난 오류는 200 응답 안에 섞여 온다
-                    raise OllamaError(f"Ollama 오류: {chunk['error']}")
+                    raise BadReply(f"Ollama 오류: {chunk['error']}")
                 yield chunk
                 if chunk.get("done"):
                     return

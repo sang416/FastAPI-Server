@@ -32,6 +32,11 @@ COMMAND = re.compile(r"\\\\|\\([A-Za-z]+)")      # \\ (줄바꿈) 은 명령이 
 DEFINED = re.compile(r"\\(?:re)?newcommand\*?\s*\{?\s*\\([A-Za-z]+)|\\(?:g?def|let)\s*\\([A-Za-z]+)")
 
 
+# 흔히 쓰지만 표준 명령이 아닌 연산자 이름 (\\rank · \\softmax …) → \\operatorname{rank}
+OPERATORS = ("rank ord Tor tors tr Tr sgn diag Var Cov Cor Corr argmin argmax softmax sigmoid relu ReLU lcm erf Gal Aut Hom End Reg Res Span "
+             "span Spec rk codim supp vol grad curl divergence Pr Bias MSE KL").split()
+
+
 def _aliases() -> dict[str, str]:
     r"""자주 나오는 오타 → 바른 명령.
     \mathbbR · \mathcalO 처럼 글꼴 명령의 중괄호를 빠뜨린 것, \mathF 처럼 bb 까지 빠뜨린 것 (수 집합에 쓰는 글자만)."""
@@ -39,6 +44,8 @@ def _aliases() -> dict[str, str]:
              for font in ("mathbb", "mathcal", "mathfrak", "mathscr", "mathbf", "mathrm", "mathsf", "mathit")
              for ch in ascii_uppercase}
     table |= {"math" + ch: f"\\mathbb{{{ch}}}" for ch in "ACFHKNPQRZ"}
+    table |= {name: f"\\operatorname{{{name}}}" for name in OPERATORS}
+    table["Sha"] = "\\text{Ш}"                    # 테이트-샤파레비치 군
     return {name: real for name, real in table.items() if name not in KNOWN}
 
 

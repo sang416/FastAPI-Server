@@ -1,251 +1,46 @@
 """
-인포그래픽의 모양 : 모델이 보낸 내용(블록 목록) → 검사 → HTML 한 장
+인포그래픽의 모양 : 검사를 마친 내용(infographic_spec.py 의 Spec) → HTML 한 장
 
 모델은 '무엇을 쓸지'만 정하고, 자리 · 색 · 그래프 · 수식은 모두 여기서 그린다.
 그래서 그림이 깨지지 않고, 어떤 주제든 블록을 골라 쌓으면 한 장이 된다.
 
-  블록을 새로 만들려면 : ① Section.type 에 이름  ② draw_이름 함수  ③ infographic.py 의 도구 설명에 한 줄
+  블록을 새로 만들려면 : ① infographic_spec.py 의 TYPES 에 이름  ② 여기에 draw_이름 함수  ③ infographic.py 의 도구 설명에 한 줄
 """
 
 import html
-import json
 import math
 import re
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
-
-from chatbot.latex import fix_aliases, unknown_commands
+from chatbot.latex import fix_aliases
 from mcp_servers.files import DRAW_MATH, KATEX, script_policy, take_out_math
-from mcp_servers.infographic_plot import chart_html, compute, plot_svg, split_curve
+from mcp_servers.infographic_plot import chart_html, plot_svg
+from mcp_servers.infographic_spec import Item, Plot, Section, Spec, fix_latex
 
 WIDTH = 1080                                     # 그림의 가로 크기 (CSS px. PNG 는 두 배로 찍는다)
-MAX_SECTIONS, MAX_ITEMS, MAX_CHARS = 10, 14, 12_000
 THEMES = {"navy": ("#14204a", "#0f7f78"), "teal": ("#0b4f4a", "#d9601a"), "purple": ("#3b1d6e", "#db2777"),
           "green": ("#14532d", "#b45309"), "red": ("#7f1d1d", "#0f7f78"), "orange": ("#7c2d12", "#0f7f78")}
 ACCENTS = ("#0f7f78", "#c2540f", "#4f46e5", "#be185d")
 SMALL = {"plot", "formula", "quote", "chart"}    # 연달아 오면 두 칸으로 나란히 놓는 블록
 LONG_LATEX = 70                                  # 이보다 긴 수식은 한 줄을 다 쓴다
-# 수식을 그린 뒤, 칸보다 넓은 수식은 들어갈 만큼 줄인다
+# 수식을 그린 뒤, 칸보다 넓은 수식은 들어갈 만큼 줄인다. 수식 글꼴이 와야 너비가 정해지므로 글꼴을 기다렸다 잰다
 SCRIPT = DRAW_MATH + """
-document.querySelectorAll('.math.display').forEach(function (e) {
-  var drawn = e.querySelector('.katex-html'), size = parseFloat(getComputedStyle(e).fontSize);
-  if (!drawn) return;
-  drawn.style.display = 'inline-block'; drawn.style.whiteSpace = 'nowrap';
-  var wide = drawn.getBoundingClientRect().width;
-  if (wide > e.clientWidth) e.style.fontSize = size * e.clientWidth / wide * 0.98 + 'px';
-});"""
-
-
-# ── 모델이 보내는 내용 ─────────────────────────────────────────
-class _Loose(BaseModel):
-    """모르는 키는 무시하고 숫자는 글로 받는다 (모델이 조금 다르게 써도 그릴 수 있게)."""
-    model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_nulls(cls, data):
-        return {k: v for k, v in data.items() if v is not None} if isinstance(data, dict) else data
-
-
-class Plot(_Loose):
-    curves: list[str]
-    x: tuple[float, float] = (-5, 5)
-    y: tuple[float, float] | None = None
-    points: list[tuple[float, float, str]] = []
-
-    @field_validator("points", mode="before")
-    @classmethod
-    def _points(cls, value):
-        """[1, 0] · [1, 0, "이름"] · {"x": 1, "y": 0, "label": "이름"} 을 모두 받는다."""
-        rows = [[p.get("x"), p.get("y"), p.get("label", "")] if isinstance(p, dict) else list(p) for p in value or []]
-        return [(*r[:2], str(r[2]) if len(r) > 2 else "") for r in rows]
-
-    @model_validator(mode="after")
-    def _check(self):
-        if not 1 <= len(self.curves) <= 5:
-            raise ValueError("curves 는 1~5개여야 합니다")
-        for name, span in (("x", self.x), ("y", self.y)):
-            if span and not (all(map(math.isfinite, span)) and 1e-6 < span[1] - span[0] < 1e6):
-                raise ValueError(f"{name} 범위는 [작은 수, 큰 수] 여야 합니다")
-        for curve in self.curves:                # 식을 읽을 수 있는지 미리 본다
-            left, right = split_curve(curve)
-            for side in (left, right):
-                if side is not None:
-                    compute(side, x=1.0, **({"y": 1.0} if left is not None else {}))
-        return self
-
-
-class Item(_Loose):
-    label: str = ""
-    title: str = ""
-    text: str = ""
-    points: list[str] = []
-    icon: str = ""
-    value: str = ""
-    latex: str = ""
-    plot: Plot | None = None
-    source: str = ""
-    parent: str = ""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _plain_text(cls, data):
-        return {"title": data} if isinstance(data, str) else data
-
-
-class Section(_Loose):
-    type: Literal["timeline", "steps", "cycle", "layers", "tree", "compare", "cards", "stats",
-                  "table", "chart", "plot", "formula", "code", "quote", "callout"]
-    heading: str = ""
-    text: str = ""
-    items: list[Item] = []
-    header: list[str] = []                       # table
-    rows: list[list[str]] = []
-    kind: Literal["bar", "line", "pie"] = "bar"  # chart
-    labels: list[str] = []
-    values: list[float] = []
-    series: list[dict] = []
-    unit: str = ""
-    plot: Plot | None = None
-    latex: str = ""
-    language: str = ""
-    code: str = ""
-    source: str = ""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _other_shapes(cls, data):
-        """모델이 가끔 쓰는 다른 모양도 받는다 : {"compare": {...}} · items 대신 columns 나 left/right (실측)."""
-        if not isinstance(data, dict):
-            return data
-        if "type" not in data and (name := next((k for k in data if k in ITEM_TYPES or k in ("table", "chart", "quote", "callout")), None)):
-            inner = data[name]
-            more = inner if isinstance(inner, dict) else {"items": inner} if isinstance(inner, list) else {"text": inner}
-            data = {**{k: v for k, v in data.items() if k != name}, **more, "type": name}
-        if data.get("type") in ITEM_TYPES and not data.get("items"):
-            found = next((v for k, v in data.items() if isinstance(v, list) and v and k != "rows"), None)
-            sides = [v for v in data.values() if isinstance(v, dict)]
-            if found or len(sides) > 1:
-                data = {**data, "items": found or sides}
-        return data
-
-    @model_validator(mode="after")
-    def _filled(self):
-        """종류마다 꼭 있어야 하는 것."""
-        if self.type in ITEM_TYPES:
-            if not 1 <= len(self.items) <= MAX_ITEMS:
-                raise ValueError(f'{self.type} 에는 items 가 1~{MAX_ITEMS}개 있어야 합니다. 예: '
-                                 f'{{"type":"{self.type}","items":[{{"title":"가","text":"설명"}},{{"title":"나","text":"설명"}}]}}')
-        elif self.type == "table":
-            if not self.rows or len(self.rows) > 16:
-                raise ValueError("table 에는 rows 가 1~16줄 있어야 합니다")
-        elif self.type == "chart":
-            self._check_chart()
-        elif self.type in ("quote", "callout"):
-            if not (self.text or self.source):
-                raise ValueError(f"{self.type} 에는 text 가 있어야 합니다")
-        elif not getattr(self, self.type):       # plot · formula(latex) · code
-            raise ValueError(f"{self.type} 에는 {self.type} 이 있어야 합니다")
-        return self
-
-    @property
-    def formula(self) -> str:
-        return self.latex
-
-    def _check_chart(self):
-        rows = self.chart_series()
-        if not self.labels or len(self.labels) > 24 or any(len(v) != len(self.labels) for _, v in rows):
-            raise ValueError("chart 는 labels(1~24개)와 values 의 개수가 같아야 합니다")
-        if not all(math.isfinite(v) for _, vs in rows for v in vs):
-            raise ValueError("chart 의 값은 숫자여야 합니다")
-        if self.kind == "pie" and (min(rows[0][1]) < 0 or sum(rows[0][1]) <= 0):
-            raise ValueError("pie 의 값은 0 이상이고 합이 0 보다 커야 합니다")
-
-    def chart_series(self) -> list[tuple[str, list[float]]]:
-        if self.series:
-            return [(str(s.get("name", "")), [float(v) for v in s.get("values", [])]) for s in self.series[:6]]
-        return [("", self.values)]
-
-
-ITEM_TYPES = {"timeline", "steps", "cycle", "layers", "tree", "compare", "cards", "stats"}
-
-
-class Spec(_Loose):
-    title: str
-    subtitle: str = ""
-    theme: str = "navy"
-    note: str = ""
-    sections: list[Section]
-
-
-def read_spec(**data) -> Spec:
-    """모델이 보낸 값 → Spec. 틀린 곳이 있으면 모델이 읽고 고칠 수 있는 말로 ValueError."""
-    data["sections"] = _repair(data["sections"])
-    if not data["sections"] or len(data["sections"]) > MAX_SECTIONS:
-        raise ValueError(f"sections 는 1~{MAX_SECTIONS}개여야 합니다. 핵심만 골라 주세요")
-    if (size := len(str(data))) > MAX_CHARS:
-        raise ValueError(f"내용이 너무 많습니다 ({size:,}자). 한 장에 들어가게 {MAX_CHARS:,}자 안으로 줄이세요")
-    try:
-        spec = Spec.model_validate(data)
-    except ValidationError as e:
-        raise ValueError("\n".join(f"- {'.'.join(map(str, err['loc']))}: {err['msg'].removeprefix('Value error, ')}"
-                                   for err in e.errors()[:6])) from e
-    if all(s.type in ("callout", "quote") for s in spec.sections):
-        raise ValueError("내용이 너무 적습니다. steps · cards · compare · table 처럼 내용을 담는 블록을 2개 이상 넣으세요")
-    wrong = sorted({n for tex in _all_latex(spec) for n in unknown_commands(tex)})
-    if wrong:
-        raise ValueError("KaTeX 가 모르는 수식 명령이 있습니다: " + ", ".join("\\" + n for n in wrong))
-    return spec
-
-
-def parse_sections(value):
-    """모델이 sections 를 JSON 글로 보내면 목록으로 바꾼다 (글 안의 LaTeX 처럼 \\ 를 잘못 쓴 곳은 고쳐 읽는다)."""
-    if not isinstance(value, str):
-        return value
-    for text in (value, re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", value)):
-        try:
-            return json.JSONDecoder(strict=False).raw_decode(text.strip())[0]        # 목록 뒤에 남는 괄호 등은 버린다
-        except json.JSONDecodeError:
-            pass
-    return value
-
-
-def _repair(value):
-    r"""JSON 에서 \frac · \beta · \times 의 \f · \b · \t 가 제어 문자로 읽힌 것을 되돌린다."""
-    if isinstance(value, dict):
-        return {k: v if k == "code" else _repair(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_repair(v) for v in value]
-    if isinstance(value, str):
-        return re.sub(r"[\f\b\t\r](?=[a-z])", lambda m: {"\f": "\\f", "\b": "\\b", "\t": "\\t", "\r": "\\r"}[m.group(0)], value)
-    return value
-
-
-def _all_latex(spec: Spec) -> list[str]:
-    """그림에 들어가는 수식 본문들."""
-    found = []
-    for s in spec.sections:
-        texts = [spec.title, spec.subtitle, spec.note, s.heading, s.text, *(c for row in s.rows for c in row)]
-        found.append(fix_latex(s.latex))
-        for i in s.items:
-            found.append(fix_latex(i.latex))
-            texts += [i.title, i.text, i.label, *i.points]
-        found += [html.unescape(m) for t in texts for m in re.findall(r'<span class="math[^>]*>(.*?)</span>', "".join(take_out_math(fix_aliases(t))[1]), re.DOTALL)]
-    return [f for f in found if f]
+function fit() {
+  document.querySelectorAll('.math.display').forEach(function (e) {
+    var drawn = e.querySelector('.katex-html');
+    if (!drawn) return;
+    drawn.style.display = 'inline-block'; drawn.style.whiteSpace = 'nowrap'; e.style.fontSize = '';
+    var wide = drawn.getBoundingClientRect().width, size = parseFloat(getComputedStyle(e).fontSize);
+    if (wide > e.clientWidth) e.style.fontSize = size * e.clientWidth / wide * 0.97 + 'px';
+  });
+}
+fit(); document.fonts.ready.then(fit);"""
 
 
 # ── 글 · 수식 ─────────────────────────────────────────────────
-def fix_latex(tex: str) -> str:
-    """latex 칸의 수식 본문 (앞뒤 $ 는 떼고, 자주 나오는 오타는 고친다)."""
-    tex = re.sub(r"^\s*(\$\$?|\\\[|\\\()|(\$\$?|\\\]|\\\))\s*$", "", tex).strip()
-    return fix_aliases(f"$${tex}$$")[2:-2] if tex else ""
-
-
 def _small_marks(text: str) -> str:
     """$ 없이 쓴 첨자 : c_p · log_2 x · log_{0.5} x · a^y · x^{10}  (snake_case 이름은 건드리지 않는다)"""
-    text = re.sub(r"(?<![\w])(log|lim|[A-Za-zΑ-Ωα-ω])_(?:\{([^{}\n]{1,12})\}|([A-Za-z0-9])(?!\w))",
-                  lambda m: f"{m[1]}<sub>{m[2] or m[3]}</sub>", text)
+    text = re.sub(r"(?<![\w])([A-Za-zΑ-Ωα-ω]+)_\{([^{}\n]{1,12})\}", r"\1<sub>\2</sub>", text)
+    text = re.sub(r"(?<![\w])(log|lim|[A-Za-zΑ-Ωα-ω])_([A-Za-z0-9])(?!\w)", r"\1<sub>\2</sub>", text)
     return re.sub(r"(?<=[A-Za-z0-9)>])\^(?:\{([^{}\n]{1,12})\}|(-?\d+|[A-Za-z])(?!\w))", lambda m: f"<sup>{m[1] or m[2]}</sup>", text)
 
 
@@ -478,7 +273,7 @@ blockquote .source { border: 0; padding: 0; text-align: right; font-weight: 700;
 
 .plot { display: block; width: 100%; max-height: 430px; } .plot .grid { stroke: #e8ebf1; stroke-width: 1; display: inline; } .plot .axis { stroke: #39425c; stroke-width: 1.5; }
 .plot text { fill: #56607a; font-size: 11.5px; } .plot .name { font-style: italic; font-size: 14px; } .plot .point { fill: #14204a; font-weight: 700; font-size: 12.5px; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
-.legend { text-align: center; font-size: 17px; color: var(--sub); } .legend span { margin: 0 10px; } .legend i, .pie i { display: inline-block; width: 13px; height: 13px; border-radius: 4px; margin-right: 7px; }
+.legend { text-align: center; font-size: 17px; color: var(--sub); } .legend > span { margin: 0 10px; } .legend i, .pie i { display: inline-block; width: 13px; height: 13px; border-radius: 4px; margin-right: 7px; }
 .bars { display: grid; grid-template-columns: minmax(60px, max-content) minmax(0, 1fr); gap: 10px 16px; align-items: center; } .bars > span { max-width: 260px; text-align: right; font-weight: 600; }
 .bar { display: flex; align-items: center; gap: 10px; margin: 2px 0; } .bar i { height: 26px; min-width: 3px; border-radius: 0 8px 8px 0; } .bar b { font-size: 18px; }
 .pie { display: flex; align-items: center; justify-content: center; gap: 28px; } .pie svg { width: 210px; flex: none; } .pie small { color: var(--sub); }

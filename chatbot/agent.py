@@ -39,8 +39,8 @@ from chatbot.database import db
 from chatbot.foreign import fix_words, remove_foreign, stray_lines
 from chatbot.latex import fix_math
 from chatbot.log import log
-from chatbot.mcp_hub import hub, limit_reached
-from chatbot.ollama import OllamaError
+from chatbot.mcp_hub import hub, parse_args
+from chatbot.ollama import BadReply, OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
 from chatbot.review import check_answer, check_enabled
 from chatbot.schema import ChatRequest
@@ -49,6 +49,7 @@ from chatbot.timing import expectation, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
 from config import CONFIG, tool_full_name
 from mcp_servers.bible_text import find_refs
+from mcp_servers.infographic_spec import parse_sections
 
 AGENT = CONFIG.agent
 PROMPTS = CONFIG.prompts
@@ -57,6 +58,8 @@ BIBLE_SEARCH = tool_full_name("bible", "search")
 BIBLE_READ = tool_full_name("bible", "read")
 INFO = CONFIG.tools.infographic
 INFO_TOOL = tool_full_name("infographic", "create_infographic")
+DRAW_TRIES = 3                    # 모델이 그림 도구를 부를 수 있는 횟수 (넘으면 draw_answer 가 이어받는다)
+BAD_REPLIES = 2                   # Ollama 가 모델의 답을 처리하지 못했을 때 한 질문에서 다시 부르는 횟수
 MAX_AUTO_REFS = 3                 # ③ 에서 한 질문에 미리 읽는 장절 수
 
 
@@ -106,6 +109,7 @@ class AgentTurn:
         self.used_tools: list[str] = []             # 부른 도구 이름들 (횟수 제한 · DB 기록용)
         self.downloads: list[str] = []              # 도구가 만든 내려받을 파일 이름들
         self.dropped = 0                            # 자리가 모자라 빼고 보낸 옛 메시지 수
+        self.bad_replies = 0                        # Ollama 가 처리하지 못한 답의 수
         self.retried_empty = False                  # 빈 답 때문에 다시 부른 적이 있는지
         self.check: dict | None = None              # 점검 결과 {"status", "issues"} (안 했으면 None)
         self.draft = ""                             # 점검에서 고치라고 한 처음 답변 (고친 답이 안 나오면 쓴다)
@@ -140,9 +144,19 @@ class AgentTurn:
 
         while True:
             self.step += 1
-            async with aclosing(self.call_model()) as events:    # aclosing : 브라우저가 끊으면 Ollama 호출도 바로 닫는다
-                async for event in events:
-                    yield event
+            try:
+                async with aclosing(self.call_model()) as events:    # aclosing : 브라우저가 끊으면 Ollama 호출도 바로 닫는다
+                    async for event in events:
+                        yield event
+            except BadReply as e:
+                self.bad_replies += 1
+                if self.bad_replies > BAD_REPLIES:
+                    raise
+                log(f"[chat] 다시 부릅니다: {e}")
+                self.step -= 1
+                if self.reply.content:
+                    yield {"replace": ""}                             # 받다 만 글은 지운다
+                continue
 
             if self.reply.tool_calls and not self.is_last_step:
                 async for event in self.run_tools():
@@ -169,7 +183,8 @@ class AgentTurn:
         tools = hub.enabled_tools(self.req, self.used_tools) if models.can(self.model, "tools") and not self.is_last_step else []
         if self.must_draw and not self.drawn and self.step >= AGENT.max_steps - 2:   # 찾기만 하다 그릴 차례를 놓치지 않게
             tools = [t for t in tools if t["function"]["name"] == INFO_TOOL]
-        if self.drawn and not (self.check and self.check["status"] == "revise"):    # 한 질문에 그림은 한 장 (점검에서 고칠 때만 다시)
+        if self.used_tools.count(INFO_TOOL) >= DRAW_TRIES or (
+                self.drawn and not (self.check and self.check["status"] == "revise")):    # 한 질문에 그림은 한 장 (점검에서 고칠 때만 다시)
             tools = [t for t in tools if t["function"]["name"] != INFO_TOOL]
         think = self.req.think and models.can(self.model, "thinking")
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
@@ -244,23 +259,33 @@ class AgentTurn:
         question = without_attachments(self.conversation[self.turn_start]["content"])
         messages = [{"role": "system", "content": render_prompt(INFO.draw_prompt, "infographic")},
                     {"role": "user", "content": f"[질문]\n{question}\n\n[답변]\n{answer}"}]
-        while not self.drawn and not limit_reached(INFO_TOOL, self.used_tools):
-            tools = [t for t in hub.enabled_tools(self.req) if t["function"]["name"] == INFO_TOOL]
+        tools = [t for t in hub.enabled_tools(self.req) if t["function"]["name"] == INFO_TOOL]
+        for _ in range(DRAW_TRIES):
             calls = []
-            async with aclosing(ollama.chat_stream(self.client, self.model, messages, tools, False)) as chunks:
-                async for chunk in chunks:
-                    calls += chunk.get("message", {}).get("tool_calls") or []
+            try:
+                async with aclosing(ollama.chat_stream(self.client, self.model, messages, tools, False)) as chunks:
+                    async for chunk in chunks:
+                        calls += chunk.get("message", {}).get("tool_calls") or []
+            except OllamaError as e:                 # 그림 때문에 다 쓴 답변까지 잃지 않게
+                log(f"[chat] 그림을 그리다 오류: {e}")
+                continue
             call = next((c for c in calls if c.get("function", {}).get("name") == INFO_TOOL), None)
             if not call:
-                return
+                continue
             result = await self.draw(call["function"].get("arguments", {}))
             yield tool_result_event(INFO_TOOL, result)
             messages += [{"role": "assistant", "content": "", "tool_calls": [call]},       # 오류면 읽고 고쳐 다시 부른다
                          {"role": "tool", "tool_name": INFO_TOOL, "content": result.text}]
+            if self.drawn:
+                return
 
     async def draw(self, args):
-        """그림 도구를 부른다. 그림에 들어간 글은 나중에 고칠 수 없으므로 섞인 외국어를 먼저 고친다."""
+        """그림 도구를 부른다. 그림에 들어간 글은 나중에 고칠 수 없으므로 섞인 외국어를 먼저 고친다.
+        두 번째부터는 틀린 블록만 빼고 그리게 한다 (skip_broken) → 블록 하나 때문에 그림이 안 나오는 일을 막는다."""
+        args = parse_args(args) or {}
+        args["sections"] = parse_sections(args.get("sections"))
         args = await fix_words(self.client, self.model, await self.without_foreign(args))
+        args["skip_broken"] = INFO_TOOL in self.used_tools
         return await self.call_tool(INFO_TOOL, args)
 
     async def without_foreign(self, value):

@@ -151,6 +151,14 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("error", events[-1])
                 self.assertEqual(self.pool.saved, [])
 
+    async def test_broken_tool_call_is_asked_again(self):
+        """모델이 도구 요청의 형식을 깨뜨리면 Ollama 가 오류를 낸다 → 답변 전체를 버리지 않고 다시 부른다."""
+        broken = [{"message": {"content": "앞"}}, {"error": "expected element type <function> but have <parameter>"}]
+        events = await self.ask(broken, use(READ), broken, say("답"))
+        self.assertFalse(any("error" in e for e in events))
+        self.assertEqual([e["replace"] for e in events if "replace" in e], ["", ""])     # 받다 만 글은 지운다
+        self.assertEqual((events[-1]["steps"], self.pool.saved[-1][2]), (2, "답"))
+
     async def test_expected_time_comes_from_past_answers(self):
         self.assertNotIn("expected_seconds", (await self.ask(say("답")))[0])          # 기록이 없으면 알리지 않는다
         meta = json.loads(self.pool.saved[-1][3])

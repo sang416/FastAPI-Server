@@ -6,7 +6,7 @@ MCP 서버 'infographic' : 요청한 내용을 PNG 인포그래픽 한 장으로
   create_infographic(title, sections, subtitle, theme, note)
 
 순서
-  ① 모델이 내용을 블록 목록(sections)으로 보낸다        블록의 종류는 아래 도구 설명, 모양은 infographic_draw.py
+  ① 모델이 내용을 블록 목록(sections)으로 보낸다        블록의 종류는 아래 도구 설명, 검사는 infographic_spec.py, 모양은 infographic_draw.py
   ② 성경 장절이 적힌 source 는 DB 의 개역한글 본문으로 채운다 (모델이 기억으로 쓴 구절을 그림에 넣지 않게)
   ③ HTML 로 그려 Chrome(화면 없는 모드)으로 찍고, 아래쪽 빈 곳을 잘라 PNG 로 저장한다
      파일은 files 서버와 같은 폴더에 두고, 화면에는 그림과 '내려받기' 버튼이 생긴다
@@ -34,7 +34,8 @@ from mcp_servers.bible import fetch_ref
 from mcp_servers.bible_text import BIBLE, parse_ref
 from mcp_servers.common import ToolError, caller_id
 from mcp_servers.files import save_download
-from mcp_servers.infographic_draw import BACKGROUND, WIDTH, Section, Spec, parse_sections, read_spec, render
+from mcp_servers.infographic_draw import BACKGROUND, WIDTH, render
+from mcp_servers.infographic_spec import Section, Spec, parse_sections, read_spec
 
 INFO = CONFIG.tools.infographic
 CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -66,7 +67,7 @@ def verses_text(texts: list[str]) -> str:
     return " ".join(texts[:count]) + (" …" if len(texts) > count else "")
 
 
-async def fill_verses(spec: Spec) -> bool:
+async def fill_verses(spec: Spec, skip_broken: bool = False) -> bool:
     """성경 장절 옆에 본문을 채운다.  돌려주는 값 : 본문을 넣었는지."""
     cells = bible_sources(spec)
     if not cells:
@@ -78,6 +79,9 @@ async def fill_verses(spec: Spec) -> bool:
     try:
         for cell, ref in cells:
             rows = await fetch_ref(conn, ref, MAX_VERSES + 1)
+            if not rows and skip_broken:
+                cell.source = ""
+                continue
             if not rows:
                 raise ToolError(f"'{cell.source}' 은 성경에 없는 장절입니다. 바른 장절로 고쳐 다시 부르세요.")
             verse = verses_text([r["text"] for r in rows])
@@ -121,20 +125,36 @@ async def screenshot(page: str) -> bytes:
         return await asyncio.to_thread(trim, shot.read_bytes())
 
 
+class TooTall(ToolError):
+    """그림이 max_height 보다 길다."""
+
+
 def trim(png: bytes) -> bytes:
     image = Image.open(io.BytesIO(png)).convert("RGB")
     box = ImageChops.difference(image, Image.new("RGB", image.size, BACKGROUND)).getbbox()
     bottom = (box[3] if box else 0) + MARGIN * SCALE
     if bottom > INFO.max_height * SCALE:
-        raise ToolError("내용이 길어 한 장에 들어가지 않습니다. 블록과 항목 수를 줄이고 글을 짧게 해서 다시 부르세요.")
+        raise TooTall("내용이 길어 한 장에 들어가지 않습니다. 블록과 항목 수를 줄이고 글을 짧게 해서 다시 부르세요.")
     out = io.BytesIO()
     image.crop((0, 0, image.width, bottom)).save(out, format="PNG", optimize=True)
     return out.getvalue()
 
 
+async def fit_picture(spec: Spec, footer: str, skip_broken: bool) -> bytes:
+    """그림을 찍는다. skip_broken 이면 한 장에 들어갈 때까지 뒤쪽 블록을 뺀다."""
+    while True:
+        try:
+            return await screenshot(render(spec, footer))
+        except TooTall:
+            if not skip_broken or len(spec.sections) == 1:
+                raise
+            spec._dropped.append(f"{len(spec.sections)}번째 블록: 자리가 모자람")
+            spec.sections.pop()
+
+
 @mcp.tool(structured_output=False)
 async def create_infographic(title: str, sections: Annotated[list[dict[str, Any]], BeforeValidator(parse_sections)], ctx: Context,
-                             subtitle: str = "", theme: str = "navy", note: str = ""):
+                             subtitle: str = "", theme: str = "navy", note: str = "", skip_broken: bool = False):
     """내용을 PNG 인포그래픽 한 장으로 그려 사용자가 내려받을 수 있게 한다. 자리 · 색 · 그래프는 서버가 그리니 내용만 보낸다.
 
     title : 짧은 제목.  subtitle : 한 줄 설명.  theme : navy | teal | purple | green | red | orange.  note : 맨 아래 작은 글 (예: "연도는 추정")
@@ -160,17 +180,20 @@ async def create_infographic(title: str, sections: Annotated[list[dict[str, Any]
 
     - 글은 자연스러운 한국어로 짧게: title 15자, text 50자 안팎. 뜻 모를 외국어 단어를 섞지 않는다. 글 안의 수식은 $...$, 강조는 **...**.
     - 성경 구절은 source 에 '요한복음 3:16' 처럼 장절만 적는다. 본문은 서버가 개역한글로 채운다. 성경 이야기를 그릴 때는 항목마다 source 를 단다. 구절처럼 보이는 글을 지어 쓰지 않는다.
-    - 확인한 사실만 넣는다. 모르는 수치 · 연도를 지어내지 않는다."""
+    - 확인한 사실만 넣는다. 모르는 수치 · 연도를 지어내지 않는다.
+    - skip_broken : 비워 둔다 (다시 그릴 때 서버가 쓴다)."""
     user_id = caller_id(ctx)
     try:
-        spec = read_spec(title=" ".join(title.split())[:80], subtitle=subtitle, theme=theme, note=note, sections=sections)
-        quoted = await fill_verses(spec)
-        page = render(spec, "홈 챗봇(AI)이 만든 그림입니다. 중요한 내용은 확인하고 쓰세요."
-                      + (f" 성경 본문: {BIBLE.version_name}" if quoted else ""))
+        spec = read_spec(skip_broken, title=" ".join(title.split())[:80], subtitle=subtitle, theme=theme, note=note, sections=sections)
+        footer = "홈 챗봇(AI)이 만든 그림입니다. 중요한 내용은 확인하고 쓰세요."
+        if await fill_verses(spec, skip_broken):
+            footer += f" 성경 본문: {BIBLE.version_name}"
+        picture = await fit_picture(spec, footer, skip_broken)
     except ValueError as e:
         raise ToolError(f"그림을 그리지 못했습니다. 아래를 고쳐 create_infographic 을 다시 부르세요.\n{e}")
-    link = save_download(user_id, spec.title, ".png", await screenshot(page))
-    return [TextContent(type="text", text=f"인포그래픽을 그렸습니다: {link.name}\n"
+    link = save_download(user_id, spec.title, ".png", picture)
+    dropped = "".join(f"\n그림에서 빠진 것 - {p}" for p in spec._dropped)      # 답변에서 그림에 있다고 말하지 않게 알려 준다
+    return [TextContent(type="text", text=f"인포그래픽을 그렸습니다: {link.name}{dropped}\n"
                         "화면의 답변에 그림과 '내려받기' 버튼이 이미 보입니다. 주소나 파일 이름을 적지 말고, 같은 그림을 다시 그리지 마세요."),
             link]
 

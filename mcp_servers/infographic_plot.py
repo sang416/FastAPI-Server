@@ -32,7 +32,9 @@ def number(v: float) -> str:
 
 
 def formula_text(curve: str) -> str:
-    """범례에 쓸 식 : x^3 - 3*x → x³ - 3x"""
+    """범례에 쓸 식 : x^3 - 3*x → x³ - 3x.  LaTeX 로 쓴 식은 수식으로 그린다."""
+    if "\\" in curve or "{" in curve:
+        return f'<span class="math">{html.escape(curve.strip().strip("$"))}</span>'
     text = re.sub(r"(?:\^|\*\*)(-?[0-9.]+|[a-z]|\([^()]*\))", r"<sup>\1</sup>", html.escape(curve))
     return re.sub(r"(?<=\d)\s*\*\s*(?=[a-z(])", "", text).replace("*", "·")
 
@@ -43,11 +45,21 @@ NAMES = "|".join(sorted(FUNCS, key=len, reverse=True))
 
 def _plain(text: str) -> str:
     r"""LaTeX 나 손글씨처럼 쓴 식을 계산기가 아는 모양으로 :  \frac{1}{x} → ((1)/(x)),  \log_2 x → log2(x),  |x| → abs(x)"""
-    s = re.sub(r"\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"((\1)/(\2))", text)
-    s = re.sub(r"\\(left|right|,|;|!)", "", s).replace("\\cdot", "*").replace("\\times", "*").replace("\\", "")
-    s = re.sub(r"log_\{?(2|10)\}?", r"log\1", s).replace("{", "(").replace("}", ")")
-    s = re.sub(r"\|([^|]+)\|", r"abs(\1)", s)
-    return re.sub(rf"(?<![A-Za-z])({NAMES})\s*(\d*\.?\d*x)(?![A-Za-z(])", r"\1(\2)", s)        # sin x · log2 x · cos2x
+    s = re.sub(r"\\(left|right|displaystyle|,|;|!|:| )", " ", text.replace("$", ""))
+    s = s.replace("\\cdot", "*").replace("\\times", "*").replace("\\pi", "(pi)").replace("\\lvert", "|").replace("\\rvert", "|")
+    s = re.sub(r"log_\{?(2|10)\}?", r"log\1 ", s)
+    while "{" in s:                               # 안쪽 중괄호부터 푼다 (분수 안의 분수도 되게)
+        done = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"((\1)/(\2))", s)
+        done = re.sub(r"(?<!\})(\\sqrt|\^|\\[a-z]+(?<!frac))\s*\{([^{}]*)\}", r"\1(\2)", done)
+        if done == s:
+            done = s.replace("{", "(").replace("}", ")")
+        s = done
+    s = re.sub(r"\|([^|]+)\|", r"abs(\1)", s.replace("\\", ""))
+    s = re.sub(rf"(?<![A-Za-z])({NAMES})\s*(?:\^|\*\*)\s*\(?(\d)\)?\s*(?:\(([^()]*)\)|(\d*x))", lambda m: f"({m[1]}({m[3] or m[4]}))^{m[2]}", s)   # sin^2 x
+    s = re.sub(rf"(?<![A-Za-z])({NAMES})\s*(\d*\.?\d*x)(?![A-Za-z(])", r"\1(\2)", s)           # sin x · log2 x · cos2x
+    s = re.sub(rf"(?<![A-Za-z])({NAMES})\s+(?=\()", r"\1", s)
+    s = re.sub(rf"(?<![A-Za-z])([xy])(?=(?:{NAMES})\()", r"\1*", s)                              # xsin(x)
+    return re.sub(r"(?<=[A-Za-z0-9)])\s+(?=[A-Za-z0-9(])", "*", s)                               # x e^x
 
 
 def _parse(text: str) -> ast.expr:
