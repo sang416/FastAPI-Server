@@ -8,7 +8,7 @@
   config.py           : 설정 파일을 읽고 검사한다 (CONFIG · load_mcp_servers)
   config.json         : 앱 설정 (Ollama · 컨텍스트 크기 · 업로드 · DB · 도구 · 기본 프롬프트)
   mcp_servers.json    : MCP 서버 목록 · 화면 스위치 · 서버별 프롬프트
-  mcp_servers/*.py    : 이 앱의 MCP 도구 서버 (notes · lunar · docs · web · files · history · bible · infographic)
+  mcp_servers/*.py    : 이 앱의 MCP 도구 서버 (notes · calc · lunar · docs · web · files · history · bible · infographic)
   static/             : 화면 (index.html · style.css · js/)
   tests/              : 자동 시험  →  python -m unittest
 
