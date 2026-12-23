@@ -7,7 +7,7 @@
                              → tokens.py  (컨텍스트에 맞게 줄이기)
                              → ollama.py  (모델 호출)
                              → mcp_hub.py → tool_result.py (도구 실행 → 결과 변환)
-                             → review.py  (답변 점검, 켰을 때만)
+                             → review.py  (답변 점검 : 켰을 때, 또는 틀리기 쉬운 답일 때)
                              → database.py (저장)
 
   고치고 싶은 것          볼 파일

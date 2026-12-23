@@ -42,7 +42,7 @@ from chatbot.log import log
 from chatbot.mcp_hub import hub, parse_args
 from chatbot.ollama import BadReply, OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
-from chatbot.review import check_answer, check_enabled
+from chatbot.review import auto_check_reason, check_answer, check_enabled
 from chatbot.schema import ChatRequest
 from chatbot.stream import to_ndjson
 from chatbot.timing import expectation, timing_conditions
@@ -112,6 +112,7 @@ class AgentTurn:
         self.bad_replies = 0                        # Ollama 가 처리하지 못한 답의 수
         self.retried_empty = False                  # 빈 답 때문에 다시 부른 적이 있는지
         self.check: dict | None = None              # 점검 결과 {"status", "issues"} (안 했으면 None)
+        self.check_why = ""                         # 자동으로 점검한 까닭 (사용자가 점검을 켰으면 빈 글)
         self.draft = ""                             # 점검에서 고치라고 한 처음 답변 (고친 답이 안 나오면 쓴다)
 
     @property
@@ -341,13 +342,20 @@ class AgentTurn:
         return not self.reply.content.strip() and not self.retried_empty and not self.is_last_step
 
     def needs_check(self) -> bool:
-        """점검은 한 질문에 한 번만."""
-        return bool(self.reply.content.strip()) and self.check is None and check_enabled(self.req) and not self.is_last_step
+        """점검은 한 질문에 한 번만. 사용자가 켜지 않았으면 틀리기 쉬운 답만 한다."""
+        if not self.reply.content.strip() or self.check or self.is_last_step:
+            return False
+        if check_enabled(self.req):
+            return True
+        self.check_why = auto_check_reason(self.conversation, self.turn_start, self.reply.content)
+        return bool(self.check_why)
 
     async def review(self) -> AsyncIterator[dict]:
         """초안을 점검한다. 고칠 점이 있으면 초안과 고칠 점을 대화에 붙여 모델이 다시 쓰게 한다."""
-        yield {"check": {"status": "running"}}
-        self.check = await check_answer(self.client, self.req, self.conversation, self.turn_start, self.reply.content)
+        why = {"why": self.check_why} if self.check_why else {}
+        yield {"check": {"status": "running", **why}}
+        self.timing = {**self.timing, "check": True}         # 자동으로 점검한 답도 '점검한 답'의 시간으로 남긴다
+        self.check = await check_answer(self.client, self.req, self.conversation, self.turn_start, self.reply.content) | why
         yield {"check": self.check}
         if self.check["status"] == "revise":
             self.draft = self.reply.content

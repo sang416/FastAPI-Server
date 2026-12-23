@@ -140,7 +140,7 @@ function createStepItem(ol, n, thought, thinkEl) {
   return li;
 }
 
-/** 점검 항목을 만들거나 고친다.  check : {status, issues},  draft : 고치기 전 답변 (revise 일 때만) */
+/** 점검 항목을 만들거나 고친다.  check : {status, issues, why},  draft : 고치기 전 답변 (revise 일 때만) */
 function renderCheck(ol, li, check, draft) {
   if (!li) {
     li = document.createElement("li");
@@ -151,7 +151,7 @@ function renderCheck(ol, li, check, draft) {
   li.textContent = "";
   const head = document.createElement("div");
   head.className = "step-head";
-  head.textContent = "점검";
+  head.textContent = check.why ? `자동 점검 (${check.why})` : "점검";
   const body = document.createElement("div");
   body.className = "check-text";
   body.textContent = {

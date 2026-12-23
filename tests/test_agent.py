@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -229,6 +230,38 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["content"] for m in shown if m["role"] == "user"], [f"user{i}" for i in range(2, 12)])
         self.assertEqual([m["content"] for m in shown if m["role"] == "assistant"], ["assistant10", "assistant11"])
         self.assertEqual(shown[-1]["content"], "assistant11")          # 순서는 대화 그대로
+
+    async def test_risky_answers_are_reviewed_even_when_review_is_off(self):
+        link = "3.15 입니다. https://www.python.org/downloads/"
+        for why, question, replies in (("계산", "질문", [say("333 + 200 - 66 = 467 입니다")]),
+                                       ("첨부 문서", "질문", [use(READ), say("답")]),
+                                       ("첨부 문서", f"요약해 줘\n\n{CONFIG.upload.attach_mark}\n- a.pdf", [say("답")]),
+                                       ("출처 없음", "질문", [use(SEARCH), say("답")]),
+                                       (None, "질문", [use(SEARCH), say(link)]),
+                                       (None, "하늘은 왜 파래?", [say("파란빛이 더 많이 흩어지기 때문입니다.")])):
+            with self.subTest(why=why, question=question):
+                events = await self.ask(*replies, verdict("", "없음"), question=question)
+                checks = [e["check"] for e in events if "check" in e]
+                self.assertEqual([(c["status"], c.get("why")) for c in checks], [("running", why), ("ok", why)] if why else [])
+                with patch.object(CONFIG.agent, "auto_check", False):
+                    self.assertFalse(any("check" in e for e in await self.ask(*replies, question=question)))
+
+    async def test_chosen_review_has_no_reason(self):
+        events = await self.ask(say("1 + 1 = 2"), verdict("", "없음"), reflect=True)
+        self.assertNotIn("why", events[-2]["check"])
+
+    def test_has_calculation(self):
+        for draft in ("$$P = \\frac{504}{1024} \\approx 0.492$$", "180 − 90 = **90명**", "$0.99 \\times 0.01 = 0.0099$", "(60 + 40) ÷ 2 = 50"):
+            self.assertTrue(review.has_calculation("질문", draft), draft)
+        self.assertTrue(review.has_calculation("1부터 1000까지 3의 배수는 몇 개야?", "333개입니다."))
+        for draft in ("```python\nx = 1 + 2 = 3\n```", "세종(1397~1450)은 1418년에 왕이 되었다.", "https://a.kr/1-2=3", "1. 물을 붓는다\n2. 끓인다"):
+            self.assertFalse(review.has_calculation("평균 수명이 뭐야?", draft), draft)
+
+    def test_calculation_rule_is_fast_on_endless_text(self):
+        started = time.perf_counter()
+        for piece in ("1", "1-", "1,", " ", "1 - 2 ", "\\frac{1}{", "`", "("):
+            review.has_calculation("질문", "1 - 2" + piece * 40000)
+        self.assertLess(time.perf_counter() - started, 2)
 
     async def test_draft_is_kept_when_rewrite_is_empty(self):
         events = await self.ask(say("초안"), verdict("틀림", "고쳐야 함"), say(""), reflect=True)

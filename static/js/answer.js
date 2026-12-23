@@ -69,7 +69,7 @@ class AnswerView {
     if (event.tool_call) this.startTool(event.tool_call);            // [행동]
     if (event.tool_result) this.finishTool(event.tool_result);       // [관찰]
     if (event.check) this.showCheck(event.check);
-    if (event.drawing) this.showDrawing();
+    if (event.drawing) this.showWork("인포그래픽을 그리는 중...");
     if (event.done) this.finish(event);
     scrollDown();
   }
@@ -147,19 +147,26 @@ class AnswerView {
     this.toolBox = null;
   }
 
-  /** 답변은 다 나왔고 인포그래픽만 남았다 → 답변 아래에 알린다. */
-  showDrawing() {
+  /** 답변 글은 다 나왔지만 할 일이 남았다 (인포그래픽 · 점검) → 답변 아래에 알린다. */
+  showWork(text) {
     this.painter.flush();
-    this.drawing = document.createElement("div");
-    this.drawing.className = "notice";
-    this.drawing.textContent = "인포그래픽을 그리는 중...";
-    this.answer.after(this.drawing);
+    this.work?.remove();
+    this.work = document.createElement("div");
+    this.work.className = "notice";
+    this.work.textContent = text;
+    this.answer.after(this.work);
   }
 
   /** 답변 점검. 고칠 점이 있으면 초안은 점검 항목 안에 접어 두고, 고쳐 쓴 답을 새로 받는다. */
   showCheck(check) {
     this.painter.flush();                        // 점검 받는 초안을 끝까지 그려 둔다
     this.checkItem = renderCheck(this.stepList(), this.checkItem, check, this.text);
+    if (check.status === "running") {
+      this.timer.answerChars(0);                 // 글은 다 나왔지만 끝난 것이 아니다 → 글자 수로 어림하지 않는다
+      this.showWork("답이 맞는지 확인하는 중... 틀렸으면 고쳐 씁니다.");
+      return;
+    }
+    this.work?.remove();
     if (check.status !== "revise") return;
     if (this.think) {
       this.checkItem.appendChild(this.think.box);
@@ -175,7 +182,7 @@ class AnswerView {
   /** 마지막 조각 : 남은 글을 마저 그리고 시계 대신 정보 한 줄을 붙인다. */
   finish(done) {
     this.finished = true;
-    this.drawing?.remove();
+    this.work?.remove();
     this.painter.flush();
     this.timer.stop();
     addMeta(this.bubble, this.startedAt, done);
@@ -183,7 +190,7 @@ class AnswerView {
 
   /** 요청이 끝난 뒤 (성공 · 오류 · 취소 모두) 기다리던 그리기와 시계를 멈춘다. */
   close() {
-    this.drawing?.remove();
+    this.work?.remove();
     this.painter.cancel();
     this.timer.stop();
   }

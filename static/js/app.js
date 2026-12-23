@@ -28,7 +28,7 @@
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
                             {expected_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {check} {drawing} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
-                            check       = { status: running | ok | revise | skipped, issues }
+                            check       = { status: running | ok | revise | skipped, issues, why }
                             tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
                             {done, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}
      GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)

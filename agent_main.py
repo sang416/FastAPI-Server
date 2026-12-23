@@ -68,7 +68,8 @@
   {"tool_result": {name, error, preview, images, files, downloads}}
                                           도구 실행 결과 (글은 앞부분만, images = data URL 목록,
                                           files = uploads/ 에 저장한 파일 {name, original, size}, downloads = 내려받을 파일 이름)
-  {"check": {status, issues}}             답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
+  {"check": {status, issues, why}}        답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
+                                          why = 점검을 켜지 않았는데 자동으로 점검한 까닭 (그때만)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)
   {"drawing": true}                       답변은 끝났고 인포그래픽만 그리는 중 (뒤에 tool_call 없이 tool_result 가 온다)
   {"replace": "..."}                      답변 전체를 이 글로 바꾼다 (섞인 중국어 · 일본어를 고쳤을 때, chatbot/foreign.py)
