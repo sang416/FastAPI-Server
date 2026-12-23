@@ -97,7 +97,7 @@ class AgentConfig(_Strict):
     tool_preview_chars: int = Field(gt=0)
     max_tool_images: int = Field(default=4, ge=0)
     reflect: bool = False
-    auto_check: bool = True                       # 답변 점검이 꺼져 있어도 틀리기 쉬운 답은 점검할지
+    auto_check: bool = False                      # 답변 점검이 꺼져 있어도 틀리기 쉬운 답은 점검할지
     check_tool_chars: int = Field(default=3000, gt=0)
     blocked_tools: list[str] = []
     tool_limits: dict[str, int] = {}              # 도구 전체 이름 → 한 답변에서 부를 수 있는 최대 횟수

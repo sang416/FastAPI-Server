@@ -36,13 +36,13 @@
   },
 
   "agent": {
-    "_설명": "max_steps: 한 질문에서 모델 호출 최대 횟수 (마지막 한 번은 도구 없이 답하게 한다) / max_tool_chars: 도구 결과를 모델에 넘길 때 자르는 길이 / tool_preview_chars: 화면 '도구 사용' 상자에 보일 길이 / max_tool_images: 도구 결과 하나에서 모델에 넘길 이미지 최대 수 (이미지 하나 ≈ image_tokens 토큰) / reflect: '답변 점검' 체크박스의 처음 값 (최종 답 전에 같은 모델이 한 번 더 확인) / auto_check: 체크박스가 꺼져 있어도 계산 · 첨부 문서 · 출처 없는 웹 검색 답은 자동으로 점검할지 / check_tool_chars: 점검할 때 도구 결과 하나를 보여 줄 길이 / blocked_tools: 항상 막을 도구 (예: \"fs__write_file\") / tool_limits: 한 답변에서 부를 수 있는 최대 횟수를 도구별로 정한다 (안 적은 도구는 제한 없음 — max_steps 안에서) / tool_timeout_sec: 도구 하나가 이 시간(초) 안에 안 끝나면 멈춘다 / check_timeout_sec: 답변 점검(과 이미지 시험) 한 번을 기다리는 최대 시간(초). 넘으면 점검 없이 초안을 쓴다 / mcp_connect_timeout_sec: 앱을 켤 때 MCP 서버 하나에 연결하는 최대 시간(초). 넘으면 그 서버만 빼고 켜진다. 답변 점검은 한 답변에 1번만 한다",
+    "_설명": "max_steps: 한 질문에서 모델 호출 최대 횟수 (마지막 한 번은 도구 없이 답하게 한다) / max_tool_chars: 도구 결과를 모델에 넘길 때 자르는 길이 / tool_preview_chars: 화면 '도구 사용' 상자에 보일 길이 / max_tool_images: 도구 결과 하나에서 모델에 넘길 이미지 최대 수 (이미지 하나 ≈ image_tokens 토큰) / reflect: '답변 점검' 체크박스의 처음 값 (최종 답 전에 같은 모델이 한 번 더 확인) / auto_check: 체크박스가 꺼져 있어도 계산 · 첨부 문서 · 출처 없는 웹 검색 답은 자동으로 점검할지 (정확해지지만 5초~1분쯤 더 걸린다) / check_tool_chars: 점검할 때 도구 결과 하나를 보여 줄 길이 / blocked_tools: 항상 막을 도구 (예: \"fs__write_file\") / tool_limits: 한 답변에서 부를 수 있는 최대 횟수를 도구별로 정한다 (안 적은 도구는 제한 없음 — max_steps 안에서) / tool_timeout_sec: 도구 하나가 이 시간(초) 안에 안 끝나면 멈춘다 / check_timeout_sec: 답변 점검(과 이미지 시험) 한 번을 기다리는 최대 시간(초). 넘으면 점검 없이 초안을 쓴다 / mcp_connect_timeout_sec: 앱을 켤 때 MCP 서버 하나에 연결하는 최대 시간(초). 넘으면 그 서버만 빼고 켜진다. 답변 점검은 한 답변에 1번만 한다",
     "max_steps": 8,
     "max_tool_chars": 8000,
     "tool_preview_chars": 500,
     "max_tool_images": 4,
     "reflect": false,
-    "auto_check": true,
+    "auto_check": false,
     "check_tool_chars": 3000,
     "blocked_tools": [],
     "tool_limits": {"web__search": 3, "web__read_page": 6, "files__create_html": 2, "infographic__create_infographic": 6},

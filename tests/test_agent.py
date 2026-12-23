@@ -240,7 +240,8 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
                                        (None, "질문", [use(SEARCH), say(link)]),
                                        (None, "하늘은 왜 파래?", [say("파란빛이 더 많이 흩어지기 때문입니다.")])):
             with self.subTest(why=why, question=question):
-                events = await self.ask(*replies, verdict("", "없음"), question=question)
+                with patch.object(CONFIG.agent, "auto_check", True):
+                    events = await self.ask(*replies, verdict("", "없음"), question=question)
                 checks = [e["check"] for e in events if "check" in e]
                 self.assertEqual([(c["status"], c.get("why")) for c in checks], [("running", why), ("ok", why)] if why else [])
                 with patch.object(CONFIG.agent, "auto_check", False):
