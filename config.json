@@ -7,6 +7,8 @@
 
   "ollama": {
     "_설명": [
+      "model              : 기본 모델. qwen4-ko:35b 는 qwen4 에서 외국어가 섞이는 것을 줄인 KO-Gate 에 짧은 이름을 붙인 것이다",
+      "                     → ollama pull hf.co/pbomaster/Qwen4-35B-A3B-KO-Gate-GGUF:Q4_K_M 을 받은 뒤 ollama cp <그 이름> qwen4-ko:35b",
       "num_ctx            : 모델이 한 번에 보는 토큰 수 (시스템 프롬프트 + 도구 설명 + 대화 + 답변).",
       "                     524288 = 이 맥(48GB)에서 qwen4 가 모두 GPU 에 올라가는 최대 (2026-12-21 실측. 1048576 은 15GB 가 넘쳐 CPU 로 감).",
       "                     모델이 배운 최대보다 크면 Ollama 가 그 최대로 줄여 올린다 (27B · 9B = 262144). 토큰 예산도 모델별로 그 크기에 맞춘다",
@@ -21,7 +23,7 @@
       "num_predict        : 모델 호출 한 번에 생성할 최대 토큰 수 (추론 포함). 모델이 같은 말을 끝없이 반복해도 여기서 끊긴다"
     ],
     "url": "http://localhost:11434",
-    "model": "eriktonon/qwen4-uncensored:35b",
+    "model": "qwen4-ko:35b",
     "num_ctx": 524288,
     "max_history_tokens": 262144,
     "ascii_chars_per_token": 4,

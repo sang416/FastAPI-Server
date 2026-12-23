@@ -81,7 +81,7 @@
 [실행 방법]
   pip install -r requirements.txt
   brew install postgresql@17 && brew services start postgresql@17 && createdb chatbot
-  ollama pull <config.json 의 ollama.model>      # tools 를 지원하는 모델이어야 한다
+  ollama pull <config.json 의 ollama.model>      # tools 를 지원하는 모델이어야 한다 (기본 모델을 받는 법은 README.md)
   python agent_main.py          # 개발용 : 코드를 고치면 저절로 다시 뜬다 (--reload)
   → 브라우저에서 http://127.0.0.1:8000 접속
 """

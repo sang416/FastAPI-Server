@@ -54,6 +54,10 @@ brew services start postgresql@17
 
 ```bash
 ollama pull <모델 이름>
+
+# 기본값(qwen4-ko:35b)을 그대로 쓸 때 : KO-Gate 를 받아 짧은 이름을 붙입니다
+ollama pull hf.co/pbomaster/Qwen4-35B-A3B-KO-Gate-GGUF:Q4_K_M
+ollama cp hf.co/pbomaster/Qwen4-35B-A3B-KO-Gate-GGUF:Q4_K_M qwen4-ko:35b
 uvicorn agent_main:app --host 127.0.0.1 --port 8000
 ```
 
