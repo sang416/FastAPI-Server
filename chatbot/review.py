@@ -2,10 +2,11 @@
 답변 점검 (ReAct 의 마지막 확인 : Reflection)
 
 최종 답변 초안이 나오면, 같은 모델에게 '점검자' 역할로 한 번 더 묻는다.
-  입력  : 질문 · 이번 질문에서 받은 도구 결과 · 답변 초안 (+ 바로 앞 대화 몇 개)
-  출력  : {"issues": "문제 설명 (없으면 빈 글)", "ok": true/false}  ← Ollama 의 format(JSON 스키마)으로 강제
-  issues 를 먼저 쓰게 해야 '문제를 적어 놓고 ok=true' 같은 모순이 줄어든다 (gemma4 실측)
-문제가 있으면 그 내용을 붙여 에이전트 루프를 이어 간다 → 모델이 필요하면 도구를 더 쓰고 답을 고쳐 쓴다.
+  입력  : 질문 · 이번 질문에서 받은 도구 결과 · 답변 초안 (+ 앞 대화 : 사용자의 말은 넉넉히, 챗봇의 답은 조금만)
+  출력  : {"issues": "문제 설명 (없으면 빈 글)", "level": "없음 | 사소함 | 고쳐야 함"}  ← Ollama 의 format(JSON 스키마)으로 강제
+  추론할 수 있는 모델이면 추론을 켜고 묻는다 (계산 · 논리 오류를 더 잡는다). 추론이 끝나지 않으면 추론 없이 한 번 더 묻는다.
+'고쳐야 함'일 때만 그 내용을 붙여 에이전트 루프를 이어 간다 → 모델이 필요하면 도구를 더 쓰고 답을 고쳐 쓴다.
+사소한 문제로는 다시 쓰지 않는다 (예전에는 한 글자라도 적으면 다시 써서, 점검한 답의 80%를 두 번 썼다).
 """
 
 import json
@@ -23,12 +24,17 @@ from config import CONFIG
 AGENT = CONFIG.agent
 OLLAMA = CONFIG.ollama
 
+MUST_FIX = "고쳐야 함"
 CHECK_SCHEMA = {
     "type": "object",
-    "properties": {"issues": {"type": "string", "description": "고쳐야 할 문제. 없으면 빈 문자열"},
-                   "ok": {"type": "boolean"}},
-    "required": ["issues", "ok"],
+    "properties": {"issues": {"type": "string", "description": "찾은 문제. 없으면 빈 문자열"},
+                   "level": {"type": "string", "enum": ["없음", "사소함", MUST_FIX]}},
+    "required": ["issues", "level"],
 }
+CHECK_TOKENS = 6000      # 추론을 켰을 때 점검 한 번의 최대 토큰 (추론 포함)
+USER_MESSAGES = 10       # 점검자에게 보여 줄 앞 대화 : 사용자의 말 (전에 부탁한 조건이 여기에 있다)
+ANSWER_MESSAGES = 2      #                              챗봇의 답 ('그건?' 같은 이어지는 질문을 알아듣게)
+MESSAGE_CHARS = 500      # 앞 대화의 메시지 하나를 보여 줄 길이
 
 
 def check_enabled(req: ChatRequest) -> bool:
@@ -36,22 +42,32 @@ def check_enabled(req: ChatRequest) -> bool:
     return AGENT.reflect if req.reflect is None else req.reflect
 
 
-
 def clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n] + f"…(이하 {len(text) - n}자 생략)"
+
+
+def earlier_messages(conversation: list[dict], turn_start: int) -> list[dict]:
+    """점검자에게 보여 줄 앞 대화 (오래된 것부터)."""
+    left = {"user": USER_MESSAGES, "assistant": ANSWER_MESSAGES}
+    chosen = []
+    for message in reversed(conversation[:turn_start]):
+        if left.get(message["role"], 0) > 0:
+            left[message["role"]] -= 1
+            chosen.append(message)
+    return chosen[::-1]
 
 
 def check_input(conversation: list[dict], turn_start: int, draft: str, room: int) -> str:
     """점검자에게 줄 글 : [이전 대화] · [질문] · [도구 결과] · [답변 초안].
     도구 결과가 많으면 room 토큰 안에 들도록 하나하나를 더 짧게 자른다."""
-    before = conversation[max(turn_start - 4, 0):turn_start]          # 지금 질문 바로 앞의 대화 4개까지
+    before = earlier_messages(conversation, turn_start)
     question = conversation[turn_start]
     tools = [m for m in conversation[turn_start + 1:] if m["role"] == "tool"]
 
     head = []
     if before:
         head.append("[이전 대화]\n" + "\n".join(
-            f"{'사용자' if m['role'] == 'user' else '어시스턴트'}: {clip(m.get('content') or '', 500)}" for m in before))
+            f"{'사용자' if m['role'] == 'user' else '어시스턴트'}: {clip(m.get('content') or '', MESSAGE_CHARS)}" for m in before))
     head.append("[질문]\n" + question.get("content", "")
                 + (f"\n(사용자가 이미지 {len(question['images'])}장을 함께 보냄 — 이 메시지에 첨부됨)" if question.get("images") else ""))
     tail = "[답변 초안]\n" + draft
@@ -81,15 +97,16 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
     user = {"role": "user", "content": check_input(conversation, turn_start, draft, room)}
     if images:
         user["images"] = images
-    try:
-        reply = await ollama.ask(client, req.model, [{"role": "system", "content": system}, user], format=CHECK_SCHEMA)
-        verdict = json.loads(reply)
-        issues = str(verdict.get("issues") or "").strip()
-    except Exception as e:
-        log(f"[점검] 실패, 초안을 그대로 씁니다: {e!r}")
-        return {"status": "skipped", "issues": ""}
-    if issues.lower() in ("none", "없음", "-"):                    # '문제 없음'을 글로 적는 경우
-        issues = ""
-    if verdict.get("ok") and not issues:                          # 문제를 적었으면 ok 라고 해도 고친다
+    messages = [{"role": "system", "content": system}, user]
+    for think in ([True, False] if models.can(req.model, "thinking") else [False]):
+        try:
+            verdict = json.loads(await ollama.ask(client, req.model, messages, think=think, format=CHECK_SCHEMA,
+                                                  max_tokens=CHECK_TOKENS if think else ollama.ASK_TOKENS))
+            issues, level = str(verdict["issues"]).strip(), verdict["level"]
+        except Exception as e:
+            log(f"[점검] 실패 (추론 {'켬' if think else '끔'}): {e!r}")
+            continue
+        if level == MUST_FIX and issues:
+            return {"status": "revise", "issues": issues}
         return {"status": "ok", "issues": ""}
-    return {"status": "revise", "issues": issues or "점검자가 문제가 있다고 판단함 (내용 없음)"}
+    return {"status": "skipped", "issues": ""}

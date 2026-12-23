@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from mcp_types import TextContent
 
-from chatbot import agent, mcp_hub, models
+from chatbot import agent, mcp_hub, models, review
 from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
@@ -32,6 +32,11 @@ class BrokenStream(httpx.AsyncByteStream):
     async def __aiter__(self):
         yield json.dumps({"message": {"content": "앞부분"}}).encode() + b"\n"
         raise httpx.ReadError("끊김")
+
+
+def verdict(issues, level):
+    """점검자의 응답."""
+    return {"message": {"content": json.dumps({"issues": issues, "level": level})}}
 
 
 class FakeMcpClient:
@@ -113,7 +118,7 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_chosen_model_is_used_for_every_call(self):
         with patch.dict(models.known, {"고른 모델": ["completion"]}):
-            await self.ask(say("초안"), {"message": {"content": '{"issues": "", "ok": true}'}}, reflect=True, model="고른 모델")
+            await self.ask(say("초안"), verdict("", "없음"), reflect=True, model="고른 모델")
         self.assertEqual([r["model"] for r in self.requests], ["고른 모델"] * 2)      # 답변 · 점검
         self.assertFalse(self.tool_names(0))                                          # 도구 · 추론을 못 하는 모델
         self.assertFalse(self.requests[0]["think"])
@@ -198,13 +203,35 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(events[-1]["saved"])
 
     async def test_review_rewrites_answer(self):
-        verdict = {"message": {"content": json.dumps({"issues": "틀림", "ok": False})}}
-        await self.ask(say("초안"), verdict, say("고친 답"), reflect=True)
+        await self.ask(say("초안"), verdict("틀림", "고쳐야 함"), say("고친 답"), reflect=True, think=False)
         self.assertEqual(self.pool.saved[-1][2], "고친 답")
+        self.assertTrue(self.requests[1]["think"])            # 화면의 추론 스위치가 꺼져 있어도 점검은 추론을 켠다
+        self.assertFalse(self.requests[2]["think"])
+
+    async def test_minor_issue_does_not_rewrite(self):
+        for reply in (verdict("말투가 딱딱함", "사소함"), verdict("", "없음"), verdict("", "고쳐야 함")):
+            events = await self.ask(say("초안"), reply, reflect=True)
+            self.assertEqual(self.pool.saved[-1][2], "초안")
+            self.assertEqual((len(self.requests), events[-1]["check_status"]), (2, "ok"))
+
+    async def test_review_is_asked_again_without_thinking(self):
+        """추론만 하다 길이 상한에 걸리면 답이 비어 온다 → 추론 없이 한 번 더 묻고, 그래도 안 되면 초안을 쓴다."""
+        cut = {"message": {"content": ""}}
+        await self.ask(say("초안"), cut, verdict("틀림", "고쳐야 함"), say("고친 답"), reflect=True, think=False)
+        self.assertEqual(self.pool.saved[-1][2], "고친 답")
+        self.assertEqual([r["think"] for r in self.requests[1:3]], [True, False])
+        events = await self.ask(say("초안"), cut, reflect=True)
+        self.assertEqual((self.pool.saved[-1][2], events[-1]["check_status"]), ("초안", "skipped"))
+
+    async def test_review_sees_old_requests_but_few_answers(self):
+        chat = [{"role": role, "content": f"{role}{i}"} for i in range(12) for role in ("user", "assistant")]
+        shown = review.earlier_messages([*chat, {"role": "user", "content": "지금"}], len(chat))
+        self.assertEqual([m["content"] for m in shown if m["role"] == "user"], [f"user{i}" for i in range(2, 12)])
+        self.assertEqual([m["content"] for m in shown if m["role"] == "assistant"], ["assistant10", "assistant11"])
+        self.assertEqual(shown[-1]["content"], "assistant11")          # 순서는 대화 그대로
 
     async def test_draft_is_kept_when_rewrite_is_empty(self):
-        verdict = {"message": {"content": json.dumps({"issues": "틀림", "ok": False})}}
-        events = await self.ask(say("초안"), verdict, say(""), reflect=True)
+        events = await self.ask(say("초안"), verdict("틀림", "고쳐야 함"), say(""), reflect=True)
         self.assertEqual(self.pool.saved[-1][2], "초안")
         self.assertEqual(events[-2], {"content": "초안"})
 
@@ -216,9 +243,8 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(events[-1]["saved"])                  # 잘린 답이라도 보여 주고 저장한다
 
     async def test_review_has_its_own_cap(self):
-        verdict = {"message": {"content": json.dumps({"issues": "", "ok": True})}}
-        await self.ask(say("초안"), verdict, reflect=True)
-        self.assertEqual(self.requests[1]["options"]["num_predict"], agent.ollama.ASK_TOKENS)
+        await self.ask(say("초안"), verdict("", "없음"), reflect=True)
+        self.assertEqual(self.requests[1]["options"]["num_predict"], review.CHECK_TOKENS)
 
     async def test_bad_tool_arguments_do_not_break_the_answer(self):
         for bad in ([1, 2], "[1]", "3", "{깨짐"):

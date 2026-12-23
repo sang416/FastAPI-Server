@@ -65,14 +65,15 @@ async def chat_stream(client: httpx.AsyncClient, model: str, messages: list[dict
         raise OllamaError("Ollama 와의 연결이 도중에 끊겼습니다. 다시 시도해 주세요.") from e
 
 
-async def ask(client: httpx.AsyncClient, model: str, messages: list[dict], **extra) -> str:
-    """짧은 확인용 질문 (스트리밍 · 추론 없이, 늘 같은 답이 나오게 temperature 0). 답변 글만 돌려준다.
+async def ask(client: httpx.AsyncClient, model: str, messages: list[dict], *, think: bool = False,
+              max_tokens: int = ASK_TOKENS, **extra) -> str:
+    """짧은 확인용 질문 (스트리밍 없이, 늘 같은 답이 나오게 temperature 0). 답변 글만 돌려준다.
     스트리밍이 아니라 답 전체를 한 번에 받으므로 시간 제한이 곧 전체 시간 제한이다 → agent.check_timeout_sec.
-    format(JSON 강제)을 쓰면 모델이 공백만 끝없이 내는 일이 있어 길이도 ASK_TOKENS 로 막는다.
+    format(JSON 강제)을 쓰면 모델이 공백만 끝없이 내는 일이 있어 길이도 max_tokens 로 막는다 (추론한 글도 여기에 들어간다).
     시간 초과 · 연결 실패는 httpx.HTTPError 로 던진다."""
     resp = await client.post(f"{OLLAMA.url}/api/chat", json={
-        "model": model, "messages": messages, "stream": False, "think": False,
-        "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0, "num_predict": ASK_TOKENS}, **extra},
+        "model": model, "messages": messages, "stream": False, "think": think,
+        "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0, "num_predict": max_tokens}, **extra},
         timeout=httpx.Timeout(CONFIG.agent.check_timeout_sec, connect=10))
     resp.raise_for_status()
     return resp.json().get("message", {}).get("content", "")
