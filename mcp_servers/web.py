@@ -8,6 +8,8 @@ MCP 서버 'web' : 웹 전체 검색  (화면의 '웹 검색' 스위치를 켰�
 
 - ddgs 로 여러 검색 엔진을 API 키 없이 쓴다. 같은 요청도 가끔 '결과 없음'이 나므로
   config.json 의 tools.web.attempts 에 적힌 (엔진, 지역)을 차례로 바꿔 가며 시도한다.
+- 어떤 엔진(2026-12 의 Brave)은 결과의 진짜 주소를 감추고 '/go/v1/…' 를 준다. 열 수 없어 출처로 쓸 수 없으므로 버리고,
+  남은 결과가 적으면 다른 조합으로 조금 더 찾는다.
 - 한 답변에서 부를 수 있는 횟수는 config.json 의 agent.tool_limits 가 정한다.
 """
 
@@ -20,18 +22,22 @@ from mcp_servers import webpage
 from mcp_servers.common import ToolError, quiet_loggers
 
 WEB = CONFIG.tools.web
+ENOUGH = 5            # 열 수 없는 주소를 버려 결과가 이보다 적으면 다른 엔진으로 더 찾는다
+MORE_TRIES = 3        # 그때 더 해 볼 최대 횟수
 quiet_loggers("primp", "ddgs", "httpx")
 
 mcp = MCPServer("web")
 
 
 def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
-    """(엔진, 지역)을 차례로 시도해 처음으로 결과가 나온 목록을 돌려준다.
+    """(엔진, 지역)을 차례로 시도해 처음으로 결과가 나온 목록을 돌려준다. 주소를 열 수 없는 결과는 버린다.
     돌려주는 값: (결과 목록, 시도 횟수).  time_budget 안에 못 받으면 빈 목록."""
     from ddgs import DDGS                    # pip install "ddgs>=9.16"
 
     started = time.monotonic()
     tried = 0
+    kept: dict[str, dict] = {}               # 주소 → 결과 (여러 엔진에서 모을 때 같은 페이지는 한 번만)
+    more = MORE_TRIES                        # 결과가 모자랄 때 더 해 볼 횟수
     for backend, region in WEB.attempts:
         if time.monotonic() - started > WEB.time_budget:
             break
@@ -41,10 +47,18 @@ def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
             results = DDGS(timeout=WEB.request_timeout).text(query, max_results=n, backend=backend, **kwargs)
         except Exception:                    # 'No results found' 등 → 다음 조합으로
             results = []
-        if results:
-            return results, tried
+        usable = [r for r in results if (r.get("href") or "").startswith(("http://", "https://"))]
+        for r in usable:
+            kept.setdefault(r["href"], r)
+        # 버린 것이 없으면 결과가 적어도 그것으로 끝낸다 (원래 적은 것이다)
+        if len(kept) >= min(n, ENOUGH) or (usable and len(usable) == len(results)):
+            break
+        if kept:
+            more -= 1
+            if more < 0:
+                break
         time.sleep(WEB.retry_pause)
-    return [], tried
+    return list(kept.values()), tried
 
 
 def _format_results(query: str, results: list[dict]) -> str:

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from mcp import Client
 
 from config import CONFIG, USER_META_KEY
-from mcp_servers import files, webpage
+from mcp_servers import files, web, webpage
 from mcp_servers.common import ToolError
 
 
@@ -38,6 +38,40 @@ class PageReaderTest(unittest.TestCase):
         source = webpage.decode('<html><head><meta charset="euc-kr"><title>제목</title></head><body><nav>메뉴</nav>'
                                 '<p>첫 문단</p><script>x()</script><p>둘째 문단</p></body></html>'.encode("cp949"), None)
         self.assertEqual(webpage.html_to_text(source), ("제목", "첫 문단\n둘째 문단"))
+
+
+class SearchTest(unittest.TestCase):
+    """검색 결과의 주소를 열 수 없으면 버리고 다른 엔진으로 넘어간다."""
+
+    def search(self, *replies):
+        replies, asked = iter(replies), []
+
+        class FakeDDGS:
+            def __init__(self, **kwargs):
+                pass
+
+            def text(self, query, backend, **kwargs):
+                asked.append(backend)
+                hrefs = next(replies, [])
+                if not hrefs:
+                    raise RuntimeError("No results found.")
+                return [{"title": h, "href": h, "body": ""} for h in hrefs]
+        with patch("ddgs.DDGS", FakeDDGS), patch.object(web.WEB, "retry_pause", 0):
+            results, tried = web._search_with_retry("질문", 8)
+        self.assertEqual(tried, len(asked))
+        return [r["href"] for r in results], tried
+
+    def test_hidden_addresses_are_dropped(self):
+        good = [f"https://a.com/{i}" for i in range(6)]
+        self.assertEqual(self.search(["/go/v1/abc"] * 8, good), (good, 2))
+        self.assertEqual(self.search(["/go/v1/abc", "https://a.com/0"], good), (good, 2))      # 모자란 만큼 더 찾고, 같은 주소는 한 번만
+
+    def test_few_but_good_results_are_enough(self):
+        self.assertEqual(self.search(["https://a.com/1"], ["https://a.com/2"]), (["https://a.com/1"], 1))
+
+    def test_does_not_search_forever(self):
+        self.assertEqual(self.search(["/go/v1/abc", "https://a.com/1"]), (["https://a.com/1"], 1 + web.MORE_TRIES))
+        self.assertEqual(self.search(["/go/v1/abc"]), ([], len(web.WEB.attempts)))
 
 
 class HtmlFileTest(unittest.IsolatedAsyncioTestCase):

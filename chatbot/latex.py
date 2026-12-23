@@ -8,6 +8,8 @@ r"""
        답이 흐르는 동안과 이전에 저장된 답변도 제대로 보인다.
     ② 그래도 KaTeX 가 모르는 명령이 남은 수식만 모델에게 고쳐 달라고 한다 (최대 MAX_FIXES 개).
        고친 것도 틀리면 원래 수식을 그대로 둔다.
+  있는 명령을 못 쓰는 자리에 쓴 것도 있다.  예) \text{N·s} : KaTeX 는 · 를 수식 전용 명령 \cdotp 로 바꾸는데 \text{…} 안에서는 그릴 수 없다
+  → 답변 글은 그대로 두고, 그 기호들을 글자 안에서도 그리는 규칙(TEXT_SYMBOLS)을 KaTeX 의 macros 로 준다.
   KaTeX 가 아는 명령 목록은 katex_commands.txt (만든 방법은 그 파일 맨 위).
   그대로 두는 것 : 코드 안, 답변 안에서 \newcommand · \def · \let 으로 직접 만든 명령
 """
@@ -51,14 +53,23 @@ def _aliases() -> dict[str, str]:
 
 ALIASES = _aliases()
 
+# 수식 전용이라 \\text{…} 안에서는 빨간 글자로 나오는 기호들. 단위 · 설명에 자주 쓴다 : \\text{N·s} · \\text{5 \\times 3} · \\text{k\\Omega}
+TEXT_SYMBOLS = {"cdot": "⋅", "cdotp": "⋅", "times": "×", "div": "÷", "pm": "±", "mu": "μ", "Omega": "Ω", "approx": "≈",
+                "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "to": "→", "rightarrow": "→"}
+
 FIX_PROMPT = ("주어진 LaTeX 수식은 KaTeX 로 그려지지 않습니다. 없는 명령을 썼기 때문입니다. "
               "뜻을 바꾸지 말고 표준 LaTeX(KaTeX 가 지원하는) 명령으로 고친 수식만 출력하세요. "
               "$ 기호 · 설명 · 코드 블록 없이 수식 본문만 씁니다.")
 
 
+def text_macros() -> dict[str, str]:
+    """TEXT_SYMBOLS 를 글자 안에서도 그리는 규칙. 글자 안에서는 $…$ 로 감싸고, 수식에서는 원래 모양 그대로다."""
+    return {"\\" + name: f"\\TextOrMath{{${symbol}$}}{{{symbol}}}" for name, symbol in TEXT_SYMBOLS.items()}
+
+
 def macros() -> dict[str, str]:
     """화면 KaTeX 의 macros 옵션 ({"\\mathF": "\\mathbb{F}", ...})."""
-    return {"\\" + name: real for name, real in ALIASES.items()}
+    return {"\\" + name: real for name, real in ALIASES.items()} | text_macros()
 
 
 def _math_spans(text: str) -> list[tuple[int, int]]:

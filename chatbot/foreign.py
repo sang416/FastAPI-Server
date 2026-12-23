@@ -2,7 +2,10 @@
 한국어 답변에 섞인 중국어 · 일본어 글자를 고친다
 
   qwen 같은 모델은 '섞지 말라'는 안내가 있어도 가끔 "공개后被 널리", "코드를额外 만들" 처럼 쓴다.
-  → 답이 다 나온 뒤 그런 줄만 골라 모델에게 다시 써 달라고 하고, 그래도 남으면 그 글자를 지운다.
+  → 답이 다 나온 뒤 그런 줄만 골라 고친다 (remove_foreign).
+      ① 모델에게 그 줄을 다시 써 달라고 한다. 가장 자연스럽지만 열 줄에 한 줄쯤은 중국어를 그대로 베낀다 (실측)
+      ② ①이 안 된 줄은 섞인 낱말의 한국어만 물어 그 자리에 바꿔 넣는다
+      ③ 그래도 남은 글자만 지운다 (지우면 '백성의을 없애고'처럼 문장이 깨지므로 마지막 방법이다)
 
   그대로 두는 경우
     · 한국어로 묻지 않았거나, 중국어 · 일본어 · 한자를 물은 경우
@@ -25,7 +28,7 @@ FOREIGN = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
 HANGUL = re.compile(r"[가-힣]")
 ASKED = re.compile(r"중국|일본|일어|한자|漢|chinese|japanese", re.IGNORECASE)
 IN_PARENS = re.compile(r"[(（][^()（）\n]*[)）]")
-MAX_LINES = 8          # 모델에게 다시 쓰게 할 최대 줄 수 (넘는 줄은 글자만 지운다)
+MAX_LINES = 8          # ①로 고칠 최대 줄 수 (넘는 줄은 더 빠른 ②로 고친다)
 
 FIX_PROMPT = ("주어진 한 줄에 중국어(한자)나 일본어가 섞여 있습니다. 그 부분만 뜻이 같은 자연스러운 한국어로 바꾸세요. "
               "다른 글자 · 마크다운 기호(#, *, |, - 등) · 영어 · 숫자는 그대로 두고, 고친 한 줄만 출력하세요.")
@@ -51,14 +54,61 @@ def stray_lines(answer: str, conversation: list[dict]) -> dict[int, list[str]]:
     return found
 
 
-def _erase(line: str, runs: list[str]) -> str:
-    for run in runs:
-        line = line.replace(run, "")
+TRANSLATE_PROMPT = (
+    "한국어 글에 중국어(한자)나 일본어 낱말이 실수로 섞였습니다. [낱말]마다 그 자리에 바꿔 넣을 한국어를 korean 에 한글로만 쓰세요. "
+    "낱말 바로 뒤에 이미 있는 글자는 되풀이하지 말고, 이어 붙였을 때 자연스러워야 합니다. 사람 · 땅 이름은 한국에서 읽는 소리로 쓰세요. "
+    "예) '세상에正式发布했습니다' → 정식으로 발표,  '의병장郭再祐 봉기' → 곽재우,  '이것이著名的한 오류' → 유명,  '백성의不便을 없애고' → 불편")
+
+
+async def _translate(client: httpx.AsyncClient, model: str, line: str, runs: list[str]) -> dict[str, str]:
+    """{섞인 글자: 바꿔 넣을 한국어}.  쓸 수 없는 답은 뺀다."""
+    words = list(dict.fromkeys(runs))
+    schema = {"type": "object", "required": ["fixes"], "properties": {"fixes": {"type": "array", "items": {
+        "type": "object", "required": ["word", "korean"],
+        "properties": {"word": {"type": "string", "enum": words}, "korean": {"type": "string"}}}}}}
+    try:
+        reply = await ollama.ask(client, model, [{"role": "system", "content": TRANSLATE_PROMPT},
+                                                 {"role": "user", "content": f"[글]\n{line.strip()}\n\n[낱말]\n" + ", ".join(words)}], format=schema)
+        fixes = {f["word"]: f["korean"].strip() for f in json.loads(reply)["fixes"]}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log(f"[한국어] 낱말 바꾸기 실패: {e!r}")
+        return {}
+    return {w: k for w, k in fixes.items() if w in words and re.fullmatch(r"[가-힣 ]{1,30}", k)}
+
+
+PARTICLES = {p: pair for pair in (("을", "를"), ("은", "는"), ("이", "가"), ("과", "와"), ("으로", "로")) for p in pair}   # (받침 있을 때, 없을 때)
+AFTER_WORD = re.compile(r"(으로|로|을|를|은|는|이|가|과|와)(?![가-힣A-Za-z0-9])")
+
+
+def _put(line: str, run: str, korean: str) -> str:
+    """line 의 run 을 korean 으로 바꾸고, 앞의 띄어쓰기와 바로 뒤의 조사를 맞춘다.
+    예) '세상에正式发布했습니다' → '세상에 정식으로 발표했습니다',  '检测结果이 양성' → '검사 결과가 양성'"""
+    final = (ord(korean[-1]) - ord("가")) % 28                  # 마지막 글자의 받침 번호 (0 = 없음, 8 = ㄹ)
+    out, rest = "", line
+    while run in rest:
+        before, rest = rest.split(run, 1)
+        out += before
+        if len(run) > 1 and re.search(r"[가-힣,.:;)\]]$", out):   # 한 글자는 낱말의 일부일 때가 많다 (사徒 → 사도)
+            out += " "
+        out += korean
+        if m := AFTER_WORD.match(rest):
+            closed, opened = PARTICLES[m[1]]
+            rest = (opened if final == 0 or (closed == "으로" and final == 8) else closed) + rest[m.end():]
+        elif korean[-1] in "한된는" and rest.startswith(korean[-1]):    # '유명한' + '한 오류'
+            rest = rest[1:]
+    return out + rest
+
+
+async def _replace_words(client: httpx.AsyncClient, model: str, line: str, runs: list[str]) -> str:
+    """② 낱말만 바꾸고, ③ 바꾸지 못한 글자는 지운다."""
+    fixes = await _translate(client, model, line, runs)
+    for run in sorted(set(runs), key=len, reverse=True):         # 긴 것부터 : 짧은 낱말이 긴 낱말의 일부일 수 있다
+        line = _put(line, run, fixes[run]) if run in fixes else line.replace(run, "")
     return line
 
 
 async def remove_foreign(client: httpx.AsyncClient, model: str, answer: str, found: dict[int, list[str]]) -> str:
-    """stray_lines 가 찾은 줄을 고친 답변."""
+    """stray_lines 가 찾은 줄을 고친 답변 (순서는 맨 위 설명의 ①②③)."""
     lines = answer.split("\n")
     for count, (number, runs) in enumerate(found.items()):
         line, fixed = lines[number], ""
@@ -67,11 +117,11 @@ async def remove_foreign(client: httpx.AsyncClient, model: str, answer: str, fou
                 fixed = (await ollama.ask(client, model, [{"role": "system", "content": FIX_PROMPT},
                                                           {"role": "user", "content": line}])).strip()
             except (httpx.HTTPError, ValueError) as e:
-                log(f"[한국어] 다시 쓰기 실패, 글자를 지웁니다: {e!r}")
+                log(f"[한국어] 다시 쓰기 실패: {e!r}")
         # 여러 줄로 늘었거나 크게 줄고 늘었으면 믿지 않는다
         usable = fixed and "\n" not in fixed and 0.6 < len(fixed) / len(line.strip()) < 1.8 and not _strays(fixed, "")
         indent = line[:len(line) - len(line.lstrip())]
-        lines[number] = indent + fixed if usable else _erase(line, runs)
+        lines[number] = indent + fixed if usable else await _replace_words(client, model, line, runs)
     log(f"[한국어] 섞인 글자를 고침: {[r for runs in found.values() for r in runs]}")
     return "\n".join(lines)
 

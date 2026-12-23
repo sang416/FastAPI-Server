@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from chatbot.foreign import remove_foreign, stray_lines
+from chatbot.foreign import _put, remove_foreign, stray_lines
 
 ASK = [{"role": "user", "content": "FastAPI 가 뭐야?"}]
 ANSWER = "2018년 공개后被 널리 쓰입니다.\n| 문서 | 코드를额外 만들 필요 없음 |\n방한(防寒) 용품\n```\n# 中文\n```"
@@ -21,10 +21,15 @@ class ForeignTest(unittest.IsolatedAsyncioTestCase):
         quoted = [{"role": "user", "content": "이 문서 요약해"}, {"role": "tool", "content": "회사명 華為 입니다"}]
         self.assertEqual(stray_lines("회사는 華為 입니다.", quoted), {})
 
-    async def run_fix(self, reply):
+    async def run_fix(self, reply, words=None):
+        """reply : 줄을 다시 써 달라는 요청의 답,  words : 낱말만 물었을 때의 답 {중국어: 한국어}"""
         def ollama(request):
-            line = json.loads(request.content)["messages"][-1]["content"]
-            return httpx.Response(200, json={"message": {"content": reply(line)}})
+            body = json.loads(request.content)
+            if "format" in body:
+                text = json.dumps({"fixes": [{"word": w, "korean": k} for w, k in (words or {}).items()]})
+            else:
+                text = reply(body["messages"][-1]["content"])
+            return httpx.Response(200, json={"message": {"content": text}})
         async with httpx.AsyncClient(transport=httpx.MockTransport(ollama)) as client:
             return await remove_foreign(client, "m", ANSWER, stray_lines(ANSWER, ASK))
 
@@ -32,9 +37,27 @@ class ForeignTest(unittest.IsolatedAsyncioTestCase):
         fixed = await self.run_fix(lambda line: line.replace("后被", " 뒤").replace("额外", " 따로"))
         self.assertEqual(fixed, ANSWER.replace("后被", " 뒤").replace("额外", " 따로"))
 
-    async def test_erases_when_rewrite_is_unusable(self):
-        fixed = await self.run_fix(lambda line: line)          # 고치지 않고 그대로 돌려줌
-        self.assertEqual(fixed, ANSWER.replace("后被", "").replace("额外", ""))
+    async def test_replaces_words_when_rewrite_is_unusable(self):
+        fixed = await self.run_fix(lambda line: line, {"后被": "뒤에", "额外": "따로"})      # 고치지 않고 그대로 돌려줌
+        self.assertEqual(fixed, ANSWER.replace("后被", " 뒤에").replace("额外", " 따로"))
+
+    async def test_erases_only_what_cannot_be_replaced(self):
+        fixed = await self.run_fix(lambda line: line, {"后被": "뒤에", "额外": "这样"})
+        self.assertEqual(fixed, ANSWER.replace("后被", " 뒤에").replace("额外", ""))
+
+    def test_spacing_and_particles_follow_the_new_word(self):
+        for line, run, korean, expected in (
+                ("세상에正式发布했습니다", "正式发布", "정식으로 발표", "세상에 정식으로 발표했습니다"),
+                ("检测结果이 양성", "检测结果", "검사 결과", "검사 결과가 양성"),
+                ("백성의不便을 없애고", "不便", "불편", "백성의 불편을 없애고"),
+                ("이것이著名的한 오류", "著名的", "유명한", "이것이 유명한 오류"),
+                ("사徒 중 한 사람", "徒", "도", "사도 중 한 사람"),
+                ("方式으로", "方式", "길", "길로"),
+                ("原因이라서", "原因", "까닭", "까닭이라서"),
+                ("郭再祐·權律 등", "郭再祐", "곽재우", "곽재우·權律 등"),
+                ("分裂와 分裂를", "分裂", "분열", "분열과 분열을")):
+            with self.subTest(line):
+                self.assertEqual(_put(line, run, korean), expected)
 
 
 if __name__ == "__main__":

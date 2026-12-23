@@ -15,12 +15,13 @@ MCP 서버 'files' : 내려받을 파일 만들기 (HTML)
 import base64
 import hashlib
 import html
+import json
 import re
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import ResourceLink, TextContent
 
-from chatbot.latex import fix_aliases
+from chatbot.latex import fix_aliases, text_macros
 from chatbot.uploads import upload_file_name
 from config import CONFIG, DOWNLOAD_SCHEME, user_folder
 from mcp_servers.common import ToolError, caller_id
@@ -29,8 +30,9 @@ FILES = CONFIG.tools.files
 
 KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min"     # 챗봇 화면(index.html)과 같은 판
 DRAW_MATH = """document.querySelectorAll('.math').forEach(function (e) {
-  if (window.katex) katex.render(e.textContent, e, { displayMode: e.classList.contains('display'), throwOnError: false });
-});"""
+  if (window.katex) katex.render(e.textContent, e, { displayMode: e.classList.contains('display'), throwOnError: false,
+                                                      macros: __MACROS__ });
+});""".replace("__MACROS__", json.dumps(text_macros()))      # \\text{N·s} 의 · 도 그리는 규칙 (chatbot/latex.py)
 
 
 def script_policy(script: str) -> str:

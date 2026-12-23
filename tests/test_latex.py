@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 from chatbot import latex
-from chatbot.latex import fix_aliases, fix_math, macros, unknown_commands
+from chatbot.latex import KNOWN, TEXT_SYMBOLS, fix_aliases, fix_math, macros, unknown_commands
 
 
 class FindTest(unittest.TestCase):
@@ -25,6 +25,9 @@ class FindTest(unittest.TestCase):
         self.assertEqual(fix_aliases(text),
                          r"체 $\mathbb{F}_p$ 와 $$\mathbb{R}^n \to \mathcal{O}$$ 그리고 코드 `\mathF` 와 글 \mathF")
         self.assertEqual(macros()["\\mathF"], "\\mathbb{F}")
+        self.assertEqual(macros()["\\cdotp"], "\\TextOrMath{$⋅$}{⋅}")               # \\text{N·s} 의 · 를 KaTeX 가 \\cdotp 로 바꾼다
+        self.assertLessEqual(set(TEXT_SYMBOLS), KNOWN)
+        self.assertEqual(fix_aliases(r"$\text{N·s} \cdot 2$"), r"$\text{N·s} \cdot 2$")   # 답변 글은 바꾸지 않는다
         self.assertNotIn("\\mathbb", macros())                                  # 원래 있는 명령은 건드리지 않는다
 
     def test_known_list_has_common_commands(self):
