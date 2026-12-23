@@ -199,6 +199,7 @@ static/            챗봇 화면 (index.html, style.css, js/)
 static/public/     로그인 없이 보는 페이지와 공통 테마
 logs/              접속 기록 (자동으로 생기며 Git에는 올라가지 않음)
 tests/             자동 테스트
+evals/             답변 채점 (대표 질문과 채점 프로그램)
 config.py          설정 파일을 읽고 검사
 ```
 
@@ -211,3 +212,15 @@ python -m unittest
 ```
 
 Ollama, PostgreSQL, Google 계정 없이 실행됩니다.
+
+## 답변 채점
+
+테스트는 고장 났는지를 보고, 채점은 답이 좋아졌는지를 봅니다. 대표 질문 52개를 실제로 물어 정확도(50), 속도(25), 다양성(15), 그림(10)을 매깁니다.
+
+```bash
+python -m evals run 고치기전            # 묻고 채점까지. --core 를 붙이면 14개만
+python -m evals run 고친뒤
+python -m evals compare 고치기전 고친뒤   # 나아졌는지 판단
+```
+
+채점은 다른 로컬 모델이 맡으며 외부로 보내는 것은 웹 검색뿐입니다. 사용자들의 대화는 읽지 않습니다. 같은 Ollama를 쓰므로 도는 동안 챗봇이 느려집니다. 질문은 [evals/questions.json](evals/questions.json)에, 점수의 뜻과 나머지 명령은 [evals/\_\_init\_\_.py](evals/__init__.py)에 있습니다.

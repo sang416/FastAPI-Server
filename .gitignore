@@ -9,3 +9,4 @@ downloads/
 .vscode/
 .gitignore.swp
 logs/
+evals/results/

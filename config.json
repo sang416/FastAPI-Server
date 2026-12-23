@@ -21,7 +21,7 @@
       "num_predict        : 모델 호출 한 번에 생성할 최대 토큰 수 (추론 포함). 모델이 같은 말을 끝없이 반복해도 여기서 끊긴다"
     ],
     "url": "http://localhost:11434",
-    "model": "qwen4:35b-a3b-nvfp4",
+    "model": "eriktonon/qwen4-uncensored:35b",
     "num_ctx": 524288,
     "max_history_tokens": 262144,
     "ascii_chars_per_token": 4,
