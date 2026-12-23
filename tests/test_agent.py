@@ -124,6 +124,13 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.tool_names(0))                                          # 도구 · 추론을 못 하는 모델
         self.assertFalse(self.requests[0]["think"])
 
+    async def test_thinking_in_korean_is_asked_only_when_thinking(self):
+        line = CONFIG.prompts.think[0]
+        with patch.dict(models.known, {"추론 못 함": ["completion", "tools"], "추론 함": ["completion", "thinking"]}):
+            for model, think, asked in (("추론 함", True, True), ("추론 함", False, False), ("추론 못 함", True, False)):
+                await self.ask(say("답"), model=model, think=think)
+                self.assertEqual(line in self.requests[0]["messages"][0]["content"], asked, (model, think))
+
     async def test_answer_is_saved(self):
         events = await self.ask(use(READ), say("답"))
         self.assertTrue(events[-1]["done"] and events[-1]["saved"])

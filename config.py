@@ -202,6 +202,7 @@ class ToolsConfig(_Strict):
 class PromptsConfig(_Strict):
     system: list[str]
     system_tail: list[str] = []
+    think: list[str] = []                         # '추론 과정 보기'를 켰을 때만 맨 끝에 붙는 줄
     empty_retry: str = "위 도구 결과를 바탕으로 사용자의 질문에 이어서 답하세요."
     check: list[str]
     check_retry: str

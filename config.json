@@ -148,7 +148,7 @@
   },
 
   "prompts": {
-    "_설명": "system: 기본 시스템 프롬프트 (줄마다 이어 붙인다). 도구별 안내는 mcp_servers.json 의 각 서버 prompt 에 있다 / system_tail: 시스템 프롬프트 맨 끝에 붙는 줄. {now}(요청 시각)처럼 요청마다 바뀌는 값은 여기에 둔다 — 앞부분이 매번 같아야 앞에서 계산한 결과(프롬프트 캐시)를 재사용할 수 있다 / empty_retry: 모델이 빈 답을 냈을 때 한 번 다시 부르며 덧붙이는 말 / check: 답변 점검자의 시스템 프롬프트 ({now} · {tools} = 쓸 수 있는 도구 목록) / check_retry: 점검에서 문제가 나왔을 때 모델에게 주는 말 ({issues} = 문제 내용)",
+    "_설명": "system: 기본 시스템 프롬프트 (줄마다 이어 붙인다). 도구별 안내는 mcp_servers.json 의 각 서버 prompt 에 있다 / system_tail: 시스템 프롬프트 맨 끝에 붙는 줄. {now}(요청 시각)처럼 요청마다 바뀌는 값은 여기에 둔다 — 앞부분이 매번 같아야 앞에서 계산한 결과(프롬프트 캐시)를 재사용할 수 있다 / think: '추론 과정 보기'를 켰을 때만 그 뒤에 붙는 줄 (이것이 없으면 모델이 영어로 생각한다. 같은 말을 한국어로 쓰면 잘 듣지 않아 영어로 쓴다 — 실측) / empty_retry: 모델이 빈 답을 냈을 때 한 번 다시 부르며 덧붙이는 말 / check: 답변 점검자의 시스템 프롬프트 ({now} · {tools} = 쓸 수 있는 도구 목록) / check_retry: 점검에서 문제가 나왔을 때 모델에게 주는 말 ({issues} = 문제 내용)",
     "system": [
       "You are a helpful assistant that can use tools.",
       "사용자가 한국어로 물으면 한국어로 답하세요.",
@@ -163,6 +163,9 @@
     ],
     "system_tail": [
       "이 요청을 받은 시각: {now}. 당신이 학습한 시점이나 이전 대화에 적힌 날짜는 지금이 아닙니다."
+    ],
+    "think": [
+      "Your entire thinking process must be written in Korean (한국어). Never think in English, even when planning tool calls or reading English sources."
     ],
     "empty_retry": "위 도구 결과를 바탕으로 사용자의 질문에 이어서 답하세요.",
     "check": [

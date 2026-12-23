@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 
+from chatbot import models
 from chatbot.database import db
 from chatbot.log import log
 from chatbot.mcp_hub import hub
@@ -29,7 +30,7 @@ def render_prompt(lines: list[str], server: str | None = None) -> str:
 
 
 async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
-    """기본 프롬프트 + 서버마다 (켜짐 → prompt / 꺼짐·연결 안 됨 → prompt_off) + 이전 대화 기록 + system_tail.
+    """기본 프롬프트 + 서버마다 (켜짐 → prompt / 꺼짐·연결 안 됨 → prompt_off) + 이전 대화 기록 + system_tail + (추론을 켰으면) think.
 
     순서 : 매번 같은 부분을 앞에, 바뀌는 부분(이전 대화 기록 · 요청 시각)을 뒤에 둔다.
     앞부분이 같으면 재사용하는 엔진(llama.cpp 등)에서는 그만큼 계산이 줄어든다 (프롬프트 캐시).
@@ -51,4 +52,6 @@ async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
         parts.append(part)
     if CONFIG.prompts.system_tail:
         parts.append(render_prompt(CONFIG.prompts.system_tail))
+    if req.think and models.can(req.model, "thinking") and CONFIG.prompts.think:
+        parts.append(render_prompt(CONFIG.prompts.think))
     return "\n\n".join(parts)
