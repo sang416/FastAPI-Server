@@ -80,6 +80,7 @@ class OllamaConfig(_Strict):
     answer_tokens: int = Field(4096, gt=0)        # 답변(추론 포함) 몫으로 비워 둘 토큰
     temperature: float | None = Field(None, ge=0, le=2)   # 없으면 모델의 기본값
     read_timeout_sec: float = Field(300, gt=0)    # 이 시간 동안 아무 조각도 안 오면 멈춘 것으로 본다
+    keep_alive_min: int = Field(5, ge=0)          # 마지막으로 쓴 뒤 모델을 메모리에 두는 시간(분)
     num_predict: int = Field(16384, gt=0)         # 모델 호출 한 번에 생성할 최대 토큰 (추론 포함). 같은 말 반복에 빠져도 여기서 끊긴다
 
     @model_validator(mode="after")

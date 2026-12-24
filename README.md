@@ -52,7 +52,7 @@ brew services start postgresql@17
 "$(brew --prefix postgresql@17)/bin/createdb" chatbot
 ```
 
-[config.json](config.json)의 `ollama.model`을 쓸 모델로 바꾸고 내려받습니다. 기본값은 큰 모델(35B)이라 메모리가 많이 필요합니다. `num_ctx`(모델이 한 번에 보는 토큰 수)도 컴퓨터에 맞게 조절하세요.
+[config.json](config.json)의 `ollama.model`을 쓸 모델로 바꾸고 내려받습니다. 기본값은 큰 모델(35B)이라 메모리가 많이 필요합니다. `num_ctx`(모델이 한 번에 보는 토큰 수)도 컴퓨터에 맞게 조절하세요. 모델은 마지막으로 쓴 뒤 `keep_alive_min`(기본 60분) 동안 메모리에 남아 다음 답변을 바로 시작합니다. 메모리가 모자라면 줄이세요.
 
 ```bash
 ollama pull <모델 이름>

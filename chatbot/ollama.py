@@ -20,6 +20,7 @@ OLLAMA = CONFIG.ollama
 # read : 다음 조각이 이 시간 동안 안 오면 멈춘 것으로 본다 (답변 전체 시간이 아니다)
 #        조각이 계속 오는 한 끝나지 않으므로, 답변 길이는 num_predict 로 따로 막는다
 TIMEOUT = httpx.Timeout(OLLAMA.read_timeout_sec, connect=10)
+KEEP_ALIVE = OLLAMA.keep_alive_min * 60      # 초. 부를 때마다 보내야 한다 (안 보내면 Ollama 의 기본값 5분으로 돌아간다)
 ASK_TOKENS = 1024        # ask() 로 받는 짧은 답의 최대 토큰 (점검 JSON · 이미지 시험)
 
 
@@ -35,7 +36,7 @@ class BadReply(OllamaError):
 async def chat_stream(client: httpx.AsyncClient, model: str, messages: list[dict], tools: list[dict],
                       think: bool) -> AsyncIterator[dict]:
     """/api/chat 을 스트리밍으로 부르고 조각(dict)을 하나씩 돌려준다. 마지막 조각은 done=true."""
-    payload = {"model": model, "messages": messages, "stream": True, "think": think,
+    payload = {"model": model, "messages": messages, "stream": True, "think": think, "keep_alive": KEEP_ALIVE,
                "options": {"num_ctx": OLLAMA.num_ctx, "num_predict": OLLAMA.num_predict}}
     if OLLAMA.temperature is not None:
         payload["options"]["temperature"] = OLLAMA.temperature
@@ -72,7 +73,7 @@ async def ask(client: httpx.AsyncClient, model: str, messages: list[dict], *, th
     format(JSON 강제)을 쓰면 모델이 공백만 끝없이 내는 일이 있어 길이도 max_tokens 로 막는다 (추론한 글도 여기에 들어간다).
     시간 초과 · 연결 실패는 httpx.HTTPError 로 던진다."""
     resp = await client.post(f"{OLLAMA.url}/api/chat", json={
-        "model": model, "messages": messages, "stream": False, "think": think,
+        "model": model, "messages": messages, "stream": False, "think": think, "keep_alive": KEEP_ALIVE,
         "options": {"num_ctx": OLLAMA.num_ctx, "temperature": 0, "num_predict": max_tokens}, **extra},
         timeout=httpx.Timeout(CONFIG.agent.check_timeout_sec, connect=10))
     resp.raise_for_status()
