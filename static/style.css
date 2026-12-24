@@ -240,6 +240,8 @@ header {
 .md ul, .md ol { padding-left: 1.6em; }       /* theme.css 가 모든 여백을 0 으로 지워 다시 준다 */
 .md hr { margin: 1em 0; border: 0; border-top: 1px solid var(--border-strong); }
 .md a  { color: var(--primary); }
+.md a.cite { padding: 6px 3px; margin: 0 -3px; text-decoration: none; white-space: nowrap; }   /* 본문의 출처 번호 [1]. 휴대폰에서 누르기 쉽게 넓힌다 */
+.md a.cite:hover { text-decoration: underline; }
 .md h1, .md h2, .md h3, .md h4 { margin: 0.9em 0 0.4em; line-height: 1.3; }
 .md h3 { font-size: 1.15em; }
 .md h4 { font-size: 1.05em; }

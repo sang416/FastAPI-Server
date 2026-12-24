@@ -39,12 +39,56 @@ function renderMarkdown(src) {
   // 한글이 바로 붙으면 굵은 글씨로 보지 않아 별표가 그대로 보인다. (코드 · 수식은 빼 둔 상태라 건드리지 않는다)
   text = text.replace(/(?<![*\\])\*\*(?![\s*])([^\n|]*?)(?<![\s*\\])\*\*(?!\*)/g, "<strong>$1</strong>");
 
+  const sources = findSources(text);                // 코드 · 수식을 빼 둔 글에서 찾는다
+
   // ③ 코드 되돌리기 → 마크다운 변환 → 수식 되돌리기 → 정화(XSS 방지)
   text = text.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codes[i]);
   let html = marked.parse(text, { breaks: true, gfm: true });
   html = html.replace(/<p>\s*MATHPH(\d+)X\s*<\/p>|MATHPH(\d+)X/g,
                       (_, a, b) => maths[a ?? b]);
+  if (sources.size) html = linkCitations(html, sources);
   return DOMPurify.sanitize(html);
+}
+
+/** 출처 목록에서 번호 → 주소를 찾는다.  '- [1] [제목](https://…)' · '[1] 제목 (https://…)' · '[1] https://…' */
+function findSources(text) {
+  const sources = new Map();
+  const url = String.raw`https?:\/\/(?:[^\s()<>]|\([^\s()<>]*\))+`;          // 주소 안의 짝 맞는 괄호까지 (위키백과 등)
+  const inLink = new RegExp(String.raw`\]\(<?(${url})`), bare = new RegExp(`(${url})`);
+  for (const [, number, rest] of text.matchAll(/^[ \t>]*(?:[-*+][ \t]+|\d+\.[ \t]+)?(?:\*\*|<strong>)?\[(\d+)\](.*)$/gm)) {
+    const found = rest.match(inLink) || rest.match(bare);
+    if (found) sources.set(number, found[1]);
+  }
+  return sources;
+}
+
+/** 본문의 출처 번호 [1] · [1, 2] 를 그 웹페이지로 가는 링크로 바꾼다. 목록에 주소가 없는 번호와 코드 · 수식 · 다른 링크 안은 그대로 둔다.
+ *  정화하기 전의 HTML 을 받으므로 <template> 안에서만 다룬다 (여기서는 스크립트나 이미지가 동작하지 않는다). */
+function linkCitations(html, sources) {
+  const box = document.createElement("template");
+  box.innerHTML = html;
+  const walker = document.createTreeWalker(box.content, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) {
+    if (/\[\d/.test(walker.currentNode.data) && !walker.currentNode.parentElement?.closest("a, code, pre, .katex")) texts.push(walker.currentNode);
+  }
+  const link = (number, label) => {
+    const a = document.createElement("a");
+    a.className = "cite";
+    a.href = sources.get(number);
+    a.textContent = label;
+    return a;
+  };
+  for (const node of texts) {
+    const pieces = node.data.split(/(\[\d+(?:\s*,\s*\d+)*\])/).flatMap((piece, i) => {
+      if (i % 2 === 0) return [piece];                                      // 번호 사이의 글
+      const numbers = piece.match(/\d+/g);
+      if (numbers.length === 1) return [sources.has(numbers[0]) ? link(numbers[0], piece) : piece];
+      return piece.split(/(\d+)/).map((part) => (sources.has(part) ? link(part, part) : part));
+    });
+    node.replaceWith(...pieces);
+  }
+  return box.innerHTML;
 }
 
 // 답변 속 링크(출처 등)는 새 탭에서 연다 → 눌러도 대화 화면이 사라지지 않는다.
