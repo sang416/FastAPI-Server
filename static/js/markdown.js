@@ -4,7 +4,8 @@
    marked 가 수식 안의 _ \ * 등을 마크다운 문법으로 망가뜨리지 않도록
    ① 코드 블록 → ② 수식을 자리표시자로 빼 두고, 마크다운 변환 후 되돌린다.
    ===================================================================== */
-function renderMarkdown(src) {
+/** links : 서버가 답변 도중에 알려 준 출처 { 번호: 주소 }. 답변 끝의 출처 목록이 오면 그것을 쓴다. */
+function renderMarkdown(src, links = {}) {
   const codes = [], maths = [];
 
   // ① 코드(```...``` / `...`) 안의 $ 는 수식이 아니므로 먼저 보호
@@ -39,7 +40,8 @@ function renderMarkdown(src) {
   // 한글이 바로 붙으면 굵은 글씨로 보지 않아 별표가 그대로 보인다. (코드 · 수식은 빼 둔 상태라 건드리지 않는다)
   text = text.replace(/(?<![*\\])\*\*(?![\s*])([^\n|]*?)(?<![\s*\\])\*\*(?!\*)/g, "<strong>$1</strong>");
 
-  const sources = findSources(text);                // 코드 · 수식을 빼 둔 글에서 찾는다
+  let sources = findSources(text);                  // 코드 · 수식을 빼 둔 글에서 찾는다
+  if (!sources.size) sources = new Map(Object.entries(links));
 
   // ③ 코드 되돌리기 → 마크다운 변환 → 수식 되돌리기 → 정화(XSS 방지)
   text = text.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codes[i]);

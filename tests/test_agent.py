@@ -138,6 +138,9 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
             events = await self.ask(use(SEARCH), say("답 [1]"), verdict("", "없음"), reflect=True)
         answer = "답 [1]\n\n**출처**\n\n- [1] [제목](https://a.com/1)"
         self.assertEqual("".join(e.get("content", "") for e in events), answer)
+        kinds = [next(iter(e)) for e in events]
+        self.assertEqual(events[kinds.index("sources")], {"sources": {"1": "https://a.com/1"}})
+        self.assertLess(kinds.index("sources"), kinds.index("content"))         # 본문보다 먼저 온다
         self.assertIn(answer, json.dumps(self.requests[2]["messages"], ensure_ascii=False).replace("\\n", "\n"))     # 점검자
         self.assertEqual(self.pool.saved[-1][2], answer)
 

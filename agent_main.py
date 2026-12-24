@@ -68,6 +68,7 @@
   {"tool_result": {name, error, preview, images, files, downloads}}
                                           도구 실행 결과 (글은 앞부분만, images = data URL 목록,
                                           files = uploads/ 에 저장한 파일 {name, original, size}, downloads = 내려받을 파일 이름)
+  {"sources": {번호: 주소}}               웹에서 찾은 페이지 → 화면이 본문의 [번호] 를 바로 링크로 만든다 (chatbot/sources.py)
   {"check": {status, issues, why}}        답변 점검 : running → ok(통과) · revise(고쳐 씀) · skipped(점검 실패)
                                           why = 점검을 켜지 않았는데 자동으로 점검한 까닭 (그때만)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)

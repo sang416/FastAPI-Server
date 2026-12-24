@@ -13,15 +13,16 @@
  *  → 조각이 오면 글만 기억해 두고, 다음 그리기는 '지난번 그리는 데 걸린 시간의 2배' 뒤에 한 번만 한다.
  *    그리기가 무거워질수록 자동으로 덜 자주 그리므로 밀리지 않는다.
  *  set(text) : 그릴 글을 바꾼다   flush() : 기다리는 것을 바로 그린다   cancel() : 기다리는 것을 버린다
- *  (답변 칸에 다른 글을 직접 쓰기 전에는 cancel() — 늦게 온 그리기가 덮어쓰지 않게) */
-function markdownPainter(el) {
+ *  (답변 칸에 다른 글을 직접 쓰기 전에는 cancel() — 늦게 온 그리기가 덮어쓰지 않게)
+ *  links : 본문의 출처 번호를 링크로 만들 { 번호: 주소 } (나중에 채워도 다음에 그릴 때 쓴다) */
+function markdownPainter(el, links) {
   let text = "";
   let timer = null;
   let cost = 0;                                  // 지난번 그리는 데 걸린 시간 (ms)
   function paint() {
     timer = null;
     const t0 = performance.now();
-    el.innerHTML = renderMarkdown(text);         // 마크다운 + 수식 렌더링
+    el.innerHTML = renderMarkdown(text, links);  // 마크다운 + 수식 렌더링
     cost = performance.now() - t0;
     scrollDown();
   }
@@ -43,7 +44,8 @@ class AnswerView {
     this.answer.className = "md";                // 마크다운 렌더링 영역
     this.answer.textContent = "생각 중...";
     this.bubble.appendChild(this.answer);
-    this.painter = markdownPainter(this.answer);
+    this.links = {};                            // 웹에서 찾은 페이지 { 출처 번호: 주소 }
+    this.painter = markdownPainter(this.answer, this.links);
     this.startedAt = Date.now();
     this.timer = startTimer(this.bubble, this.startedAt);   // 답변 칸 아래의 시계 (경과 + 진행 막대)
 
@@ -68,6 +70,7 @@ class AnswerView {
     if (event.replace !== undefined) this.replaceText(event.replace);
     if (event.tool_call) this.startTool(event.tool_call);            // [행동]
     if (event.tool_result) this.finishTool(event.tool_result);       // [관찰]
+    if (event.sources) Object.assign(this.links, event.sources);     // 본문의 [3] 을 바로 링크로 만들 주소
     if (event.check) this.showCheck(event.check);
     if (event.drawing) this.showWork("인포그래픽을 그리는 중...");
     if (event.done) this.finish(event);

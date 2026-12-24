@@ -229,6 +229,8 @@ class AgentTurn:
             yield {"tool_call": {"name": name, "arguments": args, "step": self.step}}
             result = await (self.draw(args) if name == INFO_TOOL else self.call_tool(name, args))
             yield tool_result_event(name, result)
+            if links := self.sources.new_links():
+                yield {"sources": links}
             message = {"role": "tool", "tool_name": name, "content": result.text}
             if result.images:
                 message["images"] = [b64 for _, b64 in result.images]

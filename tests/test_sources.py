@@ -26,6 +26,12 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(self.sources.renumber("docs__read_document", found(("마", "https://e.com"))), found(("마", "https://e.com")))
         self.assertEqual(len(self.sources.pages), 4)
 
+    def test_links_are_sent_once(self):
+        self.assertEqual(self.sources.new_links(), {1: "https://a.com/1", 2: "https://b.com/x_(y)"})
+        self.assertEqual(self.sources.new_links(), {})
+        self.sources.renumber(SEARCH, found(("가", "https://a.com/1"), ("다", "https://c.com")))
+        self.assertEqual(self.sources.new_links(), {3: "https://c.com"})
+
     def test_list_of_cited_pages_is_added(self):
         self.assertEqual(self.sources.missing_list("둘 [2, 1] · 없는 것 [9]"),
                          "\n\n**출처**\n\n- [1] [가](https://a.com/1)\n- [2] [나](https://b.com/x_(y))")

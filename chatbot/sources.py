@@ -8,6 +8,7 @@
   출처 목록   본문에 쓴 번호의 제목과 주소를 답변 끝에 붙인다 (모델에게 맡기면 가끔 빠뜨리거나 주소를 틀린다).
               그래도 번호를 하나도 달지 않은 답에는 찾아본 페이지를 붙인다 → 웹에서 찾은 답에 주소가 하나도 없는 일은 없다
 화면은 이 목록을 읽어 본문의 번호를 링크로 만든다 (static/js/markdown.js 의 findSources).
+목록은 답변이 끝나야 오므로, 찾는 즉시 번호와 주소를 따로 보내 답변이 나오는 동안에도 누를 수 있게 한다 (new_links).
 """
 
 import re
@@ -52,6 +53,7 @@ class Sources:
     def __init__(self):
         self.pages: list[tuple[str, str]] = []            # (제목, 주소). 번호는 자리 + 1
         self.read: list[int] = []                         # 본문까지 읽은 페이지의 번호
+        self.sent = 0                                     # 화면에 주소를 보낸 페이지 수
 
     def number(self, title: str, url: str) -> int:
         for i, (_, known) in enumerate(self.pages, 1):
@@ -59,6 +61,12 @@ class Sources:
                 return i
         self.pages.append((title.strip(), url))
         return len(self.pages)
+
+    def new_links(self) -> dict[int, str]:
+        """아직 화면에 보내지 않은 페이지의 {번호: 주소}."""
+        links = {n: url for n, (_, url) in enumerate(self.pages, 1) if n > self.sent}
+        self.sent = len(self.pages)
+        return links
 
     def renumber(self, tool: str, text: str) -> str:
         """웹 도구의 결과에 이어지는 번호를 매긴 글. 다른 도구의 결과는 그대로 둔다."""
