@@ -30,6 +30,13 @@ class FindTest(unittest.TestCase):
         self.assertEqual(fix_aliases(r"$\text{N·s} \cdot 2$"), r"$\text{N·s} \cdot 2$")   # 답변 글은 바꾸지 않는다
         self.assertNotIn("\\mathbb", macros())                                  # 원래 있는 명령은 건드리지 않는다
 
+    def test_percent(self):
+        """% 는 LaTeX 에서 주석이라 그 뒤가 사라진다."""
+        for before, after in ((r"$$\approx 0.951 \text{ (95.1%)}$$", r"$$\approx 0.951 \text{ (95.1\%)}$$"), ("비율 $x = 5%$", r"비율 $x = 5\%$"),
+                              (r"$5\%$", r"$5\%$"), (r"$$a \\% b$$", r"$$a \\\% b$$"), ("`$5%$` 와 글 95%", "`$5%$` 와 글 95%")):
+            self.assertEqual(fix_aliases(before), after)
+            self.assertEqual(fix_aliases(after), after)                         # 두 번 고쳐도 같다
+
     def test_known_list_has_common_commands(self):
         for name in ("frac", "mathbb", "operatorname", "begin", "text", "tilde", "sqrt", "cr", "R", "N", "Z"):
             self.assertIn(name, latex.KNOWN)
@@ -48,6 +55,7 @@ class FixTest(unittest.IsolatedAsyncioTestCase):
             ask.assert_not_called()
         self.assertEqual(fixed, "```\n$\\foo$\n```")
         self.assertEqual((await self.fix(r"$\mathF_p$", []))[0], r"$\mathbb{F}_p$")
+        self.assertEqual((await self.fix("$5%$", []))[0], r"$5\%$")               # \\ 가 하나도 없는 답
 
     async def test_model_fixes_only_bad_formulas(self):
         answer = "앞 $\\frac{1}{2}$ 가운데 $$\n\\foo{x} + 1\n$$ 뒤 $\\barr{y}$"

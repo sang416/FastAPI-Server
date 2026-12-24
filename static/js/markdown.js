@@ -19,7 +19,8 @@ function renderMarkdown(src, links = {}) {
     /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$/g,
     (m, d1, d2, i1, i2) => {
       const display = d1 !== undefined || d2 !== undefined;
-      const tex = d1 ?? d2 ?? i1 ?? i2;
+      // % 는 LaTeX 에서 '줄 끝까지 무시' 라는 뜻이라 \text{(95.1%)} 의 )} 까지 사라져 수식이 깨진다 → \%  (chatbot/latex.py 와 같은 규칙)
+      const tex = (d1 ?? d2 ?? i1 ?? i2).replace(/(?<!\\)((?:\\\\)*)%/g, "$1\\%");
       let html;
       try {
         // macros : 모델이 자주 틀리는 명령(예: \mathF → \mathbb{F}). 서버(chatbot/latex.py)가 /api/config 로 준다.

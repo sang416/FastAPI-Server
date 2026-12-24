@@ -10,6 +10,8 @@ r"""
        고친 것도 틀리면 원래 수식을 그대로 둔다.
   있는 명령을 못 쓰는 자리에 쓴 것도 있다.  예) \text{N·s} : KaTeX 는 · 를 수식 전용 명령 \cdotp 로 바꾸는데 \text{…} 안에서는 그릴 수 없다
   → 답변 글은 그대로 두고, 그 기호들을 글자 안에서도 그리는 규칙(TEXT_SYMBOLS)을 KaTeX 의 macros 로 준다.
+  수식 안의 % 도 바로 고친다.  예) \text{(95.1%)} : LaTeX 에서 % 는 '줄 끝까지 무시' 라는 뜻이라 뒤의 )} 까지 사라져 수식이 깨진다 → \%
+  → 화면(static/js/markdown.js)도 같은 일을 하므로 답이 흐르는 동안과 이전에 저장된 답변도 제대로 보인다.
   KaTeX 가 아는 명령 목록은 katex_commands.txt (만든 방법은 그 파일 맨 위).
   그대로 두는 것 : 코드 안, 답변 안에서 \newcommand · \def · \let 으로 직접 만든 명령
 """
@@ -31,6 +33,7 @@ MAX_FIXES = 6          # 모델에게 고쳐 달라고 할 최대 수식 수
 CODE = re.compile(r"```[\s\S]*?(?:```|$)|`[^`\n]*`")
 MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$")
 COMMAND = re.compile(r"\\\\|\\([A-Za-z]+)")      # \\ (줄바꿈) 은 명령이 아니다
+PERCENT = re.compile(r"(?<!\\)((?:\\\\)*)%")    # \% 로 쓰지 않은 %  (\\% 는 줄바꿈 뒤의 %)
 DEFINED = re.compile(r"\\(?:re)?newcommand\*?\s*\{?\s*\\([A-Za-z]+)|\\(?:g?def|let)\s*\\([A-Za-z]+)")
 
 
@@ -102,9 +105,9 @@ def unknown_commands(tex: str, defined: frozenset | set = frozenset()) -> list[s
 
 
 def fix_aliases(text: str) -> str:
-    """수식 안의 자주 나오는 오타를 바른 명령으로 바꾼다 (코드 안은 그대로)."""
+    """수식 안의 자주 나오는 오타를 바른 명령으로, % 를 \\% 로 바꾼다 (코드 안은 그대로)."""
     def swap(tex: str) -> str:
-        return COMMAND.sub(lambda m: ALIASES.get(m.group(1) or "", m.group(0)), tex)
+        return PERCENT.sub(r"\1\\%", COMMAND.sub(lambda m: ALIASES.get(m.group(1) or "", m.group(0)), tex))
     return _replace_spans(text, _math_spans(text), swap)
 
 
@@ -126,7 +129,7 @@ def _clean(reply: str) -> str:
 
 async def fix_math(client: httpx.AsyncClient, model: str, answer: str) -> str:
     """수식을 고친 답변. 고칠 것이 없으면 그대로."""
-    if "\\" not in answer:
+    if "\\" not in answer and "%" not in answer:
         return answer
     answer = fix_aliases(answer)
     defined = defined_names(answer)
