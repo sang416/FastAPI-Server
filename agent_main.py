@@ -45,7 +45,7 @@
   GET  /auth/google/login · /auth/google/callback   Google 로그인
   GET  /privacy · /terms   개인정보처리방침 · 서비스 약관 (로그인 없이 열림)
   ── 소유자만 (다른 사용자는 403, 목록은 chatbot/auth.py 의 OWNER_PATHS) ──
-  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 (화면이 1초마다 부른다)
+  GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 · 메모리 (화면이 1초마다 부른다)
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
   GET  /api/docs · /api/redoc   API 문서 (둘 다 /api/openapi.json 을 읽는다)
