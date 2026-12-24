@@ -23,6 +23,7 @@
   모델에게 주는 안내       prompts.py (글 자체는 config.json · mcp_servers.json)
   답변 점검               review.py
   파이썬 계산 도구         mcp_servers/calc.py (언제 쓸지는 mcp_servers.json, 한 답변에 몇 번까지는 config.json 의 tool_limits)
+  웹 출처 번호 · 목록      sources.py (본문의 번호를 링크로 만드는 것은 static/js/markdown.js)
   '/bible' 질문           agent.py (검색은 mcp_servers/bible.py, 본문 넣기는 mcp_servers/bible_load.py)
   '/info' 인포그래픽       agent.py (그리기는 mcp_servers/infographic.py, 내용 검사는 infographic_spec.py, 모양은 infographic_draw.py · infographic_plot.py)
   섞인 중국어 고치기       foreign.py

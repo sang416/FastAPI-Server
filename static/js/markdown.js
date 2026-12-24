@@ -91,6 +91,9 @@ function linkCitations(html, sources) {
   return box.innerHTML;
 }
 
+// 취소선은 ~~두 개~~ 로 쓴 것만 인정한다. marked 는 한 개도 취소선으로 봐서 '3.75~4.00%에서 4.00~4.25%로' 의 가운데가 지워진 것처럼 보였다.
+marked.use({ tokenizer: { del: (src) => (src.startsWith("~~") ? false : undefined) } });      // false : 원래 방식대로,  undefined : 취소선 아님
+
 // 답변 속 링크(출처 등)는 새 탭에서 연다 → 눌러도 대화 화면이 사라지지 않는다.
 // 정화(sanitize)가 끝난 뒤 붙이므로 target 을 허용 목록에 넣을 필요가 없다. noopener 로 새 탭이 이 창을 건드리지 못하게 한다.
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {

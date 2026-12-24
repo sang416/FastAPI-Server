@@ -64,7 +64,7 @@ def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
 def _format_results(query: str, results: list[dict]) -> str:
     """모델이 출처 번호([1], [2] …)로 인용하기 쉬운 글로 만든다."""
     lines = [f"웹 검색 '{query}' 상위 {len(results)}개 결과 "
-             "(답변에 [번호] 로 출처를 표시하고, 출처 목록에는 각 결과의 '주소'를 전체 URL 그대로 링크로 넣으세요)"]
+             "(이 결과로 쓴 문장 끝에는 아래 번호를 그대로 [번호] 로 다세요)"]
     for i, r in enumerate(results, 1):
         lines.append(
             f"\n[{i}] {r.get('title', '').strip()}"

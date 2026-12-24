@@ -131,6 +131,16 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
                 await self.ask(say("답"), model=model, think=think)
                 self.assertEqual(line in self.requests[0]["messages"][0]["content"], asked, (model, think))
 
+    async def test_source_list_is_added_before_check_and_saved(self):
+        page = SimpleNamespace(is_error=False, structured_content=None,
+                               content=[TextContent(type="text", text="머리말\n\n[1] 제목\n주소: https://a.com/1\n요약")])
+        with patch.object(self.mcp, "call_tool", AsyncMock(return_value=page)):
+            events = await self.ask(use(SEARCH), say("답 [1]"), verdict("", "없음"), reflect=True)
+        answer = "답 [1]\n\n**출처**\n\n- [1] [제목](https://a.com/1)"
+        self.assertEqual("".join(e.get("content", "") for e in events), answer)
+        self.assertIn(answer, json.dumps(self.requests[2]["messages"], ensure_ascii=False).replace("\\n", "\n"))     # 점검자
+        self.assertEqual(self.pool.saved[-1][2], answer)
+
     async def test_answer_is_saved(self):
         events = await self.ask(use(READ), say("답"))
         self.assertTrue(events[-1]["done"] and events[-1]["saved"])

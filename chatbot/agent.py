@@ -6,6 +6,7 @@
     ② 도구 요청이 있으면 → 실행하고 결과를 대화에 붙여 ①로
     ③ 도구 요청이 없으면 → 그 글이 답변 초안
          비어 있으면 '이어서 답하라'를 붙여 한 번만 ①로
+         웹에서 찾은 번호([3])를 썼으면 그 출처 목록을 끝에 붙인다 (sources.py)
          점검에서 고칠 점이 나오면 그 내용을 붙여 한 번만 ①로
          아니면 DB 에 저장하고 끝
 
@@ -44,6 +45,7 @@ from chatbot.ollama import BadReply, OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
 from chatbot.review import auto_check_reason, check_answer, check_enabled
 from chatbot.schema import ChatRequest
+from chatbot.sources import Sources
 from chatbot.stream import to_ndjson
 from chatbot.timing import expectation, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
@@ -58,6 +60,7 @@ BIBLE_SEARCH = tool_full_name("bible", "search")
 BIBLE_READ = tool_full_name("bible", "read")
 INFO = CONFIG.tools.infographic
 INFO_TOOL = tool_full_name("infographic", "create_infographic")
+HTML_TOOL = tool_full_name("files", "create_html")
 DRAW_TRIES = 3                    # 모델이 그림 도구를 부를 수 있는 횟수 (넘으면 draw_answer 가 이어받는다)
 BAD_REPLIES = 2                   # Ollama 가 모델의 답을 처리하지 못했을 때 한 질문에서 다시 부르는 횟수
 MAX_AUTO_REFS = 3                 # ③ 에서 한 질문에 미리 읽는 장절 수
@@ -108,6 +111,7 @@ class AgentTurn:
         self.reply = ModelReply()                   # 가장 최근 모델 호출의 결과
         self.used_tools: list[str] = []             # 부른 도구 이름들 (횟수 제한 · DB 기록용)
         self.downloads: list[str] = []              # 도구가 만든 내려받을 파일 이름들
+        self.sources = Sources()                    # 웹에서 찾은 페이지와 출처 번호
         self.dropped = 0                            # 자리가 모자라 빼고 보낸 옛 메시지 수
         self.bad_replies = 0                        # Ollama 가 처리하지 못한 답의 수
         self.retried_empty = False                  # 빈 답 때문에 다시 부른 적이 있는지
@@ -167,6 +171,9 @@ class AgentTurn:
                 self.retried_empty = True
                 self.add_user_note(PROMPTS.empty_retry)
                 continue
+            if missing := self.sources.missing_list(self.reply.content):     # 점검자도 출처까지 보게 점검 전에 붙인다
+                self.reply.content += missing
+                yield {"content": missing}
             if self.needs_check():
                 async for event in self.review():
                     yield event
@@ -231,7 +238,10 @@ class AgentTurn:
 
     async def call_tool(self, name: str, args):
         """도구를 실행하고, 부른 도구와 만든 파일을 적어 둔다."""
+        if name == HTML_TOOL and isinstance(content := (args := parse_args(args) or {}).get("content"), str):
+            args["content"] = content + self.sources.missing_list(content)       # 내려받는 파일에도 출처 목록을 넣는다
         result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
+        result.text = self.sources.renumber(name, result.text)
         self.used_tools.append(name)
         if any(is_picture(d) for d in result.downloads):         # 다시 그렸으면 새 그림만 남긴다
             self.downloads = [d for d in self.downloads if not is_picture(d)]
@@ -381,6 +391,9 @@ class AgentTurn:
         if fixed != answer:
             answer = fixed
             yield {"replace": answer}
+        if answer.strip() and (visited := self.sources.visited_list(answer)):
+            answer += visited
+            yield {"content": visited}
         if self.must_draw and not self.drawn:
             if answer.strip():
                 async with aclosing(self.draw_answer(answer)) as events:
