@@ -56,11 +56,10 @@
 
       <button id="optionsToggle" class="item" type="button" aria-expanded="false" aria-controls="options">옵션</button>
       <div id="options" class="section" hidden>
-        <span class="switches" id="toolbarSwitches"></span>   <!-- placement "toolbar" 스위치들 (웹 검색 · 성경 우선) -->
+        <span class="switches" id="toolbarSwitches"></span>   <!-- 스위치들 (웹 검색 · 성경 우선 …) : js/switches.js 가 채운다 -->
         <!-- 답변 점검 : 최종 답 전에 같은 모델이 질문 · 도구 결과와 맞는지 한 번 더 확인 (처음 값은 config.json 의 agent.reflect) -->
         <label title="모든 답을 내기 전에 한 번 더 확인합니다 (보통 5~20초 더 걸림)"><input type="checkbox" id="reflect"> 답변 점검</label>
         <label><input type="checkbox" id="think"> 추론 과정 보기</label>
-        <span class="badges" id="badges"></span>              <!-- placement "welcome" 스위치의 켜짐/끔 배지 -->
       </div>
 
       <button id="modelToggle" class="item" type="button" aria-expanded="false" aria-controls="modelList">모델<small id="modelName">__MODEL__</small></button>

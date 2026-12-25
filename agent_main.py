@@ -38,7 +38,6 @@
   POST /api/chat/{id}/cancel  답변 그만 만들기
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG) 내려받기
-  GET  /api/db/status  첫 화면에 보여 줄 DB 상태
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
@@ -59,8 +58,8 @@
   → DB 조건(user_id) · MCP 호출의 meta 순서로 전달된다.
 
 [/api/chat 가 보내는 NDJSON 이벤트]
-  {"expected_seconds", "past_seconds", "past_chars", "check"}
-                                          예상 시간(초)과 비슷한 지난 답변들의 걸린 시간 · 글자 수 분포.
+  {"past_seconds", "past_chars", "check"}
+                                          예상 시간을 어림할, 비슷한 지난 답변들의 걸린 시간 · 글자 수 분포.
                                           맨 처음에 한 번, 참고할 지난 기록이 있을 때만 (chatbot/timing.py → static/js/eta.js)
   {"thinking": "..."}                     추론 조각 (think=true 일 때)
   {"content": "..."}                      답변 조각
@@ -182,7 +181,7 @@ async def ui_config(user: User = Depends(current_user)):
     return {"model": OLLAMA.model, "attach_mark": UPLOAD.attach_mark, "doc_ext": UPLOAD.doc_ext,
             "reflect": CONFIG.agent.reflect,
             "user": {"email": user.email, "name": user.name, "is_owner": user.is_owner},
-            "db_available": db.available, "switches": hub.screen_switches(),
+            "switches": hub.screen_switches(),
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 
@@ -249,11 +248,6 @@ async def download_file(name: str, user: User = Depends(current_user)):
     # attachment : 이 사이트의 화면으로 열지 않고 내려받게 한다 (파일 안의 무엇도 로그인 쿠키에 닿지 않게)
     return FileResponse(path, filename=name, content_disposition_type="attachment",
                         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
-
-
-@app.get("/api/db/status")
-async def db_status(user: User = Depends(current_user)):
-    return await db.status(user.id)
 
 
 @app.get("/api/thermal")

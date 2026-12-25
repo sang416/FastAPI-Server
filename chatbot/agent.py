@@ -420,8 +420,7 @@ class AgentTurn:
         return {"seconds": round(time.monotonic() - self.started, 2), "timing": self.timing,
                 "steps": self.step, "tools": self.used_tools, "dropped": self.dropped, "check": self.check,
                 "downloads": self.downloads,
-                "switches": {s: hub.switch_on(s, self.req) for s, c in hub.servers.items() if c.switch},
-                "sliders": {s: v for s in hub.servers if (v := hub.slider_value(s, self.req)) is not None}}
+                "switches": {s: hub.switch_on(s, self.req) for s, c in hub.servers.items() if c.switch}}
 
     def done_event(self, saved: bool) -> dict:
         """마지막 이벤트. Ollama 의 마지막 조각(stats)으로 실제 입력 토큰 수와 초당 토큰 수를 낸다."""

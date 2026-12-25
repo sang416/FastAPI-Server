@@ -19,4 +19,3 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(None, max_length=64)  # 대화 id (DB 저장용). 없으면 저장 안 함
     request_id: str | None = Field(None, max_length=64)  # 이 질문의 id. 끊긴 답변을 이어 받을 때 쓴다
     switches: dict[str, bool] = {}                        # 서버 이름 → 화면 스위치 켜짐 여부
-    sliders: dict[str, int] = {}                          # 서버 이름 → 화면 슬라이더 값

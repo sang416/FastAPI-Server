@@ -221,32 +221,10 @@ class AppConfig(_Strict):
 # ──────────────────────────────────────────────────────────────
 # mcp_servers.json 의 모양
 # ──────────────────────────────────────────────────────────────
-class SliderConfig(_Strict):
-    tool: str            # 값을 고정할 도구 (서버 안의 짧은 이름)
-    arg: str             # 그 도구의 인자 이름
-    label: str           # 화면 문구. {n} = 현재 값
-    min: int
-    max: int
-    default: int
-
-    @model_validator(mode="after")
-    def _range(self):
-        if not self.min <= self.default <= self.max:
-            raise ValueError("slider 는 min <= default <= max 여야 합니다")
-        return self
-
-    def clamp(self, value: int | None) -> int:
-        return self.default if value is None else max(self.min, min(int(value), self.max))
-
-
 class SwitchConfig(_Strict):
     label: str
-    placement: Literal["toolbar", "welcome"]
     default: bool = False
     title: str = ""
-    card_title: str = ""
-    description: str = ""
-    slider: SliderConfig | None = None
     hides_tools: bool = True     # false 면 꺼도 도구를 숨기지 않는다 (값은 코드가 따로 읽는다 — 예: bible 의 '성경 우선')
 
 

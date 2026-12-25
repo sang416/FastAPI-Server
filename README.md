@@ -190,7 +190,7 @@ python -m mcp_servers.bible_load
   "command": "{python}",
   "args": ["-m", "mcp_servers.my_tool"],
   "prompt": ["이런 질문에는 {tool:도구_이름} 을 쓰세요."],
-  "switch": { "label": "내 도구", "placement": "toolbar", "default": true }
+  "switch": { "label": "내 도구", "default": true }
 }
 ```
 

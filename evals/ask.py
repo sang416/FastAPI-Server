@@ -63,7 +63,7 @@ async def ask_one(client: httpx.AsyncClient, q: dict, req: ChatRequest, pictures
     try:
         async with asyncio.timeout(LIMIT_SEC), aclosing(turn.run()) as events:
             async for e in events:
-                if "expected_seconds" in e:                   # 예상 시간 (이 이벤트의 check 는 점검 결과가 아니라 켰는지다)
+                if "past_seconds" in e:                       # 예상 시간 (이 이벤트의 check 는 점검 결과가 아니라 켰는지다)
                     continue
                 if e.get("content"):
                     out["first_sec"] = out["first_sec"] or round(time.monotonic() - start, 2)

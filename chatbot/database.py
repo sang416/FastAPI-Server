@@ -240,16 +240,5 @@ class Database:
             return []
         return [{"seconds": r["seconds"], "chars": r["chars"], "timing": json.loads(r["timing"])} for r in rows]
 
-    async def status(self, user_id: str) -> dict:
-        """첫 화면의 DB 카드에 보여 줄 이 사용자의 대화 수."""
-        if not self.pool:
-            return {"available": False}
-        row = await self.pool.fetchrow(
-            """SELECT count(DISTINCT s.id) AS sessions, count(m.id) AS messages, max(m.created_at) AS last_at
-                 FROM chat_sessions s LEFT JOIN chat_messages m ON m.session_id = s.id
-                WHERE s.user_id = $1""", user_id)
-        return {"available": True, "sessions": row["sessions"], "messages": row["messages"],
-                "last_at": row["last_at"].isoformat() if row["last_at"] else None}
-
 
 db = Database()      # 앱 전체가 함께 쓰는 하나 (agent_main.py 의 lifespan 이 연결하고 닫는다)

@@ -137,9 +137,7 @@ class McpHub:
         async with self.locks.setdefault(sname, asyncio.Lock()):
             if self.clients.get(sname) is not dead:      # 같은 때에 부른 다른 답변이 이미 다시 연결했다
                 return sname in self.clients
-            old = self.connections.get(sname)
-            if old is None:
-                return False
+            old = self.connections[sname]
             log(f"[MCP] '{sname}' 연결이 끊겨 다시 연결합니다")
             try:
                 self.use(sname, await self.open(sname))
@@ -185,25 +183,13 @@ class McpHub:
         names = ((t, t["function"]["name"]) for t in self.tools)
         return [t for t, name in names if self.tool_enabled(name, req) and not limit_reached(name, used)]
 
-    def slider_value(self, sname: str, req: ChatRequest) -> int | None:
-        """서버 스위치에 달린 슬라이더 값 (min~max 로 맞춤). 슬라이더가 없으면 None."""
-        switch = self.servers[sname].switch
-        if not switch or not switch.slider:
-            return None
-        return switch.slider.clamp(req.sliders.get(sname))
-
     def screen_switches(self) -> list[dict]:
         """화면이 스위치를 그릴 때 쓰는 목록 (mcp_servers.json 의 switch 가 있는 서버들)."""
         out = []
         for sname, cfg in self.servers.items():
             if not (sw := cfg.switch):
                 continue
-            out.append({
-                "id": sname, "label": sw.label, "placement": sw.placement, "default": sw.default,
-                "title": sw.title, "card_title": sw.card_title or sw.label, "description": sw.description or sw.label,
-                "requires": cfg.requires, "available": self.available(sname),
-                "slider": sw.slider.model_dump(include={"label", "min", "max", "default"}) if sw.slider else None,
-            })
+            out.append({"id": sname, "label": sw.label, "title": sw.title, "default": sw.default, "available": self.available(sname)})
         return out
 
     # ── 실행 ─────────────────────────────────────────────────
@@ -227,9 +213,6 @@ class McpHub:
         args = parse_args(args)
         if args is None:
             return ToolOutput("도구 인자가 올바른 JSON 객체가 아닙니다.", error=True)
-        switch = self.servers[sname].switch
-        if switch and switch.slider and tname == switch.slider.tool:   # 슬라이더에 묶인 인자는 화면 값으로 고정
-            args[switch.slider.arg] = self.slider_value(sname, req)
 
         # ③ 실행 (결과에 든 리소스 링크를 읽어 오는 시간까지 합쳐 제한한다)
         #    누구의 요청인지는 인자가 아니라 meta 로 알린다 → 모델이 보거나 바꿀 수 없다. 외부 서버에는 보내지 않는다

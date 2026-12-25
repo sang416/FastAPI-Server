@@ -13,13 +13,9 @@
     "  inject_memory      : true 면 DB 의 최근 대화를 시스템 프롬프트에 넣는다",
     "  switch             : 있으면 화면에 켜기/끄기 스위치가 생기고, 꺼져 있을 때 이 서버의 도구를 모델에게 숨긴다",
     "    hides_tools      : false 면 꺼도 도구를 숨기지 않는다 (스위치 값은 코드가 따로 읽는다. 예: bible 의 성경 우선)",
-    "    label            : 스위치 이름 (메뉴의 옵션 체크박스 · 배지에 쓰임)",
-    "    placement        : toolbar = 화면 왼쪽 메뉴의 옵션, welcome = 첫 화면 카드 (대화 시작 전에 고름)",
+    "    label            : 스위치 이름 (화면 왼쪽 메뉴의 옵션 체크박스)",
     "    default          : 페이지를 열 때의 켜짐 여부 (페이지를 열 때마다 이 값으로 시작한다)",
-    "    title            : (toolbar) 마우스를 올렸을 때 설명",
-    "    card_title · description : (welcome) 카드 제목 · 체크박스 문구",
-    "    slider           : 도구 인자 하나를 화면 슬라이더 값으로 고정 (tool 의 arg 를 min~max 로)",
-    "                       label 의 {n} 은 현재 값"
+    "    title            : 마우스를 올렸을 때 설명"
   ],
 
   "servers": {
@@ -66,7 +62,6 @@
       "args": ["-m", "mcp_servers.web"],
       "switch": {
         "label": "웹 검색",
-        "placement": "toolbar",
         "default": true,
         "title": "대화 · 문서 · 이전 대화에 근거가 없으면 웹을 검색해 답합니다 (한 답변에 최대 5번)"
       },
@@ -109,7 +104,6 @@
       "requires": "db",
       "switch": {
         "label": "성경 우선",
-        "placement": "toolbar",
         "default": false,
         "hides_tools": false,
         "title": "켜면 모든 질문에서 성경(개역한글)을 먼저 찾아 답합니다. 꺼져 있어도 /bible 로 시작하거나 '요한복음 3:16' 처럼 장절을 쓰면 먼저 찾습니다"
@@ -125,7 +119,6 @@
       "_설명": "PNG 인포그래픽 그리기 (mcp_servers/infographic.py). 스위치를 켜거나 /info 로 물으면 답변과 함께 그림을 한 장 그린다. 꺼져 있을 때는 도구를 숨긴다 (설명이 길어 모든 답변이 느려지므로)",
       "switch": {
         "label": "인포그래픽",
-        "placement": "toolbar",
         "default": false,
         "title": "켜면 답변과 함께 내용을 정리한 PNG 그림을 한 장 그려 내려받을 수 있습니다. 꺼져 있어도 /info 로 시작하면 그 질문만 그립니다"
       },

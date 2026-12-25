@@ -13,7 +13,6 @@ const attachBtn = document.getElementById("attach");            // + 버튼
 const fileInput = document.getElementById("file");              // 숨겨진 파일 선택 창
 const previews  = document.getElementById("previews");          // 첨부 미리보기 영역
 const toolbarSwitches = document.getElementById("toolbarSwitches");  // 메뉴 › 옵션의 스위치들 (답변 점검 위)
-const badges    = document.getElementById("badges");            // 메뉴 › 옵션 : 켜짐/끔 배지
 
 
 /* =====================================================================
@@ -43,4 +42,3 @@ function newSessionId() {
 }
 let sessionId = newSessionId();   // 이 대화의 id — DB 에 이 id 로 묶여 저장된다
 const switchOn = {};              // 서버 이름 → 스위치 켜짐 여부
-const sliderVal = {};             // 서버 이름 → 슬라이더 값

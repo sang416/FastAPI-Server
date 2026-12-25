@@ -12,8 +12,6 @@
   질문 길이는 쓰지 않는다 : 지난 기록에서 걸린 시간과의 상관이 약했다 (기본 모델 0.14, 답변 길이는 0.48).
 """
 
-from statistics import median
-
 from chatbot.mcp_hub import hub
 from chatbot.review import check_enabled
 from chatbot.schema import ChatRequest
@@ -50,8 +48,6 @@ def expectation(past: list[dict], now: dict) -> dict | None:
     same = similar(past, now)
     if not same:
         return None
-    seconds = sorted(round(p["seconds"], 2) for p in same)
-    return {"expected_seconds": round(median(seconds), 2),
-            "past_seconds": seconds,
+    return {"past_seconds": sorted(round(p["seconds"], 2) for p in same),
             "past_chars": sorted(p["chars"] for p in same if p.get("chars")),
             "check": now["check"]}        # 점검을 하면 답변 글이 끝난 뒤에도 시간이 더 걸린다

@@ -19,14 +19,13 @@
    share.js 는 이 화면이 아니라 공유된 대화 화면(public/share.html)의 것이다.
 
    서버(agent_main.py)와 주고받는 것
-     GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, db_available, switches[] }
+     GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, math_macros, switches[] }
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
-                            { id, label, placement(toolbar|welcome), default, title, card_title,
-                              description, requires, available, slider{label,min,max,default}|null }
+                            { id, label, title, default, available }
      GET  /api/models     { models[이름] }  — 맨 앞이 기본 모델
-     POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool}, sliders{id:int} }
+     POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {expected_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {sources} {check} {drawing} {notice} {error}
+                            {past_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {sources} {check} {drawing} {notice} {error}
                             tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
                             check       = { status: running | ok | revise | skipped, issues, why }
                             tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
@@ -38,7 +37,6 @@
      GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
      DELETE /api/history/{id} · PUT · DELETE …/pin · POST · DELETE …/share   삭제 · 고정 · 공유 (chatbot/history.py)
-     GET  /api/db/status  { available, sessions, messages, last_at }  — 첫 화면 DB 카드 표시용
 
    한 번의 질문 흐름
      입력 · 첨부 → send() → /api/chat → readNdjson() 으로 한 줄씩 받아 AnswerView 가 그린다 → chatHistory 에 기록
@@ -54,9 +52,8 @@
      시계 (경과 + 진행 막대)  →  답변이 끝나면 정보 한 줄 (시간 · 토큰 · 점검 결과 · DB 저장)
 
    스위치
-     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 메뉴 › 옵션의 체크박스(toolbar)와
-     첫 화면 카드(welcome)를 만든다. 켜짐 상태 · 슬라이더 값은 기억하지 않고
-     페이지를 열 때마다 mcp_servers.json 의 default 값으로 시작한다.
+     스위치는 코드에 적혀 있지 않다. /api/config 의 switches 로 메뉴 › 옵션의 체크박스를 만든다.
+     켜짐 상태는 기억하지 않고, 페이지를 열 때마다 mcp_servers.json 의 default 값으로 시작한다.
    ========================================================================== */
 
 /* =====================================================================
@@ -187,7 +184,6 @@ function chatRequestBody() {
     request_id: newSessionId(),     // 끊긴 답변을 이어 받을 때 쓰는 이 질문의 id
     session_id: sessionId,          // DB 저장용 대화 id
     switches: { ...switchOn },      // 서버 이름 → 켜짐 여부
-    sliders: { ...sliderVal },      // 서버 이름 → 슬라이더 값
   };
 }
 
@@ -376,9 +372,7 @@ async function init() {
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
-  forgetOldSettings();
-  loadSwitchState();
-  renderToolbar();
+  renderSwitches();
   loadModels();
   renderWelcome("무엇이든 물어보세요.");
 }

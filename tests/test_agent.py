@@ -186,13 +186,13 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((events[-1]["steps"], self.pool.saved[-1][2]), (2, "답"))
 
     async def test_expected_time_comes_from_past_answers(self):
-        self.assertNotIn("expected_seconds", (await self.ask(say("답")))[0])          # 기록이 없으면 알리지 않는다
+        self.assertNotIn("past_seconds", (await self.ask(say("답")))[0])          # 기록이 없으면 알리지 않는다
         meta = json.loads(self.pool.saved[-1][3])
         self.assertGreaterEqual(meta["seconds"], 0)
         self.pool.timings = [{"seconds": s, "chars": c, "timing": json.dumps(meta["timing"])}
                              for s, c in ((10, 300), (90, 2000), (20, 0))]
         self.assertEqual((await self.ask(say("답")))[0],
-                         {"expected_seconds": 20, "past_seconds": [10, 20, 90], "past_chars": [300, 2000], "check": False})
+                         {"past_seconds": [10, 20, 90], "past_chars": [300, 2000], "check": False})
 
     def test_expected_time_prefers_same_conditions(self):
         now = {"model": "m", "think": True, "check": False, "attach": False, "switches": ["web"]}
@@ -200,8 +200,8 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
             return {"seconds": seconds, "chars": seconds * 10, "timing": {**now, **other}}
         slow = [past(100, check=True)] * 5
         same = expectation([*slow, past(14), past(10), past(12)], now)
-        self.assertEqual((same["expected_seconds"], same["past_seconds"], same["past_chars"]), (12, [10, 12, 14], [100, 120, 140]))
-        self.assertEqual(expectation([*slow, past(10)], now)["expected_seconds"], 100)   # 같은 조건이 모자라면 넓혀서 본다
+        self.assertEqual((same["past_seconds"], same["past_chars"]), ([10, 12, 14], [100, 120, 140]))
+        self.assertEqual(expectation([*slow, past(10)], now)["past_seconds"], [10] + [100] * 5)   # 같은 조건이 모자라면 넓혀서 본다
         self.assertIsNone(expectation([past(10, model="다른 모델")], now))
 
     async def test_empty_answer_is_an_error_and_not_saved(self):
