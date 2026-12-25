@@ -47,7 +47,7 @@
     "auto_check": false,
     "check_tool_chars": 3000,
     "blocked_tools": [],
-    "tool_limits": {"calc__run_python": 5, "web__search": 5, "web__read_page": 6, "files__create_html": 2, "infographic__create_infographic": 6},
+    "tool_limits": {"calc__run_python": 5, "web__search": 5, "web__read_page": 6, "files__create_html": 2, "infographic__create_infographic": 6, "paint__draw_picture": 2},
     "tool_timeout_sec": 60,
     "check_timeout_sec": 120,
     "mcp_connect_timeout_sec": 30
@@ -148,6 +148,28 @@
       "draw_prompt": [
         "{tool:create_infographic} 도구를 한 번 불러 [답변]의 내용을 인포그래픽 한 장으로 그리세요. 글로 대답하지 말고 도구만 부르세요.",
         "[답변]에 있는 사실만 쓰고, 내용에 맞는 블록을 3~6개 고르세요. 글은 자연스러운 한국어로 짧게 쓰세요 ([질문]이 다른 언어면 그 언어로)."
+      ]
+    },
+    "paint": {
+      "_설명": [
+        "이미지 생성 모델로 그림 그리기 (mcp_servers/paint.py). 파일은 tools.files.dir 에 저장한다",
+        "command : mflux 명령 / model · model_dir : 모델 이름과 받아 둔 폴더. 이 자리에 없으면 이 도구만 꺼진다 (설치는 README.md)",
+        "timeout_sec : 한 장을 그리는 최대 시간",
+        "words : 대화에 이 말이 있을 때만 모델에게 도구를 준다 (다른 답변이 느려지지 않게). mode_prompt : 그때 시스템 프롬프트에 붙일 말. others_prompt : 소유자가 아닌 사용자에게 대신 붙일 말 (그림은 소유자만 그린다)"
+      ],
+      "command": "/Volumes/AIStore/mflux/venv/bin/mflux-generate-z-image-turbo",
+      "model": "filipstrand/Z-Image-Turbo-mflux-4bit",
+      "model_dir": "/Volumes/AIStore/mflux/hf",
+      "steps": 9,
+      "max_chars": 2000,
+      "timeout_sec": 150,
+      "words": ["그림", "그려", "이미지", "사진", "일러스트", "포스터", "draw", "paint", "picture", "image", "illustration"],
+      "mode_prompt": [
+        "[그림 그리기] 사용자가 그림 · 사진 · 이미지를 새로 그려 달라고 하면 {tool:draw_picture} 를 부르세요. 도구를 부르지 않고 그렸다고 말하거나, 글자로 그림을 흉내 내지 마세요.",
+        "그리지 못했으면 도구가 알려 준 까닭을 그대로 전하세요. 첨부한 이미지에 대해 묻는 질문에는 그리지 말고 답만 하세요."
+      ],
+      "others_prompt": [
+        "[그림 그리기] 지금 사용자는 그림 그리기 기능을 쓸 수 없습니다 (이 서버의 소유자만 씁니다). 그림 · 사진 · 이미지를 새로 그려 달라고 하면 그렇게만 짧게 알리고, 그렸다고 말하거나 글자로 흉내 내지 마세요. 첨부한 이미지에 대한 질문이나 인포그래픽은 평소처럼 답하세요."
       ]
     }
   },

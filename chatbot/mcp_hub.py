@@ -216,15 +216,16 @@ class McpHub:
 
         # ③ 실행 (결과에 든 리소스 링크를 읽어 오는 시간까지 합쳐 제한한다)
         #    누구의 요청인지는 인자가 아니라 meta 로 알린다 → 모델이 보거나 바꿀 수 없다. 외부 서버에는 보내지 않는다
+        timeout = self.servers[sname].timeout_sec or AGENT.tool_timeout_sec
         meta = {USER_META_KEY: user_id} if self.servers[sname].command == "{python}" else None
         for first in (True, False):                      # 서버가 죽어 있었으면 다시 띄우고 한 번만 더 부른다
             client = self.clients[sname]
             try:
-                async with asyncio.timeout(AGENT.tool_timeout_sec):
+                async with asyncio.timeout(timeout):
                     return await convert_result(client, await client.call_tool(tname, args, meta=meta), user_id)
             except TimeoutError:
-                log(f"[MCP] '{name}' 시간 초과 ({AGENT.tool_timeout_sec:g}초)")
-                return ToolOutput(f"'{name}' 도구가 {AGENT.tool_timeout_sec:g}초 안에 끝나지 않아 멈췄습니다.", error=True)
+                log(f"[MCP] '{name}' 시간 초과 ({timeout:g}초)")
+                return ToolOutput(f"'{name}' 도구가 {timeout:g}초 안에 끝나지 않아 멈췄습니다.", error=True)
             except Exception as e:
                 closed = isinstance(e, MCPError) and e.code == CONNECTION_CLOSED
                 if not (first and closed and await self.reconnect(sname, client)):

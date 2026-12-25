@@ -23,6 +23,9 @@
   모델이 그리지 않고 답만 쓰면 (그렸다고 거짓으로 말하기도 한다 — 실측) 그 답변을 새 대화로 보내 그림만 그리게 한다 (draw_answer).
   스위치를 끄고 '인포그래픽으로 그려 줘'라고만 쓴 질문에는 도구만 준다 (그릴지는 모델이 정한다).
 
+  그림 그리기 : 대화에 '그림' · '그려' 같은 말(tools.paint.words)이 있을 때만 이미지 생성 도구(paint__draw_picture)와
+  안내(mode_prompt)를 준다. 소유자만 쓴다 — 다른 사용자에게는 쓸 수 없다는 안내(others_prompt)만 준다. 인포그래픽을 그릴 때는 주지 않는다 (둘을 헷갈리지 않게).
+
   생각을 억지로 글로 쓰게 하는 프롬프트는 넣지 않았다. gemma4 는 그러면 생각만 쓰고 도구를 안 부르는 일이 잦았다 (실측).
   화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
 """
@@ -49,7 +52,7 @@ from chatbot.sources import Sources
 from chatbot.stream import to_ndjson
 from chatbot.timing import expectation, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
-from config import CONFIG, tool_full_name
+from config import CONFIG, OWNER_ID, tool_full_name
 from mcp_servers.bible_text import find_refs
 from mcp_servers.infographic_spec import parse_sections
 
@@ -60,6 +63,8 @@ BIBLE_SEARCH = tool_full_name("bible", "search")
 BIBLE_READ = tool_full_name("bible", "read")
 INFO = CONFIG.tools.infographic
 INFO_TOOL = tool_full_name("infographic", "create_infographic")
+PAINT = CONFIG.tools.paint
+PAINT_TOOL = tool_full_name("paint", "draw_picture")
 HTML_TOOL = tool_full_name("files", "create_html")
 DRAW_TRIES = 3                    # 모델이 그림 도구를 부를 수 있는 횟수 (넘으면 draw_answer 가 이어받는다)
 BAD_REPLIES = 2                   # Ollama 가 모델의 답을 처리하지 못했을 때 한 질문에서 다시 부르는 횟수
@@ -105,6 +110,8 @@ class AgentTurn:
         self.info_query = self.take_prefix(INFO.prefix)         # '/info 질문' 이면 질문, 아니면 None
         self.bible_query = self.take_prefix(BIBLE.prefix)       # '/bible 질문' 이면 질문, 아니면 None
         self.must_draw = self.take_drawing_request()            # 인포그래픽을 꼭 그려야 하는지
+        self.about_pictures = self.talks_about_pictures()
+        self.can_paint = self.about_pictures and user_id == OWNER_ID   # 그림 그리기 도구를 줄지 (소유자만)
         self.timing = timing_conditions(self.req)   # 예상 시간을 어림할 때 쓰는 조건
 
         self.step = 0                               # 몇 번째 모델 호출인지
@@ -193,6 +200,10 @@ class AgentTurn:
             else:
                 self.must_draw = False
                 yield {"notice": "지금은 인포그래픽을 그릴 수 없어 글로만 답합니다 (그림 도구가 꺼져 있거나, 고른 모델이 도구를 쓰지 못합니다)."}
+        if self.can_paint and hub.tool_enabled(PAINT_TOOL, self.req) and models.can(self.model, "tools"):
+            self.system += "\n\n" + render_prompt(PAINT.mode_prompt, "paint")
+        elif self.about_pictures and self.user_id != OWNER_ID:
+            self.system += "\n\n" + render_prompt(PAINT.others_prompt)
         if calls := self.bible_first_calls():
             async for event in self.run_bible_first(calls):
                 yield event
@@ -207,6 +218,8 @@ class AgentTurn:
         if self.is_last_step or not models.can(self.model, "tools"):
             return []
         tools = hub.enabled_tools(self.req, self.used_tools)
+        if not self.can_paint:
+            tools = [t for t in tools if t["function"]["name"] != PAINT_TOOL]
         # 찾기만 하다 그릴 차례를 놓치지 않게, 끝이 가까우면 그림 도구만 준다
         if self.must_draw and not self.drawn and self.step >= AGENT.max_steps - 2:
             tools = [t for t in tools if t["function"]["name"] == INFO_TOOL]
@@ -287,6 +300,13 @@ class AgentTurn:
         if self.info_query == "" and self.turn_start and not last["content"].strip():
             last["content"] = "이 대화에서 지금까지 묻고 답한 내용을 인포그래픽으로 정리해 주세요. (이전 대화 기록에 있는 다른 대화의 내용은 넣지 마세요.)"
         return wanted
+
+    def talks_about_pictures(self) -> bool:
+        """그림을 그려 달라는 말이 있었는지. '더 밝게 해 줘' 처럼 이어 부탁할 수 있게 앞의 질문까지 본다."""
+        if self.req.switches.get("infographic"):
+            return False
+        asked = " ".join(without_attachments(m.get("content") or "") for m in self.conversation if m.get("role") == "user").lower()
+        return any(word in asked for word in PAINT.words)
 
     @property
     def drawn(self) -> bool:

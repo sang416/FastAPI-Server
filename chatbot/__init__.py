@@ -26,6 +26,7 @@
   웹 출처 번호 · 목록      sources.py (본문의 번호를 링크로 만드는 것은 static/js/markdown.js)
   '/bible' 질문           agent.py (검색은 mcp_servers/bible.py, 본문 넣기는 mcp_servers/bible_load.py)
   '/info' 인포그래픽       agent.py (그리기는 mcp_servers/infographic.py, 내용 검사는 infographic_spec.py, 모양은 infographic_draw.py · infographic_plot.py)
+  그림 그리기             agent.py 의 talks_about_pictures (그리기 · 검사는 mcp_servers/paint.py)
   섞인 중국어 고치기       foreign.py
   틀린 수식 고치기         latex.py (KaTeX 가 아는 명령 목록은 katex_commands.txt)
   대화 저장 · 이전 대화    database.py

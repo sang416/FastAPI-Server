@@ -18,6 +18,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - **대화 공유**: 링크를 아는 사람은 로그인 없이 그 대화를 읽을 수 있습니다. 공유를 누른 때까지의 대화만 보이며, 같은 대화에서 공유를 다시 누르면 나오는 '공유 취소'로 링크를 없앱니다.
 - **성경 검색**: 질문을 `/bible`로 시작하면 개역한글 성경에서 먼저 찾아, 찾은 구절을 장절과 함께 인용해 답합니다. 장절(`요 3:16`), 낱말, 뜻으로 찾습니다.
 - **인포그래픽**: 옵션에서 인포그래픽을 켜거나 질문을 `/info`로 시작하면, 답변과 함께 내용을 정리한 PNG 그림을 한 장 그려 줍니다. 연대표, 흐름도, 비교, 표, 차트, 함수 그래프, 수식, 코드 등을 주제에 맞게 섞으므로 분야를 가리지 않습니다. `/info`만 쓰면 지금까지의 대화를 그립니다.
+- **그림 그리기** (소유자 전용): "수채화로 고양이를 그려 줘"처럼 부탁하면 이미지 생성 모델(Z-Image Turbo)이 이 컴퓨터에서 JPG 그림을 한 장 그립니다. 그림을 다 그리는 데 1분쯤 걸리고, 한 번에 한 장씩 그립니다. 그림 속 한글은 자주 틀립니다. 다른 사용자가 부탁하면 쓸 수 없다고 안내합니다.
 - **답변 점검**: 답을 내기 전에 질문, 도구 결과, 앞에서 부탁한 조건과 맞는지, 계산이 맞는지 모델이 추론을 켜고 한 번 더 확인합니다(선택). 틀렸거나 빠진 것이 있을 때만 다시 씁니다. `config.json`의 `agent.auto_check`를 `true`로 하면 꺼 두어도 계산, 첨부 문서, 출처 없는 웹 검색 답은 자동으로 확인합니다(처음 값은 `false`).
 - **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
 - **모델 고르기**: Ollama에 설치된 모델 가운데 하나를 메뉴에서 골라 대화합니다. 기본값은 `config.json`의 `ollama.model`입니다.
@@ -32,6 +33,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - [Ollama](https://ollama.com)와 **도구 호출(tools)을 지원하는 모델**
 - PostgreSQL (선택). 없어도 실행되지만 대화 저장과 이전 대화 참조가 꺼집니다.
 - [macmon](https://github.com/vladkens/macmon) (선택, `brew install macmon`). 없으면 온도, 팬 속도, 소비전력, 메모리가 표시되지 않습니다.
+- mflux와 Z-Image Turbo 모델 (선택, Apple Silicon 맥). 그림을 그릴 때 씁니다. 없으면 그림 그리기만 꺼집니다.
 - Chrome 또는 Chromium (선택). 인포그래픽을 그릴 때 씁니다. 없으면 인포그래픽만 꺼집니다.
 
 ## 설치와 실행
@@ -157,9 +159,22 @@ https://<내 도메인>/auth/google/callback
 | `docs` | 첨부한 문서 읽기 |
 | `files` | 답변 내용을 HTML 파일로 만들어 내려받기 |
 | `infographic` | 내용을 PNG 인포그래픽으로 그려 내려받기 (Chrome 필요. 이미지 생성 모델이 아니라 코드로 그립니다) |
+| `paint` | 이미지 생성 모델로 그림을 그려 내려받기 (소유자 전용. mflux 필요. 아래 '그림 그리기 준비') |
 | `web` | 웹 검색(한 답변에 최대 5번)과 웹 페이지 읽기. 내부망 주소는 막습니다 |
 | `history` | 이전 대화 검색 (PostgreSQL 필요) |
 | `bible` | 성경(개역한글) 검색과 장절 읽기 (PostgreSQL, pgvector, 임베딩 모델 필요. 아래 '성경 검색 준비') |
+
+### 그림 그리기 준비
+
+mflux는 챗봇과 다른 가상환경에 설치합니다. 모델은 약 5.5GB이고, 그리는 동안 메모리를 6GB쯤 씁니다.
+
+```bash
+python3.12 -m venv ~/mflux/venv
+~/mflux/venv/bin/pip install mflux
+HF_HOME=~/mflux/hf ~/mflux/venv/bin/hf download filipstrand/Z-Image-Turbo-mflux-4bit
+```
+
+`config.json`의 `tools.paint`에서 `command`를 `mflux-generate-z-image-turbo`의 전체 경로로, `model_dir`을 위의 `hf` 폴더의 전체 경로로 바꾸고 서버를 다시 켭니다. 끄려면 `mcp_servers.json`의 `paint`에 `"enabled": false`를 넣습니다.
 
 ### 성경 검색 준비
 

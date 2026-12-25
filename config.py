@@ -183,6 +183,18 @@ class InfographicToolConfig(_Strict):
     draw_prompt: list[str] = ["{tool:create_infographic} 도구로 [답변]의 내용을 인포그래픽 한 장으로 그리세요."]   # 답만 나왔을 때 그림만 시키는 말
 
 
+class PaintToolConfig(_Strict):
+    command: str = ""                             # 그림을 그릴 mflux 명령의 경로. 비었거나 없으면 이 도구만 꺼진다
+    model: str = "filipstrand/Z-Image-Turbo-mflux-4bit"
+    model_dir: str = ""                           # 모델을 받아 둔 폴더 (HF_HOME)
+    steps: int = Field(9, gt=0)
+    max_chars: int = Field(2000, gt=0)            # 그릴 내용(prompt)의 최대 글자 수
+    timeout_sec: float = Field(150, gt=0)         # 한 장을 그리는 데 기다리는 최대 시간
+    words: list[str] = ["그림", "그려"]            # 대화에 이 말이 있을 때만 모델에게 도구를 준다 (chatbot/agent.py)
+    mode_prompt: list[str] = []                   # 그때 시스템 프롬프트에 붙일 말 (소유자)
+    others_prompt: list[str] = []                 # 그때 소유자가 아닌 사용자에게 붙일 말
+
+
 class FilesToolConfig(_Strict):
     dir: str = "downloads"
     max_chars: int = Field(200_000, gt=0)         # 파일 하나에 담는 내용의 최대 글자 수
@@ -201,6 +213,7 @@ class ToolsConfig(_Strict):
     files: FilesToolConfig = FilesToolConfig()
     bible: BibleToolConfig = BibleToolConfig()
     infographic: InfographicToolConfig = InfographicToolConfig()
+    paint: PaintToolConfig = PaintToolConfig()
 
 
 class PromptsConfig(_Strict):
@@ -241,6 +254,7 @@ class McpServerConfig(_Strict):
     requires: Literal["db"] | None = None   # "db" 면 DB 에 연결됐을 때만 쓴다
     inject_memory: bool = False              # true 면 DB 의 최근 대화를 시스템 프롬프트에 넣는다
     switch: SwitchConfig | None = None
+    timeout_sec: float | None = Field(None, gt=0)   # 이 서버의 도구를 기다리는 최대 시간. 없으면 agent.tool_timeout_sec
 
 
 class McpServersFile(_Strict):

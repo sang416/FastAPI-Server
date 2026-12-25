@@ -83,12 +83,12 @@ function makeDownloadLink(name) {
   link.href = "/api/files/" + encodeURIComponent(name);
   link.download = name;
   link.textContent = "⬇ " + name.replace(/^\d{8}-\d{6}_/, "") + " 내려받기";
-  if (!name.endsWith(".png")) return link;
+  if (!/\.(png|jpg)$/.test(name)) return link;
   const box = document.createElement("div");
   box.className = "picture";
   const image = document.createElement("img");
   image.src = link.href;
-  image.alt = "인포그래픽";
+  image.alt = name.endsWith(".jpg") ? "AI가 그린 그림" : "인포그래픽";
   image.addEventListener("click", () => box.classList.toggle("large"));      // 누르면 크게 · 작게
   box.append(image, link);
   return box;

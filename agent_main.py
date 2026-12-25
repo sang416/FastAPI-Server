@@ -8,7 +8,7 @@
   config.py           : 설정 파일을 읽고 검사한다 (CONFIG · load_mcp_servers)
   config.json         : 앱 설정 (Ollama · 컨텍스트 크기 · 업로드 · DB · 도구 · 기본 프롬프트)
   mcp_servers.json    : MCP 서버 목록 · 화면 스위치 · 서버별 프롬프트
-  mcp_servers/*.py    : 이 앱의 MCP 도구 서버 (notes · calc · lunar · docs · web · files · history · bible · infographic)
+  mcp_servers/*.py    : 이 앱의 MCP 도구 서버 (notes · calc · lunar · docs · web · files · history · bible · infographic · paint)
   static/             : 화면 (index.html · style.css · js/)
   tests/              : 자동 시험  →  python -m unittest
 
@@ -37,7 +37,7 @@
   GET  /api/chat/{id}  끊긴 답변 이어 받기 (?after=받은 이벤트 수)
   POST /api/chat/{id}/cancel  답변 그만 만들기
   POST /api/upload     문서 첨부 → {name, original, size}
-  GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG) 내려받기
+  GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG · JPG) 내려받기
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
@@ -240,10 +240,10 @@ async def upload(file: UploadFile = File(...), user: User = Depends(current_user
 
 @app.get("/api/files/{name}")
 async def download_file(name: str, user: User = Depends(current_user)):
-    """챗봇이 만든 파일 내려받기. 자기 폴더의 .html · .png 만 준다."""
+    """챗봇이 만든 파일 내려받기. 자기 폴더의 .html · .png · .jpg 만 준다."""
     folder = user_folder(CONFIG.tools.files.path, user.id).resolve()
     path = (folder / name).resolve()
-    if path.parent != folder or path.suffix not in (".html", ".png") or not path.is_file():
+    if path.parent != folder or path.suffix not in (".html", ".png", ".jpg") or not path.is_file():
         raise HTTPException(404, "파일이 없습니다.")
     # attachment : 이 사이트의 화면으로 열지 않고 내려받게 한다 (파일 안의 무엇도 로그인 쿠키에 닿지 않게)
     return FileResponse(path, filename=name, content_disposition_type="attachment",
