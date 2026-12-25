@@ -24,7 +24,8 @@ MAX_SECONDS = 30
 MAX_REDIRECTS = 5
 PORTS = {"http": 80, "https": 443}
 USER_AGENT = "Mozilla/5.0 (compatible; HomeChatbot/1.0)"
-BLOCK_TAGS = ("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "table", "pre", "blockquote")
+BLOCK_TAGS = ("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "table", "pre", "blockquote",
+              "ul", "ol", "dl", "dt", "dd", "caption", "figcaption")
 
 
 def public_ip(host: str, port: int) -> str:
@@ -85,18 +86,25 @@ def download(url: str) -> tuple[str, str, bytes, str | None]:
 
 
 def decode(body: bytes, charset: str | None) -> str:
-    """서버가 알려 준 charset → 문서의 meta → UTF-8 → cp949(옛 한글 페이지)."""
+    """서버가 알려 준 charset → 문서의 meta → UTF-8 → cp949(옛 한글 페이지) 가운데 깨지지 않는 첫 번째.
+    모두 조금씩 깨지면 글자 몇 개만 깨진 것을 쓴다 (한 글자 때문에 페이지 전체를 다른 방식으로 읽지 않게)."""
     meta = re.search(rb"""<meta[^>]+charset=["']?([\w-]+)""", body[:4096], re.IGNORECASE)
-    for encoding in (charset, meta and meta.group(1).decode(), "utf-8"):
+    damaged = []                                              # (깨진 글자 수, 읽은 글)
+    for encoding in (charset, meta and meta.group(1).decode(), "utf-8", "cp949"):
         if not encoding:
             continue
         if encoding.lower() in ("euc-kr", "ks_c_5601-1987"):
             encoding = "cp949"
         try:
-            return body.decode(encoding)
-        except (LookupError, UnicodeDecodeError):
+            text = body.decode(encoding, errors="replace").removesuffix("\ufffd")      # MAX_BYTES 에서 잘린 마지막 글자는 버린다
+        except (LookupError, UnicodeError):                   # 모르는 charset 이름
             continue
-    return body.decode("cp949", errors="replace")
+        broken = text.count("\ufffd")
+        foreign = sum(ch > "\x7f" for ch in text)              # 한글처럼 ASCII 가 아닌 글자 (깨진 글자 포함)
+        if broken * 10 <= foreign and (not broken or encoding.lower() != "cp949"):
+            return text
+        damaged.append((broken, text))
+    return min(damaged, key=lambda d: d[0])[1]
 
 
 def html_to_text(source: str) -> tuple[str, str]:
@@ -111,10 +119,18 @@ def html_to_text(source: str) -> tuple[str, str]:
     main = next(iter(root.xpath("//article | //main")), None)
     if main is None or len(main.text_content().strip()) < 200:      # 본문 태그가 없거나 비어 있으면 전체
         main = root
-    for element in main.iter(*BLOCK_TAGS):
+    for cell in main.iter("td", "th"):                             # 글만 든 칸은 한 줄로 (소스에서 줄을 바꿔 쓴 표도 한 행이 한 줄이 되게)
+        if not any(inner.tag in BLOCK_TAGS for inner in cell.iterdescendants()):
+            words = " ".join(cell.text_content().split())
+            cell[:] = []
+            cell.text = words
+    for element in main.iter(*BLOCK_TAGS):                         # 앞뒤에서 줄을 바꾼다 (앞 글과도 붙지 않게)
+        element.text = "\n" + (element.text or "")
         element.tail = "\n" + (element.tail or "")
+    for cell in main.xpath(".//*[self::td or self::th][following-sibling::*[self::td or self::th]]"):
+        cell.tail = " | " + (cell.tail or "").strip()               # 표의 칸 사이 : '2025' '100' 이 '2025100' 으로 붙지 않게
     lines = (" ".join(line.split()) for line in main.text_content().split("\n"))
-    return title, "\n".join(line for line in lines if line)
+    return title, "\n".join(line for line in lines if line.strip(" |"))
 
 
 def read(url: str) -> tuple[str, str, str]:

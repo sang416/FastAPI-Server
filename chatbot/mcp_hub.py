@@ -2,6 +2,7 @@
 MCP 서버 관리 : 연결 · 켜짐 판단 · 도구 실행
 
 모델에게 보이는 도구 이름은 '서버__도구' (예: docs__read_document) 이다.
+쓰던 서버가 죽으면 다음에 그 도구를 부를 때 다시 띄우고 한 번 더 부른다 (reconnect).
 """
 
 import asyncio
@@ -10,7 +11,8 @@ import os
 import sys
 from contextlib import AsyncExitStack
 
-from mcp import Client, StdioServerParameters   # MCP 클라이언트 (mcp 2.x)
+from mcp import Client, MCPError, StdioServerParameters   # MCP 클라이언트 (mcp 2.x)
+from mcp_types import CONNECTION_CLOSED
 
 from chatbot.database import db
 from chatbot.log import log
@@ -36,12 +38,60 @@ def server_params(cfg: McpServerConfig) -> StdioServerParameters:
                                  env=env or None, cwd=str(BASE_DIR))
 
 
+class Connection:
+    """MCP 서버 하나와의 연결. 연결은 연 작업(task)에서만 닫을 수 있어서, 열고 닫는 일을 맡는 작업을 따로 둔다."""
+
+    def __init__(self, params: StdioServerParameters):
+        self.params = params
+        self.client: Client | None = None
+        self.tools: list = []                           # 서버가 알려 준 도구 목록
+        self._stop = asyncio.Event()
+        self._task: asyncio.Task | None = None
+
+    async def open(self, timeout: float) -> None:
+        """연결하고 도구 목록을 받는다. 실패하거나 시간이 넘으면 정리하고(프로세스 종료) 예외를 던진다."""
+        ready = asyncio.get_running_loop().create_future()
+        self._task = asyncio.create_task(self._run(ready))
+        try:
+            async with asyncio.timeout(timeout):
+                await ready
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _run(self, ready: asyncio.Future) -> None:
+        try:
+            async with Client(self.params) as client:
+                self.tools = (await client.list_tools()).tools
+                self.client = client
+                if not ready.done():
+                    ready.set_result(None)
+                await self._stop.wait()
+        except Exception as e:
+            if ready.done():
+                log(f"[MCP] 연결을 닫다가 난 오류 (무시): {e!r}")
+            else:
+                ready.set_exception(e)
+
+    async def close(self, timeout: float = 10) -> None:
+        """연결을 닫는다. 닫다가 멈춰도 앱을 막지 않게 timeout 초 뒤에는 취소한다."""
+        self._stop.set()
+        if self.client is None:                         # 아직 연결하는 중
+            self._task.cancel()
+        _, late = await asyncio.wait({self._task}, timeout=timeout)
+        for task in late:
+            task.cancel()
+            await asyncio.wait({task}, timeout=timeout)
+
+
 class McpHub:
     def __init__(self, servers: dict[str, McpServerConfig]):
         self.servers = servers                          # 서버 이름 → 설정 (mcp_servers.json 순서)
+        self.connections: dict[str, Connection] = {}    # 서버 이름 → 연결
         self.clients: dict[str, Client] = {}            # 서버 이름 → 연결된 클라이언트
         self.routes: dict[str, tuple[str, str]] = {}    # 모델에게 보인 도구 이름 → (서버 이름, 원래 도구 이름)
         self.tools: list[dict] = []                     # Ollama "tools" 형식의 전체 도구 목록
+        self.locks: dict[str, asyncio.Lock] = {}        # 서버 이름 → 다시 연결하는 중인지
 
     # ── 연결 ─────────────────────────────────────────────────
     async def connect(self, stack: AsyncExitStack) -> None:
@@ -49,38 +99,65 @@ class McpHub:
 
         MCP 도구 정의(name, description, input_schema)는 JSON Schema 라서
         Ollama 형식으로 거의 그대로 옮겨 담을 수 있다.  이것이 'MCP 를 붙인다'의 핵심이다."""
-        for sname, cfg in self.servers.items():
-            # 서버마다 따로 묶어 둔다 → 실패하거나 시간이 넘은 서버는 바로 닫고(프로세스 종료), 성공한 것만 stack 에 맡긴다
-            server_stack = AsyncExitStack()
+        stack.push_async_callback(self.disconnect)
+        for sname in self.servers:
             try:
-                async with asyncio.timeout(AGENT.mcp_connect_timeout_sec):   # 응답 없는 서버 하나가 앱 시작을 막지 않게
-                    client = await server_stack.enter_async_context(Client(server_params(cfg)))
-                    listed = await client.list_tools()
+                self.use(sname, await self.open(sname))
             except Exception as e:                       # 서버 하나가 실패해도 나머지는 계속
-                reason = f"{AGENT.mcp_connect_timeout_sec:g}초 안에 응답 없음" if isinstance(e, TimeoutError) else repr(e)
-                log(f"[MCP] '{sname}' 연결 실패: {reason}")
-                await close_quietly(server_stack)
+                log(f"[MCP] '{sname}' 연결 실패: {failure(e)}")
                 continue
-            stack.push_async_callback(server_stack.aclose)
+            log(f"[MCP] '{sname}' 연결됨: {[t.name for t in self.connections[sname].tools]}")
 
-            self.clients[sname] = client
-            for t in listed.tools:
-                fname = tool_full_name(sname, t.name)
-                self.routes[fname] = (sname, t.name)
-                self.tools.append({
-                    "type": "function",
-                    "function": {
-                        "name": fname,
-                        "description": t.description or "",
-                        "parameters": t.input_schema or {"type": "object", "properties": {}},
-                    },
-                })
-            log(f"[MCP] '{sname}' 연결됨: {[t.name for t in listed.tools]}")
+    async def open(self, sname: str) -> Connection:
+        connection = Connection(server_params(self.servers[sname]))
+        await connection.open(AGENT.mcp_connect_timeout_sec)          # 응답 없는 서버 하나가 앱 시작을 막지 않게
+        return connection
+
+    def use(self, sname: str, connection: Connection) -> None:
+        """이 연결과 그 도구들을 쓴다. 전에 쓰던 연결의 도구는 뺀다."""
+        self.connections[sname], self.clients[sname] = connection, connection.client
+        self.tools[:] = [t for t in self.tools if self.routes[t["function"]["name"]][0] != sname]
+        self.routes = {name: route for name, route in self.routes.items() if route[0] != sname}
+        for t in connection.tools:
+            fname = tool_full_name(sname, t.name)
+            self.routes[fname] = (sname, t.name)
+            self.tools.append({
+                "type": "function",
+                "function": {
+                    "name": fname,
+                    "description": t.description or "",
+                    "parameters": t.input_schema or {"type": "object", "properties": {}},
+                },
+            })
+        order = list(self.servers)                       # 다시 연결해도 도구 순서는 그대로 (순서가 바뀌면 프롬프트 캐시를 못 쓴다)
+        self.tools.sort(key=lambda t: order.index(self.routes[t["function"]["name"]][0]))
+
+    async def reconnect(self, sname: str, dead: Client) -> bool:
+        """끊긴 서버(dead)를 다시 띄운다. 돌려주는 값 : 이제 쓸 수 있는지. 실패하면 다음에 부를 때 다시 해 본다."""
+        async with self.locks.setdefault(sname, asyncio.Lock()):
+            if self.clients.get(sname) is not dead:      # 같은 때에 부른 다른 답변이 이미 다시 연결했다
+                return sname in self.clients
+            old = self.connections.get(sname)
+            if old is None:
+                return False
+            log(f"[MCP] '{sname}' 연결이 끊겨 다시 연결합니다")
+            try:
+                self.use(sname, await self.open(sname))
+            except Exception as e:
+                log(f"[MCP] '{sname}' 다시 연결 실패: {failure(e)}")
+                return False
+            await old.close()
+            return True
+
+    async def disconnect(self) -> None:
+        await asyncio.gather(*(c.close() for c in self.connections.values()))
 
     def clear(self) -> None:
+        self.connections.clear()
         self.clients.clear()
         self.routes.clear()
         self.tools.clear()
+        self.locks.clear()
 
     # ── 켜짐 판단 ─────────────────────────────────────────────
     def available(self, sname: str) -> bool:
@@ -156,16 +233,19 @@ class McpHub:
 
         # ③ 실행 (결과에 든 리소스 링크를 읽어 오는 시간까지 합쳐 제한한다)
         #    누구의 요청인지는 인자가 아니라 meta 로 알린다 → 모델이 보거나 바꿀 수 없다. 외부 서버에는 보내지 않는다
-        client = self.clients[sname]
         meta = {USER_META_KEY: user_id} if self.servers[sname].command == "{python}" else None
-        try:
-            async with asyncio.timeout(AGENT.tool_timeout_sec):
-                return await convert_result(client, await client.call_tool(tname, args, meta=meta), user_id)
-        except TimeoutError:
-            log(f"[MCP] '{name}' 시간 초과 ({AGENT.tool_timeout_sec:g}초)")
-            return ToolOutput(f"'{name}' 도구가 {AGENT.tool_timeout_sec:g}초 안에 끝나지 않아 멈췄습니다.", error=True)
-        except Exception as e:
-            return ToolOutput(f"도구 실행 중 오류: {e!r}", error=True)
+        for first in (True, False):                      # 서버가 죽어 있었으면 다시 띄우고 한 번만 더 부른다
+            client = self.clients[sname]
+            try:
+                async with asyncio.timeout(AGENT.tool_timeout_sec):
+                    return await convert_result(client, await client.call_tool(tname, args, meta=meta), user_id)
+            except TimeoutError:
+                log(f"[MCP] '{name}' 시간 초과 ({AGENT.tool_timeout_sec:g}초)")
+                return ToolOutput(f"'{name}' 도구가 {AGENT.tool_timeout_sec:g}초 안에 끝나지 않아 멈췄습니다.", error=True)
+            except Exception as e:
+                closed = isinstance(e, MCPError) and e.code == CONNECTION_CLOSED
+                if not (first and closed and await self.reconnect(sname, client)):
+                    return ToolOutput(f"도구 실행 중 오류: {e!r}", error=True)
 
 
 def parse_args(args) -> dict | None:
@@ -180,13 +260,8 @@ def parse_args(args) -> dict | None:
     return dict(args) if isinstance(args, dict) else None
 
 
-async def close_quietly(stack: AsyncExitStack, timeout: float = 10) -> None:
-    """실패한 서버의 연결을 닫는다. 닫다가 나는 오류나 멈춤은 앱 시작을 막지 않도록 무시한다."""
-    try:
-        async with asyncio.timeout(timeout):
-            await stack.aclose()
-    except Exception as e:
-        log(f"[MCP] 실패한 연결 정리 중 오류 (무시): {e!r}")
+def failure(e: Exception) -> str:
+    return f"{AGENT.mcp_connect_timeout_sec:g}초 안에 응답 없음" if isinstance(e, TimeoutError) else repr(e)
 
 
 def limit_reached(name: str, used: list[str]) -> bool:

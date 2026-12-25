@@ -153,15 +153,20 @@ class AgentTurn:
                 async with aclosing(self.call_model()) as events:    # aclosing : 브라우저가 끊으면 Ollama 호출도 바로 닫는다
                     async for event in events:
                         yield event
-            except BadReply as e:
-                self.bad_replies += 1
-                if self.bad_replies > BAD_REPLIES:
+            except OllamaError as e:
+                again = isinstance(e, BadReply) and self.bad_replies < BAD_REPLIES
+                if not again and not self.draft:
                     raise
-                log(f"[chat] 다시 부릅니다: {e}")
-                self.step -= 1
                 if self.reply.content:
                     yield {"replace": ""}                             # 받다 만 글은 지운다
-                continue
+                if again:
+                    log(f"[chat] 다시 부릅니다: {e}")
+                    self.bad_replies += 1
+                    self.step -= 1
+                    continue
+                log(f"[chat] 고쳐 쓰다 오류가 나 처음 답변을 씁니다: {e}")      # 다 쓴 답변까지 잃지 않게
+                self.reply = ModelReply()                             # 빈 답 → finish 가 처음 답변(draft)을 쓴다
+                break
 
             if self.reply.tool_calls and not self.is_last_step:
                 async for event in self.run_tools():

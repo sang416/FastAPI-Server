@@ -1,5 +1,6 @@
 """경로 안전장치 · 사용자별 폴더."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from mcp import Client
 
+from chatbot import uploads
 from config import OWNER_ID, USER_META_KEY, user_folder
 from mcp_servers import docs, notes
 from mcp_servers.common import ToolError, safe_path
@@ -20,6 +22,15 @@ class SafePath(unittest.TestCase):
             for bad in ("../a.md", "sub/a.md", "/etc/a.md", "a.sh"):
                 with self.subTest(bad), self.assertRaises(ToolError):
                     safe_path(bad, folder, [".md"])
+
+
+class SaveNew(unittest.TestCase):
+    def test_same_name_in_the_same_second_is_kept_apart(self):
+        """한꺼번에 올린 파일들의 저장 이름이 같아져도 서로 덮어쓰지 않는다."""
+        with tempfile.TemporaryDirectory() as tmp, patch.object(uploads, "upload_file_name", lambda _name, ext: "20261225-100000_보고서" + ext):
+            names = [uploads.save_new(Path(tmp), "보고서.pdf", ".pdf", data) for data in (b"1", b"2", b"3")]
+            self.assertEqual(names, [f"20261225-100000_보고서{n}.pdf" for n in ("", "-2", "-3")])
+            self.assertEqual([(Path(tmp) / n).read_bytes() for n in names], [b"1", b"2", b"3"])
 
 
 class UserFolders(unittest.IsolatedAsyncioTestCase):
@@ -46,6 +57,26 @@ class UserFolders(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(other=other, name=name):
                     self.assertTrue((await self.call(notes, other, "read_note", name=name))[0])
             self.assertNotIn("a.md", (await self.call(notes, other, "list_notes"))[1])
+
+    async def test_long_note_is_read_to_the_end(self):
+        """도구 결과는 max_tool_chars 에서 잘린다 → 나눠 읽어 모두 이으면 원래 노트와 같아야 한다."""
+        limit = notes.CONFIG.agent.max_tool_chars
+        note = "".join(f"{n}번째 줄입니다.\n" for n in range(limit // 4))
+        name = "가" * 80 + ".md"
+        await self.call(notes, "g-1", "save_note", name=name, content=note)
+        offset, whole = 0, ""
+        while True:
+            error, part = await self.call(notes, "g-1", "read_note", name=name, offset=offset)
+            self.assertFalse(error)
+            self.assertLessEqual(len(part), limit)
+            whole += part.split("\n\n", 1)[1].rsplit("\n\n", 1)[0]
+            if not (more := re.search(r"다음 offset=(\d+)", part)):
+                break
+            self.assertGreater(int(more[1]), offset)
+            offset = int(more[1])
+        self.assertGreater(offset, 0)
+        self.assertEqual(whole, note)
+        self.assertTrue((await self.call(notes, "g-1", "read_note", name=name, offset=len(note)))[0])
 
     async def test_documents_are_private(self):
         (self.base / "old.md").write_text("소유자 문서")

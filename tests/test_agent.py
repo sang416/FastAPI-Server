@@ -289,6 +289,23 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pool.saved[-1][2], "초안")
         self.assertEqual(events[-2], {"content": "초안"})
 
+    async def test_draft_is_kept_when_rewrite_fails(self):
+        """고쳐 쓰다 오류가 나도 다 쓴 처음 답변은 보여 주고 저장한다."""
+        broken = [{"message": {"content": "고치다"}}, {"error": "형식 오류"}]
+        for failures in ([httpx.ReadTimeout("느림")], [BrokenStream()], [broken] * (agent.BAD_REPLIES + 1),
+                         [use(READ), httpx.ConnectError("꺼짐")]):
+            with self.subTest(failures=failures):
+                self.pool.saved.clear()
+                events = await self.ask(say("초안"), verdict("틀림", "고쳐야 함"), *failures, reflect=True)
+                self.assertFalse(any("error" in e for e in events))
+                self.assertEqual(self.pool.saved[-1][2], "초안")
+                self.assertTrue(events[-1]["saved"])
+                shown = ""                                     # 화면이 보여 줄 글 (static/js/answer.js 와 같은 규칙)
+                for e in events:
+                    revise = e.get("check", {}).get("status") == "revise"
+                    shown = "" if revise or "tool_call" in e else e.get("replace", shown + e.get("content", ""))
+                self.assertEqual(shown, "초안")
+
     async def test_length_cap_is_sent_and_noticed(self):
         cut = [{"message": {"content": "같은 말 같은 말"}}, {"done": True, "done_reason": "length"}]
         events = await self.ask(cut)

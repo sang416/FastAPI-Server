@@ -129,6 +129,7 @@ async def model_sees_images(client: httpx.AsyncClient, model: str) -> bool:
             return vision_cache[model]
         try:
             r = await client.post(f"{OLLAMA.url}/api/show", json={"model": model})
+            r.raise_for_status()                     # 잠깐 난 오류를 '이미지를 못 본다'로 기억하지 않게
             ok = "vision" in (r.json().get("capabilities") or [])
             for rgb, color in VISION_PROBES if ok else ():
                 reply = (await ask(client, model, [{

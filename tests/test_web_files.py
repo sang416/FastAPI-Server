@@ -39,6 +39,28 @@ class PageReaderTest(unittest.TestCase):
                                 '<p>첫 문단</p><script>x()</script><p>둘째 문단</p></body></html>'.encode("cp949"), None)
         self.assertEqual(webpage.html_to_text(source), ("제목", "첫 문단\n둘째 문단"))
 
+    def test_few_broken_bytes_do_not_spoil_the_page(self):
+        text = "한글 본문입니다. " * 50
+        for encoding, charset in (("utf-8", "utf-8"), ("utf-8", None), ("cp949", "euc-kr"), ("cp949", None), ("cp949", "utf-8"), ("utf-8", "없는-이름")):
+            raw = text.encode(encoding)
+            with self.subTest(encoding=encoding, charset=charset):
+                self.assertEqual(webpage.decode(raw, charset), text)
+                self.assertGreater(webpage.decode(raw[:300] + b"\xff" + raw[300:], charset).count("본문입니다"), 47)    # 가운데가 깨짐
+        self.assertEqual(webpage.decode("가나다".encode()[:-1], "utf-8"), "가나")                    # 크기 한도에서 잘린 마지막 글자
+        self.assertEqual(webpage.decode(b"a" * 100 + "é".encode()[:-1], "utf-8"), "a" * 100)
+        self.assertEqual(webpage.decode(b"", None), "")
+
+    def test_table_cells_and_blocks_do_not_run_together(self):
+        """칸 사이에 공백이 없는 표에서 숫자가 이어 붙으면 다른 수가 된다."""
+        def text(body):
+            return webpage.html_to_text(f"<html><body>{body}</body></html>")[1]
+        self.assertEqual(text("<table><tr><th>연도</th><th>수</th><th>합</th></tr><tr><td>2025</td><td></td><td>200</td></tr></table>"),
+                         "연도 | 수 | 합\n2025 | | 200")
+        self.assertEqual(text("<table>\n<tr>\n<td>1\n</td>\n<td><b>2</b>\n명</td>\n</tr>\n</table>"), "1 | 2 명")       # 소스에서 줄을 바꾼 표
+        self.assertNotIn("100200", text("<table><tr><td><p>100</p></td><td><p>200</p></td></tr></table>"))
+        self.assertEqual(text("<div>2025<p>100</p>끝</div><dl><dt>값</dt><dd>3</dd></dl>"), "2025\n100\n끝\n값\n3")
+        self.assertEqual(text("<table><tr><td></td><td></td></tr></table><p>글</p>"), "글")                      # 빈 표는 줄을 만들지 않는다
+
 
 class SearchTest(unittest.TestCase):
     """검색 결과의 주소를 열 수 없으면 버리고 다른 엔진으로 넘어간다."""

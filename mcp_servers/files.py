@@ -22,7 +22,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import ResourceLink, TextContent
 
 from chatbot.latex import fix_aliases, text_macros
-from chatbot.uploads import upload_file_name
+from chatbot.uploads import save_new
 from config import CONFIG, DOWNLOAD_SCHEME, user_folder
 from mcp_servers.common import ToolError, caller_id
 
@@ -118,8 +118,7 @@ def save_download(user_id: str, title: str, ext: str, data: bytes) -> ResourceLi
     """내려받을 파일을 사용자의 폴더에 저장하고, 화면에 '내려받기' 버튼을 만드는 링크를 돌려준다. (infographic 서버도 쓴다)
     같은 종류(ext)의 파일은 최근 keep 개만 남긴다."""
     folder = user_folder(FILES.path, user_id)
-    name = upload_file_name(title.replace(".", "_"), ext)
-    (folder / name).write_bytes(data)
+    name = save_new(folder, title.replace(".", "_"), ext, data)
     for old in sorted(folder.glob("*" + ext), key=lambda f: f.stat().st_mtime, reverse=True)[FILES.keep:]:
         old.unlink()
     return ResourceLink(type="resource_link", name=name, uri=DOWNLOAD_SCHEME + name)
