@@ -17,11 +17,19 @@ def now_text() -> str:
     return f"{t:%Y-%m-%d %H:%M} {'월화수목금토일'[t.weekday()]}요일 ({t.tzname()})"
 
 
+def today_text() -> str:
+    """오늘 날짜. 예) '2026-12-07 월요일 (KST)'"""
+    t = datetime.now().astimezone()
+    return f"{t:%Y-%m-%d} {'월화수목금토일'[t.weekday()]}요일 ({t.tzname()})"
+
+
 def render_prompt(lines: list[str], server: str | None = None) -> str:
     """줄 목록을 이어 붙이고 자리표시자를 채운다.
       {attach_mark} → 첨부 목록 머리말,  {tool:이름} → 그 서버의 전체 도구 이름 (예: docs__read_document)
-      {now}         → 이 요청을 받은 시각 (모델이 학습 시점이나 옛 대화의 날짜를 '지금'으로 착각하지 않게)"""
+      {today}       → 오늘 날짜 (모델이 학습 시점이나 옛 대화의 날짜를 '지금'으로 착각하지 않게)
+      {now}         → 지금 시각. 점검자의 프롬프트에만 쓴다 (매분 바뀌므로 — build_system_prompt 참고)"""
     text = "\n".join(lines).replace("{attach_mark}", CONFIG.upload.attach_mark)
+    text = text.replace("{today}", today_text())
     if "{now}" in text:
         text = text.replace("{now}", now_text())
     if server:
@@ -32,11 +40,8 @@ def render_prompt(lines: list[str], server: str | None = None) -> str:
 async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
     """기본 프롬프트 + 서버마다 (켜짐 → prompt / 꺼짐·연결 안 됨 → prompt_off) + 이전 대화 기록 + system_tail + (추론을 켰으면) think.
 
-    순서 : 매번 같은 부분을 앞에, 바뀌는 부분(이전 대화 기록 · 요청 시각)을 뒤에 둔다.
-    앞부분이 같으면 재사용하는 엔진(llama.cpp 등)에서는 그만큼 계산이 줄어든다 (프롬프트 캐시).
-    참고 : 지금 쓰는 Ollama 0.40 MLX 엔진은 '지난 요청을 그대로 늘린 요청'만 재사용한다 (실측).
-          한 질문 안의 도구 단계는 빠르지만, 새 질문은 시스템 프롬프트 + 도구 설명(약 4,600토큰)을
-          매번 새로 계산해 첫 글자까지 9초쯤 걸린다."""
+    모델은 지난 요청과 앞에서부터 똑같은 데까지만 다시 쓰고, 달라진 곳부터는 뒤의 대화까지 모두 새로 읽는다 (1만 토큰에 11초쯤 — 실측).
+    → 자주 바뀌는 값을 넣지 않는다. 지금 시각도 넣지 않고 날짜만 적는다 (시각은 모델이 도구로 확인한다)."""
     parts = [render_prompt(CONFIG.prompts.system)]
     for sname, cfg in hub.servers.items():
         active = hub.active(sname, req)

@@ -183,6 +183,16 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(offered(downloads=["a.png"], check={"status": "revise"}), both)    # 고칠 때는 다시 그린다
             self.assertEqual(offered(tries=agent.DRAW_TRIES), [READ])
 
+    async def test_system_prompt_has_the_date_but_not_the_time(self):
+        """시각이 들어가면 1분만 지나도 모델이 대화 전체를 다시 읽는다."""
+        systems = []
+        for now in ("시각 하나", "시각 둘"):
+            with patch("chatbot.prompts.now_text", return_value=now), patch("chatbot.prompts.today_text", return_value="오늘 날짜임"):
+                await self.ask(say("답"))
+            systems.append(self.requests[0]["messages"][0]["content"])
+        self.assertIn("오늘 날짜임", systems[0])
+        self.assertEqual(systems[0], systems[1])
+
     async def test_error_in_the_middle_of_stream(self):
         for reply in ([{"message": {"content": "앞"}}, {"error": "out of memory"}],   # 오류 조각
                       BrokenStream(),                                                  # 연결 끊김
