@@ -51,7 +51,6 @@ ruff check --no-cache --select E9,F .
 - Google 계정이 있으면 누구나 로그인할 수 있다. 대화, 노트, 첨부를 다루는 코드는 반드시 `user_id`로 나눈다. 예외는 공유 링크(`/share/…`) 하나뿐이다.
 - 새로운 데이터를 저장하거나 외부로 보내게 되면 `static/public/privacy.html`의 한국어와 영어를 모두 고친다.
 - 기능이 바뀌면 README.md도 고친다.
-- `home-chatbot.html`과 `googled7497494125dbaef.html`은 사용자의 파일이므로 지우지 않는다.
 
 ## 알아 둘 것
 
