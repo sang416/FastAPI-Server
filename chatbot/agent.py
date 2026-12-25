@@ -124,28 +124,12 @@ class AgentTurn:
         return self.step >= AGENT.max_steps
 
     async def run(self) -> AsyncIterator[dict]:
-        if self.info_query == "" and not self.conversation[self.turn_start]["content"].strip():
-            yield {"error": f"{INFO.prefix} 뒤에 그릴 내용을 써 주세요. 예) {INFO.prefix} 물의 순환 과정"}
+        """준비 → (모델 호출 → 도구 실행 · 점검)을 답이 나올 때까지 되풀이 → 마무리."""
+        if problem := self.input_problem():
+            yield {"error": problem}
             return
-        if self.bible_query == "":
-            yield {"error": f"{BIBLE.prefix} 뒤에 질문을 써 주세요. 예) {BIBLE.prefix} 원수를 사랑하라는 말씀은 어디에 있나요?"}
-            return
-        if expected := expectation(await db.recent_timings(), self.timing):
-            yield expected
-        self.system = await build_system_prompt(self.req, self.user_id)
-        if self.must_draw:
-            if hub.active("infographic", self.req) and models.can(self.model, "tools"):
-                self.system += "\n\n" + render_prompt(INFO.mode_prompt, "infographic")
-            else:
-                self.must_draw = False
-                yield {"notice": "지금은 인포그래픽을 그릴 수 없어 글로만 답합니다 (그림 도구가 꺼져 있거나, 고른 모델이 도구를 쓰지 못합니다)."}
-        if calls := self.bible_first_calls():
-            async for event in self.run_bible_first(calls):
-                yield event
-        if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client, self.model):
-            self.conversation = [ollama.strip_images(m, self.model) for m in self.conversation]
-            yield {"notice": f"지금 모델({self.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
-                             "이미지를 보려면 이미지를 볼 수 있는 모델을 고르세요."}
+        async for event in self.prepare():
+            yield event
 
         while True:
             self.step += 1
@@ -189,20 +173,57 @@ class AgentTurn:
         async for event in self.finish():
             yield event
 
+    # ── 준비 ──────────────────────────────────────────────────
+    def input_problem(self) -> str:
+        """'/info' · '/bible' 뒤에 쓸 내용이 빠졌으면 알려 줄 오류 글, 괜찮으면 빈 글."""
+        if self.info_query == "" and not self.conversation[self.turn_start]["content"].strip():
+            return f"{INFO.prefix} 뒤에 그릴 내용을 써 주세요. 예) {INFO.prefix} 물의 순환 과정"
+        if self.bible_query == "":
+            return f"{BIBLE.prefix} 뒤에 질문을 써 주세요. 예) {BIBLE.prefix} 원수를 사랑하라는 말씀은 어디에 있나요?"
+        return ""
+
+    async def prepare(self) -> AsyncIterator[dict]:
+        """모델을 부르기 전에 할 일 : 예상 시간 · 시스템 프롬프트 · 성경 먼저 찾기 · 이미지를 못 보는 모델이면 이미지 빼기."""
+        if expected := expectation(await db.recent_timings(), self.timing):
+            yield expected
+        self.system = await build_system_prompt(self.req, self.user_id)
+        if self.must_draw:
+            if hub.active("infographic", self.req) and models.can(self.model, "tools"):
+                self.system += "\n\n" + render_prompt(INFO.mode_prompt, "infographic")
+            else:
+                self.must_draw = False
+                yield {"notice": "지금은 인포그래픽을 그릴 수 없어 글로만 답합니다 (그림 도구가 꺼져 있거나, 고른 모델이 도구를 쓰지 못합니다)."}
+        if calls := self.bible_first_calls():
+            async for event in self.run_bible_first(calls):
+                yield event
+        if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client, self.model):
+            self.conversation = [ollama.strip_images(m, self.model) for m in self.conversation]
+            yield {"notice": f"지금 모델({self.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
+                             "이미지를 보려면 이미지를 볼 수 있는 모델을 고르세요."}
+
     # ── ① 모델 호출 ───────────────────────────────────────────
+    def choose_tools(self) -> list[dict]:
+        """이번 호출에서 모델에게 줄 도구들. 마지막 단계이거나 도구를 못 쓰는 모델이면 없다."""
+        if self.is_last_step or not models.can(self.model, "tools"):
+            return []
+        tools = hub.enabled_tools(self.req, self.used_tools)
+        # 찾기만 하다 그릴 차례를 놓치지 않게, 끝이 가까우면 그림 도구만 준다
+        if self.must_draw and not self.drawn and self.step >= AGENT.max_steps - 2:
+            tools = [t for t in tools if t["function"]["name"] == INFO_TOOL]
+        # 한 질문에 그림은 한 장. 점검에서 고치라고 했을 때만 다시 그린다
+        revising = self.check is not None and self.check["status"] == "revise"
+        if self.used_tools.count(INFO_TOOL) >= DRAW_TRIES or (self.drawn and not revising):
+            tools = [t for t in tools if t["function"]["name"] != INFO_TOOL]
+        return tools
+
     async def call_model(self) -> AsyncIterator[dict]:
         """모델을 한 번 부른다. 글 조각은 바로 내보내고, 전체 결과는 self.reply 에 모은다."""
-        # 못 하는 일을 시키면 Ollama 가 오류를 내므로 도구 · 추론은 할 수 있는 모델에만 요청한다
-        tools = hub.enabled_tools(self.req, self.used_tools) if models.can(self.model, "tools") and not self.is_last_step else []
-        if self.must_draw and not self.drawn and self.step >= AGENT.max_steps - 2:   # 찾기만 하다 그릴 차례를 놓치지 않게
-            tools = [t for t in tools if t["function"]["name"] == INFO_TOOL]
-        if self.used_tools.count(INFO_TOOL) >= DRAW_TRIES or (
-                self.drawn and not (self.check and self.check["status"] == "revise")):    # 한 질문에 그림은 한 장 (점검에서 고칠 때만 다시)
-            tools = [t for t in tools if t["function"]["name"] != INFO_TOOL]
-        think = self.req.think and models.can(self.model, "thinking")
+        tools = self.choose_tools()
+        think = self.req.think and models.can(self.model, "thinking")     # 못 하는 모델에 시키면 Ollama 가 오류를 낸다
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
             self.add_user_note(PROMPTS.empty_retry)          # 도구 없이 지금까지의 결과로 답하라고 알린다
-        messages, self.dropped = fit_messages(self.conversation, self.turn_start, room_for_messages(self.system, tools, await models.context(self.client, self.model)))
+        room = room_for_messages(self.system, tools, await models.context(self.client, self.model))
+        messages, self.dropped = fit_messages(self.conversation, self.turn_start, room)
         messages = [{"role": "system", "content": self.system}, *messages]
 
         self.reply = reply = ModelReply()

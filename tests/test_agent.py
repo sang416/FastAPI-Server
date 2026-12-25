@@ -167,6 +167,22 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1]["steps"], steps)
         self.assertTrue(events[-1]["saved"])
 
+    def test_drawing_tool_is_offered_only_when_needed(self):
+        def offered(step=1, must_draw=False, downloads=(), check=None, tries=0):
+            turn = agent.AgentTurn(ChatRequest(messages=[{"role": "user", "content": "질문"}], model="m"), None, "u")
+            turn.step, turn.must_draw, turn.downloads, turn.check = step, must_draw, list(downloads), check
+            turn.used_tools = [agent.INFO_TOOL] * tries
+            return [t["function"]["name"] for t in turn.choose_tools()]
+        tools = [{"function": {"name": name}} for name in (READ, agent.INFO_TOOL)]
+        both, last = [READ, agent.INFO_TOOL], CONFIG.agent.max_steps
+        with patch.object(hub, "enabled_tools", lambda *_: tools), patch.dict(models.known, {"m": ["completion", "tools"]}):
+            self.assertEqual(offered(), both)
+            self.assertEqual(offered(step=last), [])                                            # 마지막에는 답만
+            self.assertEqual(offered(step=last - 1, must_draw=True), [agent.INFO_TOOL])         # 그릴 차례를 놓치지 않게
+            self.assertEqual(offered(downloads=["a.png"]), [READ])                              # 그림은 한 장
+            self.assertEqual(offered(downloads=["a.png"], check={"status": "revise"}), both)    # 고칠 때는 다시 그린다
+            self.assertEqual(offered(tries=agent.DRAW_TRIES), [READ])
+
     async def test_error_in_the_middle_of_stream(self):
         for reply in ([{"message": {"content": "앞"}}, {"error": "out of memory"}],   # 오류 조각
                       BrokenStream(),                                                  # 연결 끊김
