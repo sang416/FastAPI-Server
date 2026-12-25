@@ -60,7 +60,7 @@ class AnswerView {
     this.finished = false;   // 마지막 조각(done)까지 받았는지
   }
 
-  /** 서버가 보낸 이벤트 하나를 그린다 (이벤트 모양은 app.js 맨 위). */
+  /** 서버가 보낸 이벤트 하나를 그린다 (이벤트 모양은 agent_main.py 맨 위). */
   show(event) {
     if (event.past_seconds) return this.timer.setPast(event);   // 비슷한 지난 답변들의 걸린 시간 · 글자 수 분포
     if (event.notice) return this.showNotice(event.notice);

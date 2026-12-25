@@ -21,7 +21,7 @@ import re
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import ResourceLink, TextContent
 
-from chatbot.latex import fix_aliases, text_macros
+from chatbot.latex import CODE, MATH, fix_aliases, text_macros
 from chatbot.uploads import save_new
 from config import CONFIG, DOWNLOAD_SCHEME, user_folder
 from mcp_servers.common import ToolError, caller_id
@@ -40,9 +40,6 @@ def script_policy(script: str) -> str:
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return f"; script-src https://cdn.jsdelivr.net 'sha256-{digest}'; font-src https://cdn.jsdelivr.net"
 
-
-CODE = re.compile(r"```[\s\S]*?(?:```|$)|`[^`\n]*`")
-MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$")
 
 PAGE = """<!DOCTYPE html>
 <html lang="ko">

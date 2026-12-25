@@ -25,11 +25,7 @@
      GET  /api/models     { models[이름] }  — 맨 앞이 기본 모델
      POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
-                            {past_seconds} {thinking} {content} {replace} {tool_call} {tool_result} {sources} {check} {drawing} {notice} {error}
-                            tool_call   = { name, arguments, step }  — step 이 같으면 같은 단계
-                            check       = { status: running | ok | revise | skipped, issues, why }
-                            tool_result = { name, error, preview, images[data URL], files[{name, original, size}] }
-                            {done, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}
+                          이벤트의 모양은 agent_main.py 맨 위의 [/api/chat 가 보내는 NDJSON 이벤트] 에만 적는다
      GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)
      POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }

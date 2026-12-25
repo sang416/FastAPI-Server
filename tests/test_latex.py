@@ -1,6 +1,8 @@
 """틀린 수식 고치기 (chatbot/latex.py)"""
 
+import re
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -70,6 +72,20 @@ class FixTest(unittest.IsolatedAsyncioTestCase):
                         [httpx.ConnectError("끊김")]):
             fixed, _ = await self.fix(answer, replies)
             self.assertEqual(fixed, answer)
+
+
+class KatexVersionTest(unittest.TestCase):
+    def test_same_version_everywhere(self):
+        """KaTeX 버전은 여러 파일에 적혀 있다. 하나만 올리면 화면 · 공유 · 내려받은 파일의 수식이 달라지거나 막힌다."""
+        root = Path(__file__).resolve().parent.parent
+        found = {name: set(re.findall(r"katex@([\d.]+)", (root / name).read_text(encoding="utf-8")))
+                 for name in ("static/index.html", "static/public/share.html", "chatbot/history.py", "mcp_servers/files.py")}
+        found["chatbot/katex_commands.txt"] = set(re.findall(
+            r"^# KaTeX ([\d.]+)", (root / "chatbot/katex_commands.txt").read_text(encoding="utf-8")))
+        version = found["static/index.html"]
+        self.assertEqual(len(version), 1, found)
+        for name, versions in found.items():
+            self.assertEqual(versions, version, f"{name} 의 KaTeX 버전이 다릅니다: {found}")
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ KNOWN = frozenset(line.strip() for line in Path(__file__).with_name("katex_comma
                   if line.strip() and not line.startswith("#"))
 MAX_FIXES = 6          # 모델에게 고쳐 달라고 할 최대 수식 수
 
-# 화면(static/js/markdown.js)과 HTML 파일(mcp_servers/files.py)과 같은 규칙
+# 코드와 수식을 찾는 규칙. HTML 파일(mcp_servers/files.py)도 이것을 쓴다. 화면(static/js/markdown.js)에는 같은 규칙이 JS 로 따로 있다
 CODE = re.compile(r"```[\s\S]*?(?:```|$)|`[^`\n]*`")
 MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$")
 COMMAND = re.compile(r"\\\\|\\([A-Za-z]+)")      # \\ (줄바꿈) 은 명령이 아니다
