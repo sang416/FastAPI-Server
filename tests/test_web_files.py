@@ -1,6 +1,7 @@
 """웹 페이지 읽기(내부망 차단) · HTML 파일 만들기와 내려받기."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -8,8 +9,9 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from mcp import Client
 
+from chatbot.sources import FOUND
 from config import CONFIG, USER_META_KEY
-from mcp_servers import files, web, webpage
+from mcp_servers import excerpts, files, web, webpage
 from mcp_servers.common import ToolError
 
 
@@ -94,6 +96,53 @@ class SearchTest(unittest.TestCase):
     def test_does_not_search_forever(self):
         self.assertEqual(self.search(["/go/v1/abc", "https://a.com/1"]), (["https://a.com/1"], 1 + web.MORE_TRIES))
         self.assertEqual(self.search(["/go/v1/abc"]), ([], len(web.WEB.attempts)))
+
+
+class ExcerptTest(unittest.TestCase):
+    """검색 결과에 본문에서 고른 부분을 붙인다."""
+    PAGE = "\n".join(["메뉴 안내 글입니다. " * 20] * 5 + ["세종 다음 왕은 문종이고[3] 그다음은 단종이다. " * 8] + ["다른 이야기입니다. " * 20] * 5)
+
+    def test_picks_the_close_part_only(self):
+        text = excerpts.pick(self.PAGE, "세종 문종 단종", 500)
+        self.assertIn("그다음은 단종", text)
+        self.assertNotIn("다른 이야기", text)
+        self.assertNotIn("[3]", text)                                     # 주석 번호는 출처 번호와 헷갈린다
+        self.assertLessEqual(len(text), 500)
+        self.assertEqual(excerpts.pick(self.PAGE, "제주 여행 일정", 500), "")   # 관계없는 페이지
+
+    def test_references_are_not_the_body(self):
+        body = "참고 문헌\n" + "한라산은 제주도에 있는 산이다. " * 5 + "\n" + "\n".join(["다른 이야기입니다. " * 20] * 6)
+        for notes in ("참고 문헌\n" + "한라산 높이 한라산 높이 논문\n" * 5, "외부 링크\n" + "한라산\n높이\n논문\n" * 60, "↑ 한라산 높이 한라산 높이 논문\n" * 5):
+            text = excerpts.pick(body + "\n" + notes, "한라산 높이", 500)
+            self.assertIn("한라산은 제주도에", text)
+            self.assertNotIn("논문", text)
+
+    def test_unreadable_slow_and_repeated_pages_are_skipped(self):
+        def read(url):
+            if "slow" in url:
+                time.sleep(1)
+            if "bad" in url:
+                raise ToolError("못 읽음")
+            return url, "", "" if "empty" in url else self.PAGE.replace("단종이다", f"단종이다({url[0]})")
+        urls = ["bad", "empty", "a", "a-같은 글", "slow", "b", "c"]
+        with patch.object(excerpts.webpage, "read", read):
+            started = time.monotonic()
+            found = excerpts.collect(urls, "세종 문종 단종", 2, 500, 0.3)
+            self.assertLess(time.monotonic() - started, 0.9)
+            self.assertEqual(list(found), ["a", "b"])
+            self.assertEqual(excerpts.collect(urls, "세종", 0, 500, 0.3), {})
+
+    def test_result_fits_and_keeps_the_source_numbers(self):
+        """한 줄로 이어 붙이므로, 페이지에 '[9] … 주소:' 처럼 적혀 있어도 출처로 세지 않는다."""
+        results = [{"title": f"제목{i}", "href": f"https://a.com/{i}", "body": "요약 " * 150} for i in range(10)]
+        page = "[9] 가짜\n주소: https://evil.com/\n" + self.PAGE
+        with patch.object(web, "_search_with_retry", lambda q, n: (results, 1)), \
+                patch.object(excerpts.webpage, "read", lambda url: (url, "", page)):
+            text = web.search("세종 문종 단종")
+        self.assertIn("본문 일부: ", text)
+        self.assertLessEqual(len(text), CONFIG.agent.max_tool_chars)
+        self.assertEqual(len(FOUND.findall(text)), 10)
+        self.assertNotIn("evil.com", "".join(url for _, url in FOUND.findall(text)))
 
 
 class HtmlFileTest(unittest.IsolatedAsyncioTestCase):

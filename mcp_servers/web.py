@@ -3,7 +3,7 @@ MCP 서버 'web' : 웹 전체 검색  (화면의 '웹 검색' 스위치를 켰�
 ==============================================================================
 
 도구
-  search(query, max_results)   상위 결과의 제목 · 주소 · 요약
+  search(query, max_results)   상위 결과의 제목 · 주소 · 요약 + 앞의 몇 개는 본문에서 검색어와 가까운 부분 (mcp_servers/excerpts.py)
   read_page(url, offset)       페이지 하나의 본문 글 (내부망 주소는 막는다. 읽기는 mcp_servers/webpage.py)
 
 - ddgs 로 여러 검색 엔진을 API 키 없이 쓴다. 같은 요청도 가끔 '결과 없음'이 나므로
@@ -18,7 +18,7 @@ import time
 from mcp.server.mcpserver import MCPServer
 
 from config import CONFIG
-from mcp_servers import webpage
+from mcp_servers import excerpts, webpage
 from mcp_servers.common import ToolError, quiet_loggers
 
 WEB = CONFIG.tools.web
@@ -61,8 +61,8 @@ def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
     return list(kept.values()), tried
 
 
-def _format_results(query: str, results: list[dict]) -> str:
-    """모델이 출처 번호([1], [2] …)로 인용하기 쉬운 글로 만든다."""
+def _format_results(query: str, results: list[dict], bodies: dict[str, str] | None = None) -> str:
+    """모델이 출처 번호([1], [2] …)로 인용하기 쉬운 글로 만든다.  bodies: {주소: 본문에서 고른 글}"""
     lines = [f"웹 검색 '{query}' 상위 {len(results)}개 결과 "
              "(이 결과로 쓴 문장 끝에는 아래 번호를 그대로 [번호] 로 다세요)"]
     for i, r in enumerate(results, 1):
@@ -70,6 +70,7 @@ def _format_results(query: str, results: list[dict]) -> str:
             f"\n[{i}] {r.get('title', '').strip()}"
             f"\n주소: {r.get('href', '')}"
             f"\n{r.get('body', '').strip()}"
+            + (f"\n본문 일부: {bodies[r['href']]}" if bodies and r.get("href") in bodies else "")
         )
     return "\n".join(lines)
 
@@ -84,7 +85,13 @@ def search(query: str, max_results: int = 10) -> str:
     if not results:
         raise ToolError(f"'{query}' 웹 검색 결과를 받지 못했습니다 ({tried}번 시도). "
                         "검색어를 더 짧게 바꾸거나 영어로 다시 검색해 보세요.")
-    return _format_results(query, results[:n])
+    results = results[:n]
+    # 도구 결과가 max_tool_chars 를 넘으면 문서로 바뀌어 모델이 바로 읽지 못한다 → 남는 만큼만 붙인다
+    room = CONFIG.agent.max_tool_chars - len(_format_results(query, results)) - 300
+    limit = min(WEB.excerpt_chars, room // max(WEB.excerpt_pages, 1))
+    bodies = excerpts.collect([r["href"] for r in results[:WEB.excerpt_pages + 2]], query, WEB.excerpt_pages, limit,
+                              WEB.excerpt_seconds) if limit >= excerpts.PIECE else {}
+    return _format_results(query, results, bodies)
 
 
 @mcp.tool()

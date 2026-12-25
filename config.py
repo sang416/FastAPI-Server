@@ -149,6 +149,9 @@ class WebToolConfig(_Strict):
     request_timeout: int = Field(gt=0)
     attempts: list[tuple[str, str | None]]
     page_chars: int = Field(6000, gt=0)          # read_page 가 한 번에 돌려주는 글자 수
+    excerpt_pages: int = Field(3, ge=0)          # 검색할 때 본문 일부를 붙일 결과 수 (0 이면 붙이지 않는다)
+    excerpt_chars: int = Field(1000, gt=0)       # 결과 하나에 붙일 본문 글자 수
+    excerpt_seconds: float = Field(3, gt=0)      # 본문을 기다리는 최대 시간(초)
 
 
 class HistoryToolConfig(_Strict):
