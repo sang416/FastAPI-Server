@@ -25,6 +25,8 @@ CITED = re.compile(r"\[(\d{1,3}(?:\s{0,3},\s{0,3}\d{1,3}){0,20})\](?!\()")      
 LISTED = re.compile(r"^[ \t>]{0,20}(?:[-*+][ \t]{1,5}|\d{1,3}\.[ \t]{1,5})?(?:\*\*)?\[(\d{1,3})\].*?(https?://[^\s<>]+)", re.MULTILINE)
 
 
+LIST_TITLE = re.compile(r"^[#* \t]{0,8}(?:출처|참고 자료|참고자료|찾아본 페이지)[*: \t]{0,8}$", re.MULTILINE)
+
 REMINDER = "\n\n(답변을 쓸 때: 여기서 가져온 사실 · 숫자 · 인용이 든 문장과 표의 칸 끝에 {numbers} 처럼 그 출처 번호를 꼭 다세요)"
 TITLE = 80                # 출처 목록에 보일 제목의 최대 글자 수
 VISITED_SHOWN = 5         # 번호를 달지 않은 답에 붙일 '찾아본 페이지'의 최대 수
@@ -45,6 +47,17 @@ def _line(number: int, title: str, url: str) -> str:
     if url.count("(") != url.count(")"):
         url = url.replace("(", "%28").replace(")", "%29")
     return f"- [{number}] [{title}]({url})"
+
+
+def without_citations(answer: str) -> str:
+    """출처 번호와 출처 목록을 뺀 글 (거짓말 검사용 : 번호가 맞는지는 모델에게 묻지 않고 invented 로 가린다)."""
+    return CITED.sub("", LIST_TITLE.sub("", re.sub(LISTED.pattern + r".*$", "", answer, flags=re.MULTILINE))).strip()
+
+
+def invented(answer: str, seen: str) -> bool:
+    """출처 목록의 주소가 모두 seen(대화 · 도구 결과)에 없는 것인지 → 찾아보지 않고 지어낸 출처."""
+    urls = [_same(url) for _, url in LISTED.findall(CODE.sub("", answer))]
+    return bool(urls) and not any(url in seen for url in urls)
 
 
 class Sources:

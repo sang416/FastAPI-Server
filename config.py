@@ -99,6 +99,7 @@ class AgentConfig(_Strict):
     max_tool_images: int = Field(default=4, ge=0)
     reflect: bool = False
     auto_check: bool = False                      # 답변 점검이 꺼져 있어도 틀리기 쉬운 답은 점검할지
+    quick_check: bool = False                     # 답변마다 하는 1초짜리 거짓말 검사 (도구 없이 단정 · 안 한 일을 했다고 함)
     check_tool_chars: int = Field(default=3000, gt=0)
     blocked_tools: list[str] = []
     tool_limits: dict[str, int] = {}              # 도구 전체 이름 → 한 답변에서 부를 수 있는 최대 횟수
@@ -131,8 +132,9 @@ class DatabaseConfig(_Strict):
 
 class VoiceConfig(_Strict):
     enabled: bool = True
-    stt_model: str = "mlx-community/whisper-large-v3-turbo-asr-fp16"
-    stt_language: str = "ko"                      # 받아쓸 언어 (모델마다 적는 법이 다르다 : config.json 의 설명)
+    stt_model: str = "mlx-community/Qwen3-ASR-1.7B-bf16"
+    stt_language: str = "Korean"                  # 받아쓸 언어 (모델마다 적는 법이 다르다 : config.json 의 설명)
+    words: list[str] = []                         # 받아쓰기 모델에 미리 알려 줄 낱말 (지명 · 이름 · 전문용어)
     tts_model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
     tts_language: str = "Korean"
     ref_audio: str = ""                           # 흉내 낼 목소리 (프로젝트 폴더의 WAV). 없으면 음성 기능만 꺼진다
@@ -217,6 +219,7 @@ class PaintToolConfig(_Strict):
     timeout_sec: float = Field(150, gt=0)         # 한 장을 그리는 데 기다리는 최대 시간
     words: list[str] = ["그림", "그려"]            # 대화에 이 말이 있을 때만 모델에게 도구를 준다 (chatbot/agent.py)
     mode_prompt: list[str] = []                   # 그때 시스템 프롬프트에 붙일 말 (소유자)
+    retry_prompt: list[str] = []                  # 그리지 않고 그렸다고 답했을 때 다시 시키는 말
     others_prompt: list[str] = []                 # 그때 소유자가 아닌 사용자에게 붙일 말
 
 
@@ -248,6 +251,8 @@ class PromptsConfig(_Strict):
     empty_retry: str = "위 도구 결과를 바탕으로 사용자의 질문에 이어서 답하세요."
     check: list[str]
     check_retry: str
+    quick_check: list[str] = []                   # 거짓말 검사 (agent.quick_check). 비어 있으면 검사하지 않는다
+    quick_retry: str = ""
 
 
 class AppConfig(_Strict):

@@ -1,13 +1,15 @@
 /* =====================================================================
    음성으로 묻고 듣기 (전송 버튼 왼쪽의 마이크)
    ---------------------------------------------------------------------
-   누르면 녹음 → 다시 누르면 받아써서 바로 묻고, 답변이 나오는 대로 문장마다 소리로 바꿔 읽는다.
+   누르면 마이크를 준비해 녹음 → 다시 누르면 받아써서 바로 묻고, 답변이 나오는 대로 문장마다 소리로 바꿔 읽는다.
    읽는 동안 누르면 읽기를 멈춘다 (글 답변은 계속 나온다). 글로 물은 답변은 읽지 않는다.
    서버 쪽은 chatbot/voice.py. 마이크는 https 나 localhost 에서만 쓸 수 있다 (브라우저의 규칙).
    ===================================================================== */
 const micBtn = document.getElementById("mic");
 const LISTEN_RATE = 16000;         // 받아쓰기 모델이 듣는 소리
 const READ_AHEAD = 12;             // 이만큼(초) 미리 만들어 뒀으면 쉰다 (중간에 멈추면 버리게 되므로)
+const MIC_WAIT = 1500;             // 마이크에서 소리가 들어오기를 기다리는 최대 시간 (ms)
+const MIC_SETTLE = 250;            // 소리가 들어온 뒤 안정될 때까지 (ms)
 const PAUSE = 0.18;                // 문장 사이의 쉼 (초)
 const PLACEHOLDER = input.placeholder;
 
@@ -16,14 +18,14 @@ let recording = null;              // 녹음 중이면 { stop(), cancel() }
 let reader = null;                 // 답변을 읽는 중이면 AnswerReader
 let audio = null;                  // AudioContext 하나를 계속 쓴다
 
-/** 마이크 단추의 모양 : idle | recording | hearing(받아쓰는 중) | speaking(답변을 읽는 중) */
+/** 마이크 단추의 모양 : idle | preparing(마이크를 켜는 중) | recording | hearing(받아쓰는 중) | speaking(답변을 읽는 중) */
 function setMic(state) {
-  const text = { idle: "음성으로 묻기", recording: "말하기 끝내기", hearing: "받아쓰는 중", speaking: "읽기 멈추기" }[state];
+  const text = { idle: "음성으로 묻기", preparing: "마이크 준비 중", recording: "말하기 끝내기", hearing: "받아쓰는 중", speaking: "읽기 멈추기" }[state];
   micBtn.dataset.state = state;
-  micBtn.disabled = state === "hearing";
+  micBtn.disabled = state === "hearing" || state === "preparing";
   micBtn.title = text;
   micBtn.setAttribute("aria-label", text);
-  input.placeholder = { recording: "듣는 중... 끝나면 누르세요", hearing: "받아쓰는 중..." }[state] || PLACEHOLDER;
+  input.placeholder = { preparing: "마이크 준비 중...", recording: "지금 말하세요", hearing: "받아쓰는 중..." }[state] || PLACEHOLDER;
 }
 setMic("idle");
 
@@ -59,7 +61,8 @@ speedBox.addEventListener("input", () => {
 
 /** 녹음한 파일(브라우저마다 형식이 다르다) → 16kHz 모노 WAV */
 async function toWav(blob) {
-  const sound = await audio.decodeAudioData(await blob.arrayBuffer());
+  const sound = await audio.decodeAudioData(await blob.arrayBuffer())
+    .catch(() => { throw new Error("녹음된 소리가 없습니다. 마이크를 확인해 주세요."); });
   const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * LISTEN_RATE)), LISTEN_RATE);
   const source = offline.createBufferSource();
   source.buffer = sound;
@@ -78,10 +81,35 @@ async function toWav(blob) {
   return new Blob([view], { type: "audio/wav" });
 }
 
+/** 마이크에서 정말 소리가 들어올 때까지 기다린다.  켜자마자는 아무 소리도 없어, 바로 말하면 첫소리가 잘린다. */
+async function micAwake(stream) {
+  const source = audio.createMediaStreamSource(stream);
+  const meter = audio.createAnalyser();
+  source.connect(meter);
+  const samples = new Float32Array(meter.fftSize);
+  for (const end = performance.now() + MIC_WAIT; performance.now() < end; await new Promise((r) => setTimeout(r, 30))) {
+    meter.getFloatTimeDomainData(samples);
+    if (samples.some((s) => s !== 0)) break;
+  }
+  source.disconnect();
+  await new Promise((r) => setTimeout(r, MIC_SETTLE));
+}
+
+/** 이제 말해도 된다고 알린다 : 떨림. 떨림이 없는 기기(아이폰)는 짧은 소리. */
+function signalReady() {
+  if (navigator.vibrate) return navigator.vibrate(60);
+  const tone = audio.createOscillator(), volume = audio.createGain();
+  tone.frequency.value = 880;
+  volume.gain.value = 0.1;
+  tone.connect(volume).connect(audio.destination);
+  tone.start();
+  tone.stop(audio.currentTime + 0.08);
+}
+
 async function startRecording() {
   if (!navigator.mediaDevices?.getUserMedia) return showToast("마이크는 https 주소에서만 쓸 수 있습니다.");
   const turn = openTurn;                         // 그새 다른 대화로 옮기면 버린다
-  micBtn.disabled = true;
+  setMic("preparing");
   wakeAudio("play-and-record");
   let stream;
   try {
@@ -107,9 +135,12 @@ async function startRecording() {
     if (cancelled) return setMic("idle");
     hearQuestion(new Blob(pieces, { type: recorder.mimeType }), turn);
   });
-  recorder.start();
+  recorder.start();                              // 준비되기 전에 말해도 들어간 만큼은 받아쓴다
   const stop = () => { if (recorder.state !== "inactive") recorder.stop(); };
-  recording = { stop, cancel() { cancelled = true; stop(); } };
+  const mine = recording = { stop, cancel() { cancelled = true; stop(); } };
+  await micAwake(stream).catch(() => {});
+  if (recording !== mine) return;                // 그새 그만뒀다
+  signalReady();
   setMic("recording");
 }
 

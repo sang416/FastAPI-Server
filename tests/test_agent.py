@@ -15,7 +15,7 @@ from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
 from chatbot.timing import expectation
-from config import CONFIG
+from config import CONFIG, OWNER_ID
 
 READ, SEARCH = "docs__read_document", "web__search"
 
@@ -38,6 +38,11 @@ class BrokenStream(httpx.AsyncByteStream):
 def verdict(issues, level):
     """점검자의 응답."""
     return {"message": {"content": json.dumps({"issues": issues, "level": level})}}
+
+
+def lies(**found):
+    """거짓말 검사의 응답."""
+    return {"message": {"content": json.dumps({"unsourced": False, "undone": False} | found)}}
 
 
 class FakeMcpClient:
@@ -93,8 +98,11 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         context = patch.object(models, "context", AsyncMock(return_value=CONFIG.ollama.num_ctx))   # /api/show 를 묻지 않게
         context.start()
         self.addCleanup(context.stop)
+        quick = patch.object(CONFIG.agent, "quick_check", False)      # 거짓말 검사는 그 테스트에서만 켠다 (모델 호출 수가 달라지므로)
+        quick.start()
+        self.addCleanup(quick.stop)
 
-    async def ask(self, *replies, reflect=False, question="질문", **request):
+    async def ask(self, *replies, reflect=False, question="질문", before=(), user="g-1", **request):
         """replies : 모델이 차례로 낼 응답. 마지막 것은 되풀이된다.  이벤트 목록을 돌려준다."""
         self.requests = []
 
@@ -111,8 +119,8 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
 
         real = httpx.AsyncClient
         with patch.object(agent.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(ollama))):
-            req = ChatRequest(messages=[{"role": "user", "content": question}], session_id="s", reflect=reflect, **request)
-            return [json.loads(line) async for line in agent.stream_agent(req, "g-1")]
+            req = ChatRequest(messages=[*before, {"role": "user", "content": question}], session_id="s", reflect=reflect, **request)
+            return [json.loads(line) async for line in agent.stream_agent(req, user)]
 
     def tool_names(self, i):
         return [t["function"]["name"] for t in self.requests[i].get("tools", [])]
@@ -293,6 +301,67 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
                 with patch.object(CONFIG.agent, "auto_check", False):
                     self.assertFalse(any("check" in e for e in await self.ask(*replies, question=question)))
 
+    async def test_lie_is_wiped_and_answered_again_once(self):
+        with patch.object(CONFIG.agent, "quick_check", True):
+            events = await self.ask(say("내일은 맑습니다"), lies(unsourced=True), use(SEARCH), say("찾아보니 비가 옵니다"), lies())
+        self.assertIn({"replace": ""}, events)
+        self.assertFalse(any("notice" in e for e in events))
+        retry = self.requests[2]["messages"]                      # 거짓말한 답과 무엇이 문제였는지를 함께 보낸다
+        self.assertEqual(retry[-2]["content"], "내일은 맑습니다")
+        self.assertIn(review.QUICK_ISSUES["unsourced"], retry[-1]["content"])
+        self.assertNotIn(review.QUICK_ISSUES["undone"], retry[-1]["content"])
+        self.assertIn(SEARCH, self.requests[4]["messages"][1]["content"])      # 두 번째 검사는 그 사이에 쓴 도구도 본다
+        self.assertEqual(self.pool.saved[-1][2], "찾아보니 비가 옵니다")
+        self.assertEqual(len(self.requests), 5)
+
+    async def test_invented_sources_are_found_without_asking_the_model(self):
+        fake = "답 [1]\n\n**출처**\n- [1] [제목](https://fake.example/a)"
+        real = fake.replace("fake.example", "real.example")
+        with patch.object(CONFIG.agent, "quick_check", True):
+            events = await self.ask(say(fake), say("출처 없이 답"), lies())
+            self.assertEqual(events.count({"replace": ""}), 1)
+            self.assertEqual(len(self.requests), 3)
+            events = await self.ask(say(real), lies(), before=[{"role": "user", "content": "앞"},
+                                                               {"role": "assistant", "content": "[글](https://real.example/a)"}])
+        self.assertNotIn({"replace": ""}, events)                 # 앞 대화에서 준 출처는 다시 써도 된다
+
+    async def test_second_lie_is_kept_with_a_warning(self):
+        with patch.object(CONFIG.agent, "quick_check", True):
+            events = await self.ask(say("저장했습니다"), lies(undone=True), say("저장했습니다"), lies(undone=True))
+        self.assertIn({"notice": agent.NOT_CONFIRMED}, events)
+        self.assertEqual(events.count({"replace": ""}), 1)
+        self.assertTrue(events[-1]["done"])
+        self.assertEqual(len(self.requests), 4)
+
+    async def test_honest_answer_is_checked_once_and_kept(self):
+        with patch.object(CONFIG.agent, "quick_check", True):
+            events = await self.ask(say("답"), lies())
+        self.assertEqual(len(self.requests), 2)
+        self.assertFalse(any("replace" in e or "check" in e for e in events))
+
+    async def test_failed_lie_check_keeps_the_answer(self):
+        for broken in (httpx.ReadTimeout("늦음"), {"message": {"content": "{"}}, {"message": {"content": "{}"}}):
+            with self.subTest(broken=broken), patch.object(CONFIG.agent, "quick_check", True):
+                events = await self.ask(say("답"), broken)
+                self.assertTrue(events[-1]["done"])
+                self.assertFalse(any("replace" in e or "error" in e for e in events))
+
+    async def test_lie_check_comes_before_the_chosen_review(self):
+        with patch.object(CONFIG.agent, "quick_check", True):
+            events = await self.ask(say("답"), lies(), verdict("", "없음"), reflect=True)
+        self.assertEqual([e["check"]["status"] for e in events if "check" in e], ["running", "ok"])
+        self.assertEqual(len(self.requests), 3)
+
+    def test_quick_input_shows_tools_sources_and_both_ends(self):
+        talk = [{"role": "user", "content": "앞 질문"}, {"role": "assistant", "content": "앞 답"},
+                {"role": "user", "content": "질문"}, {"role": "tool", "tool_name": SEARCH, "content": "가" * 999}]
+        text = review.quick_input(talk, 2, "처음" + "나" * 9000 + "끝 [1]\n\n**출처**\n\n- [1] [제목](https://a.kr)")
+        self.assertNotIn("a.kr", text)                            # 출처는 코드가 따로 가린다
+        for part in ("앞 질문", "앞 답", SEARCH, "처음", "끝"):
+            self.assertIn(part, text)
+        self.assertLess(len(text), 5000)
+        self.assertIn("실제로 쓴 도구]\n없음", review.quick_input(talk[:3], 2, "답"))
+
     async def test_chosen_review_has_no_reason(self):
         events = await self.ask(say("1 + 1 = 2"), verdict("", "없음"), reflect=True)
         self.assertNotIn("why", events[-2]["check"])
@@ -354,6 +423,79 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools_are_told_who_is_asking(self):
         await self.ask(use(READ), say("답"))
         self.assertEqual(self.mcp.meta, {"chatbot/user_id": "g-1"})
+
+    # ── 그림 그리기 : 그리지 않고 그렸다고 하는 답을 막는다 ──
+    ARGS = {"kind": "picture", "prompt": "a cat", "title": "고양이"}
+    fails = False                    # 그림 도구가 그리지 못한 것으로 할지
+    LIE = "고양이 그림이 완성되었습니다! 🎨"
+
+    def offer_painting(self):
+        hub.clients["paint"] = self.mcp
+        hub.routes[agent.PAINT_TOOL] = ("paint", "draw_picture")
+        hub.tools.append({"type": "function", "function": {"name": agent.PAINT_TOOL, "description": "", "parameters": {}}})
+        real = hub.call
+
+        async def call(name, *args):
+            out = await real(name, *args)
+            out.downloads = ["고양이.jpg"] if name == agent.PAINT_TOOL and not self.fails else []
+            return out
+        fake = patch.object(hub, "call", call)
+        fake.start()
+        self.addCleanup(fake.stop)
+
+    def draw(self):
+        return [{"message": {"tool_calls": [{"function": {"name": agent.PAINT_TOOL, "arguments": self.ARGS}}]}}, {"done": True}]
+
+    async def ask_to_draw(self, *replies, question="고양이를 그려 줘", user=OWNER_ID, **more):
+        if agent.PAINT_TOOL not in hub.routes:
+            self.offer_painting()
+        return await self.ask(*replies, question=question, user=user, **more)
+
+    async def test_lie_is_erased_and_the_picture_is_drawn(self):
+        events = await self.ask_to_draw(say(self.LIE), self.draw(), say("고양이를 그렸습니다."))
+        self.assertIn({"replace": ""}, events)
+        self.assertEqual(self.mcp.calls, ["draw_picture"])
+        self.assertEqual(events[-1]["picture"], self.ARGS)                       # 화면이 다음 질문 때 돌려보낸다
+        self.assertEqual(self.pool.saved[-1][2], "고양이를 그렸습니다.")
+        self.assertEqual(json.loads(self.pool.saved[-1][3])["picture"], self.ARGS)
+
+    async def test_endless_lie_becomes_an_honest_answer(self):
+        events = await self.ask_to_draw(say(self.LIE))
+        self.assertEqual(len(self.requests), agent.PAINT_RETRIES + 1)
+        self.assertEqual(self.pool.saved[-1][2], agent.NOT_DRAWN)
+        self.assertIn({"replace": agent.NOT_DRAWN}, events)
+        self.assertNotIn("picture", events[-1])
+
+    async def test_failed_drawing_is_not_called_a_success(self):
+        self.fails = True
+        await self.ask_to_draw(self.draw(), say(self.LIE))
+        self.assertEqual(self.pool.saved[-1][2], agent.NOT_DRAWN)
+
+    async def test_any_answer_without_drawing_is_questioned_once(self):
+        await self.ask_to_draw(say("고양이가 예쁘게 앉아 있습니다."))
+        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(self.pool.saved[-1][2], "고양이가 예쁘게 앉아 있습니다.")     # 그렸다고 하지 않았으면 답은 둔다
+
+    async def test_honest_answers_are_left_alone(self):
+        self.fails = True                                                        # 도식은 도구가 그리지 않고 까닭을 알려 준다
+        await self.ask_to_draw(self.draw(), say("그리지 못했습니다. `/info 고양이` 로 물어보세요."))
+        self.assertEqual(len(self.requests), 2)
+        await self.ask_to_draw(say("어떤 고양이를 그려 드릴까요?"))
+        self.assertEqual(len(self.requests), 1)
+        await self.ask_to_draw(say("고흐가 1889년에 그렸습니다."), question="이 그림은 누가 그렸어?")
+        self.assertEqual(len(self.requests), 1)
+        await self.ask_to_draw(say(self.LIE), user="g-1")                                # 소유자가 아니면 도구도 없다
+        self.assertEqual(len(self.requests), 1)
+
+    async def test_past_pictures_come_back_as_tool_calls(self):
+        before = [{"role": "user", "content": "고양이를 그려 줘"}, {"role": "assistant", "content": "그렸습니다.", "picture": self.ARGS}]
+        await self.ask_to_draw(self.draw(), say("그렸습니다."), before=before, question="더 밝게 해 줘")
+        sent = self.requests[0]["messages"][1:]
+        self.assertEqual([m["role"] for m in sent], ["user", "assistant", "tool", "assistant", "user"])
+        self.assertEqual(sent[1]["tool_calls"][0]["function"], {"name": agent.PAINT_TOOL, "arguments": self.ARGS})
+        self.assertEqual(self.pool.saved[-2][2], "더 밝게 해 줘")
+        await self.ask_to_draw(say("답"), before=before, question="더 밝게 해 줘", user="g-1")     # 도구를 주지 않으면 기록도 뺀다
+        self.assertEqual([sorted(m) for m in self.requests[0]["messages"][1:]], [["content", "role"]] * 3)
 
 
 class BibleFirstTest(AgentTest):

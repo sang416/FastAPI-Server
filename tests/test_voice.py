@@ -15,7 +15,7 @@ from chatbot import voice as module
 from chatbot.auth import OWNER, User, current_user
 from chatbot.speech_text import speakable
 from chatbot.voice import Voice, VoiceError, make_wav
-from chatbot.voice_worker import change_speed, longest, only_speech
+from chatbot.voice_worker import change_speed, longest, only_hints, only_speech
 
 # 모델 대신 답하는 가짜 자식 프로세스
 FAKE = """import json, sys, time
@@ -67,7 +67,23 @@ class SoundTest(unittest.TestCase):
     def test_silence_around_speech_is_cut(self):
         voice = np.sin(np.arange(16000) * 0.1).astype(np.float32) * 0.2
         sound = only_speech(np.concatenate([np.zeros(32000, np.float32), voice, np.zeros(32000, np.float32)]))
-        self.assertAlmostEqual(len(sound) / 16000, 1.6, delta=0.05)              # 1초 + 앞뒤 0.3초
+        self.assertAlmostEqual(len(sound) / 16000, 3, delta=0.05)                # 1초 + 앞뒤 1초
+
+    def test_soft_and_nonstop_speech_is_kept(self):
+        swing = 0.55 + 0.45 * np.sin(np.arange(19200) * 2 * np.pi * 4 / 16000)     # 1초에 네 번 커졌다 작아진다
+        voice = (np.sin(np.arange(19200) * 0.1) * swing).astype(np.float32)
+        for size in (0.2, 0.004):
+            with self.subTest(size):
+                sound = only_speech(voice * size)                                # 조용한 틈이 전혀 없는 1.2초
+                self.assertEqual(len(sound), 19200)
+                self.assertGreater(np.abs(sound).max(), 0.1)                     # 작은 소리는 키운다
+
+    def test_word_list_read_back_is_not_speech(self):
+        words = ["보일러", "서울시 종로구", "신명기"]
+        for text, hints in (("보일러, 서울시 종로구, 신명기", True), ("보일러, 신명기.", True), ("보일러", False),
+                            ("보일러가 고장 났어", False), ("", False), ("서울시 종로구 보일러 수리", False)):
+            with self.subTest(text):
+                self.assertEqual(only_hints(text, words), hints)
 
     def test_speed_changes_length_but_not_pitch(self):
         rate = 24000

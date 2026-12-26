@@ -58,6 +58,7 @@ class AnswerView {
     this.checkItem = null;   // 점검 항목
     this.failed = false;     // 서버가 오류를 보냈는지
     this.finished = false;   // 마지막 조각(done)까지 받았는지
+    this.picture = undefined;   // 그린 그림의 도구 인자 (기록에 남겨 다음 질문 때 서버로 돌려보낸다)
   }
 
   /** 서버가 보낸 이벤트 하나를 그린다 (이벤트 모양은 agent_main.py 맨 위). */
@@ -185,6 +186,7 @@ class AnswerView {
   /** 마지막 조각 : 남은 글을 마저 그리고 시계 대신 정보 한 줄을 붙인다. */
   finish(done) {
     this.finished = true;
+    this.picture = done.picture;
     this.work?.remove();
     this.painter.flush();
     this.timer.stop();

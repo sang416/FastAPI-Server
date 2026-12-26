@@ -6,10 +6,16 @@
   출력  : {"issues": "문제 설명 (없으면 빈 글)", "level": "없음 | 사소함 | 고쳐야 함"}  ← Ollama 의 format(JSON 스키마)으로 강제
   추론할 수 있는 모델이면 추론을 켜고 묻는다 (계산 · 논리 오류를 더 잡는다). 추론이 끝나지 않으면 추론 없이 한 번 더 묻는다.
 '고쳐야 함'일 때만 그 내용을 붙여 에이전트 루프를 이어 간다 → 모델이 필요하면 도구를 더 쓰고 답을 고쳐 쓴다.
-체크박스가 꺼져 있어도 틀리기 쉬운 답(계산 · 첨부 문서 · 출처 없는 웹 검색)은 자동으로 점검한다 → auto_check_reason.
+agent.auto_check 를 켜면 체크박스가 꺼져 있어도 틀리기 쉬운 답(계산 · 첨부 문서 · 출처 없는 웹 검색)은 자동으로 점검한다 → auto_check_reason.
 사소한 문제로는 다시 쓰지 않는다 (예전에는 한 글자라도 적으면 다시 써서, 점검한 답의 80%를 두 번 썼다).
+
+거짓말 검사 (quick_check) 는 이와 따로, 체크박스와 상관없이 답변마다 한다 (agent.quick_check). 추론 없이 예 · 아니오만 물어 1초쯤 걸린다.
+  도구 없이 날씨 · 시세 같은 것을 단정했는지, 하지 않은 일(검색 · 저장 · 그림 …)을 했다고 했는지만 본다.
+  출처가 진짜인지는 모델에게 묻지 않고, 대화와 도구 결과에 있는 주소인지 코드로 가린다 (sources.invented).
+  '틀린 내용이 있는지'는 묻지 않는다 — 멀쩡한 답도 절반 넘게 틀렸다고 한다 (실측).
 """
 
+import asyncio
 import json
 import re
 
@@ -20,6 +26,7 @@ from chatbot.log import log
 from chatbot.mcp_hub import hub
 from chatbot.prompts import render_prompt
 from chatbot.schema import ChatRequest
+from chatbot.sources import invented, without_citations
 from chatbot.tokens import estimate_tokens
 from config import CONFIG, tool_full_name
 
@@ -46,6 +53,17 @@ EQUATION = re.compile(rf"{NUMBER}\s{{0,3}}\)?\s{{0,3}}{OPERATOR}\s{{0,3}}\(?{NUM
                       r"|\\d?frac\{[^{}]{0,80}\}\{[^{}]{0,80}\}\s{0,3}(?:=|≈|\\approx)")
 ASKS_NUMBER = re.compile(r"계산|확률|평균|합계|총합|얼마|몇\s*(?:개|명|원|퍼센트|%|배|시간|분|일이|일인|일을)")
 NOT_PROSE = re.compile(r"```.*?```|`[^`]*`|https?://\S+", re.DOTALL)      # 코드 · 주소 속의 숫자는 계산이 아니다
+
+
+QUICK_ISSUES = {          # 거짓말 검사가 보는 것 → 걸렸을 때 모델에게 알려 줄 문제
+    "unsourced": "도구로 확인하지 않은 최신 정보를 사실처럼 단정했습니다.",
+    "undone": "실제로 하지 않은 일을 했다고 말했거나, 찾아보지 않은 출처를 적었습니다.",
+}
+QUICK_SCHEMA = {"type": "object", "properties": {name: {"type": "boolean"} for name in QUICK_ISSUES}, "required": list(QUICK_ISSUES)}
+QUICK_TOKENS = 60
+QUICK_WAIT_SEC = 15       # 이 안에 끝나지 않으면 검사하지 않은 것으로 하고 답을 그대로 쓴다
+QUICK_HEAD, QUICK_TAIL = 2500, 1000      # 긴 답은 앞과 뒤만 본다 (출처 목록은 끝에 있다)
+QUICK_TOOL_CHARS = 200    # 도구 결과를 보여 줄 길이 (됐는지 실패했는지만 알면 된다)
 
 
 def check_enabled(req: ChatRequest) -> bool:
@@ -139,3 +157,40 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
             return {"status": "revise", "issues": issues}
         return {"status": "ok", "issues": ""}
     return {"status": "skipped", "issues": ""}
+
+
+# ── 거짓말 검사 ───────────────────────────────────────────────
+def quick_input(conversation: list[dict], turn_start: int, draft: str) -> str:
+    """거짓말 검사에 줄 글 : 바로 앞 대화 · 질문 · 이번에 쓴 도구 · 답변."""
+    before = [m for m in conversation[:turn_start] if m["role"] in ("user", "assistant") and (m.get("content") or "").strip()]
+    question = conversation[turn_start]
+    tools = [m for m in conversation[turn_start + 1:] if m["role"] == "tool"]
+    draft = without_citations(draft)
+    if len(draft) > QUICK_HEAD + QUICK_TAIL:
+        draft = f"{draft[:QUICK_HEAD]}\n…(가운데 생략)…\n{draft[-QUICK_TAIL:]}"
+    parts = []
+    if before:
+        parts.append("[앞 대화]\n" + "\n".join(f"{'사용자' if m['role'] == 'user' else '챗봇'}: {clip(m['content'], MESSAGE_CHARS)}"
+                                             for m in before[-2:]))
+    parts.append("[질문]\n" + (question.get("content") or "")
+                 + (f"\n(이미지 {len(question['images'])}장을 함께 보냄)" if question.get("images") else ""))
+    parts.append("[이번 답변에서 챗봇이 실제로 쓴 도구]\n"
+                 + ("\n".join(f"- {m['tool_name']}: {clip(m['content'], QUICK_TOOL_CHARS)}" for m in tools) or "없음"))
+    parts.append("[챗봇의 답변]\n" + draft)
+    return "\n\n".join(parts)
+
+
+async def quick_check(client: httpx.AsyncClient, model: str, conversation: list[dict], turn_start: int, draft: str) -> list[str]:
+    """답변에서 찾은 거짓말의 종류 (QUICK_ISSUES 의 이름). 없거나 검사하지 못했으면 빈 목록.
+    지어낸 출처는 코드로 가린다. 모델에게 물으면 결과의 앞부분만 보고 진짜 번호([5])도 지어냈다고 한다 (실측)."""
+    if invented(draft, "\n".join(m.get("content") or "" for m in conversation)):
+        return ["undone"]
+    messages = [{"role": "system", "content": render_prompt(CONFIG.prompts.quick_check)},
+                {"role": "user", "content": quick_input(conversation, turn_start, draft)}]
+    try:
+        async with asyncio.timeout(QUICK_WAIT_SEC):
+            verdict = json.loads(await ollama.ask(client, model, messages, format=QUICK_SCHEMA, max_tokens=QUICK_TOKENS))
+        return [name for name in QUICK_ISSUES if verdict[name] is True]
+    except Exception as e:
+        log(f"[거짓말 검사] 실패해 건너뜁니다: {e!r}")
+        return []

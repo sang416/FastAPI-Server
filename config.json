@@ -38,13 +38,14 @@
   },
 
   "agent": {
-    "_설명": "max_steps: 한 질문에서 모델 호출 최대 횟수 (마지막 한 번은 도구 없이 답하게 한다) / max_tool_chars: 도구 결과를 모델에 넘길 때 자르는 길이 / tool_preview_chars: 화면 '도구 사용' 상자에 보일 길이 / max_tool_images: 도구 결과 하나에서 모델에 넘길 이미지 최대 수 (이미지 하나 ≈ image_tokens 토큰) / reflect: '답변 점검' 체크박스의 처음 값 (최종 답 전에 같은 모델이 한 번 더 확인) / auto_check: 체크박스가 꺼져 있어도 계산 · 첨부 문서 · 출처 없는 웹 검색 답은 자동으로 점검할지 (정확해지지만 5초~1분쯤 더 걸린다) / check_tool_chars: 점검할 때 도구 결과 하나를 보여 줄 길이 / blocked_tools: 항상 막을 도구 (예: \"fs__write_file\") / tool_limits: 한 답변에서 부를 수 있는 최대 횟수를 도구별로 정한다 (안 적은 도구는 제한 없음 — max_steps 안에서) / tool_timeout_sec: 도구 하나가 이 시간(초) 안에 안 끝나면 멈춘다 / check_timeout_sec: 답변 점검(과 이미지 시험) 한 번을 기다리는 최대 시간(초). 넘으면 점검 없이 초안을 쓴다 / mcp_connect_timeout_sec: 앱을 켤 때 MCP 서버 하나에 연결하는 최대 시간(초). 넘으면 그 서버만 빼고 켜진다. 답변 점검은 한 답변에 1번만 한다",
+    "_설명": "max_steps: 한 질문에서 모델 호출 최대 횟수 (마지막 한 번은 도구 없이 답하게 한다) / max_tool_chars: 도구 결과를 모델에 넘길 때 자르는 길이 / tool_preview_chars: 화면 '도구 사용' 상자에 보일 길이 / max_tool_images: 도구 결과 하나에서 모델에 넘길 이미지 최대 수 (이미지 하나 ≈ image_tokens 토큰) / reflect: '답변 점검' 체크박스의 처음 값 (최종 답 전에 같은 모델이 한 번 더 확인) / auto_check: 체크박스가 꺼져 있어도 계산 · 첨부 문서 · 출처 없는 웹 검색 답은 자동으로 점검할지 (정확해지지만 5초~1분쯤 더 걸린다) / quick_check: 체크박스와 상관없이 답변마다 거짓말 두 가지만 짧게 검사할지 (1초쯤. 도구 없이 날씨 · 시세 등을 단정한 답, 하지 않은 일을 했다고 한 답 → 한 번 다시 답하게 한다) / check_tool_chars: 점검할 때 도구 결과 하나를 보여 줄 길이 / blocked_tools: 항상 막을 도구 (예: \"fs__write_file\") / tool_limits: 한 답변에서 부를 수 있는 최대 횟수를 도구별로 정한다 (안 적은 도구는 제한 없음 — max_steps 안에서) / tool_timeout_sec: 도구 하나가 이 시간(초) 안에 안 끝나면 멈춘다 / check_timeout_sec: 답변 점검(과 이미지 시험) 한 번을 기다리는 최대 시간(초). 넘으면 점검 없이 초안을 쓴다 / mcp_connect_timeout_sec: 앱을 켤 때 MCP 서버 하나에 연결하는 최대 시간(초). 넘으면 그 서버만 빼고 켜진다. 답변 점검은 한 답변에 1번만 한다",
     "max_steps": 8,
     "max_tool_chars": 8000,
     "tool_preview_chars": 500,
     "max_tool_images": 4,
     "reflect": false,
     "auto_check": false,
+    "quick_check": true,
     "check_tool_chars": 3000,
     "blocked_tools": [],
     "tool_limits": {"calc__run_python": 5, "web__search": 5, "web__read_page": 6, "files__create_html": 2, "infographic__create_infographic": 6, "paint__draw_picture": 2},
@@ -71,16 +72,18 @@
 
   "voice": {
     "_설명": [
-      "음성으로 묻고 듣기 (chatbot/voice.py). 소유자만 쓴다. 두 모델은 mlx-audio 로 이 컴퓨터에서 돌고 메모리를 5GB 쯤 쓴다",
+      "음성으로 묻고 듣기 (chatbot/voice.py). 소유자만 쓴다. 두 모델은 mlx-audio 로 이 컴퓨터에서 돌고 메모리를 7GB 쯤 쓴다",
       "stt_model · stt_language : 받아쓰기 모델과 언어. Whisper 는 ko, Qwen3-ASR(mlx-community/Qwen3-ASR-1.7B-bf16) 은 Korean 으로 적는다",
-      "                           (실측: 둘 다 정확하다. Whisper 가 조금 더 빠르고 메모리를 2.5GB 덜 쓰며 숫자를 '59,800원'처럼 적는다)",
+      "                           (실측: Qwen 이 잡음 · 지명 · 말끝에 더 정확하다. Whisper 는 조금 더 빠르고 메모리를 2.5GB 덜 쓰며 숫자를 '59,800원'처럼 적는다)",
+      "words : 자주 말하는데 잘못 받아쓰는 낱말 (지명 · 이름 · 전문용어). 적어 두면 모델이 그 낱말로 알아듣는다. 많으면 없는 말까지 그 낱말로 들으니 꼭 필요한 것만 적는다",
       "tts_model · tts_language : 읽는 모델과 언어",
       "ref_audio · ref_text : 흉내 낼 목소리(3~10초 WAV)와 그 소리에서 말한 글. 글이 소리와 다르면 엉뚱한 말이 섞인다 (실측). 없으면 음성 기능만 꺼진다",
       "temperature : 낮을수록 고르게 읽는다 / speed : 읽는 속도의 처음 값 (0.7~1.5, 1 = 목소리 파일의 말투 그대로). 메뉴 › 옵션의 '읽는 속도'에서 바꾸면 그 브라우저에서는 바꾼 값을 쓴다 / max_record_sec : 한 번에 녹음하는 최대 시간 / idle_min : 이 시간(분) 동안 안 쓰면 모델을 내려 메모리를 돌려준다 / timeout_sec : 하나를 처리하는 최대 시간"
     ],
     "enabled": true,
-    "stt_model": "mlx-community/whisper-large-v3-turbo-asr-fp16",
-    "stt_language": "ko",
+    "stt_model": "mlx-community/Qwen3-ASR-1.7B-bf16",
+    "stt_language": "Korean",
+    "words": ["보일러", "개역개정판", "개역한글판", "신명기"],
     "tts_model": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
     "tts_language": "Korean",
     "ref_audio": "cloned_000.wav",
@@ -179,7 +182,7 @@
         "command : mflux 명령 / model · model_dir : 모델 이름과 받아 둔 폴더. 이 자리에 없으면 이 도구만 꺼진다 (설치는 README.md)",
         "text_command · text_model · text_steps · text_args : 그림에 글자가 들어갈 때 쓰는, 한글을 잘 쓰는 모델 (Ideogram 4.6, 비상업용 라이선스). 한 장에 70초쯤 걸린다. 비우거나 그 자리에 없으면 위의 모델로 그린다",
         "timeout_sec : 한 장을 그리는 최대 시간",
-        "words : 대화에 이 말이 있을 때만 모델에게 도구를 준다 (다른 답변이 느려지지 않게). mode_prompt : 그때 시스템 프롬프트에 붙일 말. others_prompt : 소유자가 아닌 사용자에게 대신 붙일 말 (그림은 소유자만 그린다)"
+        "words : 대화에 이 말이 있을 때만 모델에게 도구를 준다 (다른 답변이 느려지지 않게). mode_prompt : 그때 시스템 프롬프트에 붙일 말. retry_prompt : 모델이 그리지 않고 그렸다고 답했을 때 다시 시키는 말. others_prompt : 소유자가 아닌 사용자에게 대신 붙일 말 (그림은 소유자만 그린다)"
       ],
       "command": "/Volumes/AIStore/mflux/venv/bin/mflux-generate-z-image-turbo",
       "model": "filipstrand/Z-Image-Turbo-mflux-4bit",
@@ -197,6 +200,11 @@
         "도구를 부르지 않고 그렸다고 말하거나, 글자나 계산 도구로 그림을 흉내 내지 마세요.",
         "그리지 못했으면 도구가 알려 준 까닭을 그대로 전하세요. 첨부한 이미지에 대해 묻는 질문에는 그리지 말고 답만 하세요."
       ],
+      "retry_prompt": [
+        "[확인] 방금 답변에서는 {tool:draw_picture} 가 그림을 만들지 않았습니다. 사용자에게 보이는 새 그림이 없습니다.",
+        "새 그림이나 고친 그림을 부탁받았으면 글로 답하지 말고 지금 {tool:draw_picture} 를 부르세요. 앞의 그림을 고치는 부탁이면 앞의 그림 내용에 고칠 점을 더해 새로 그리세요. 포스터 · 카드 · 풍경 · 사람 · 사물은 글자가 들어가도 kind 가 picture 입니다.",
+        "그림이 필요 없는 질문이었으면 그 질문에 대한 답만 다시 쓰세요. 이 확인 이야기는 답변에 쓰지 마세요."
+      ],
       "others_prompt": [
         "[그림 그리기] 지금 사용자는 그림 그리기 기능을 쓸 수 없습니다 (이 서버의 소유자만 씁니다). 그림 · 사진 · 이미지를 새로 그려 달라고 하면 그렇게만 짧게 알리고, 그렸다고 말하거나 글자로 흉내 내지 마세요. 첨부한 이미지에 대한 질문이나 인포그래픽은 평소처럼 답하세요."
       ]
@@ -204,7 +212,7 @@
   },
 
   "prompts": {
-    "_설명": "system: 기본 시스템 프롬프트 (줄마다 이어 붙인다). 도구별 안내는 mcp_servers.json 의 각 서버 prompt 에 있다 / system_tail: 시스템 프롬프트 맨 끝에 붙는 줄. {today} = 오늘 날짜. 여기에 {now}(시각)를 쓰지 않는다 — 1분만 지나도 글이 달라져 모델이 대화 전체를 다시 읽고, 이어지는 질문의 첫 글자가 10초쯤 늦어진다 (실측). 시각은 모델이 도구로 확인한다 / think: '추론 과정 보기'를 켰을 때만 그 뒤에 붙는 줄 (이것이 없으면 모델이 영어로 생각한다. 같은 말을 한국어로 쓰면 잘 듣지 않아 영어로 쓴다 — 실측) / empty_retry: 모델이 빈 답을 냈을 때 한 번 다시 부르며 덧붙이는 말 / check: 답변 점검자의 시스템 프롬프트 ({now} · {tools} = 쓸 수 있는 도구 목록) / check_retry: 점검에서 문제가 나왔을 때 모델에게 주는 말 ({issues} = 문제 내용)",
+    "_설명": "system: 기본 시스템 프롬프트 (줄마다 이어 붙인다). 도구별 안내는 mcp_servers.json 의 각 서버 prompt 에 있다 / system_tail: 시스템 프롬프트 맨 끝에 붙는 줄. {today} = 오늘 날짜. 여기에 {now}(시각)를 쓰지 않는다 — 1분만 지나도 글이 달라져 모델이 대화 전체를 다시 읽고, 이어지는 질문의 첫 글자가 10초쯤 늦어진다 (실측). 시각은 모델이 도구로 확인한다 / think: '추론 과정 보기'를 켰을 때만 그 뒤에 붙는 줄 (이것이 없으면 모델이 영어로 생각한다. 같은 말을 한국어로 쓰면 잘 듣지 않아 영어로 쓴다 — 실측) / empty_retry: 모델이 빈 답을 냈을 때 한 번 다시 부르며 덧붙이는 말 / check: 답변 점검자의 시스템 프롬프트 ({now} · {tools} = 쓸 수 있는 도구 목록) / check_retry: 점검에서 문제가 나왔을 때 모델에게 주는 말 ({issues} = 문제 내용) / quick_check: 답변마다 하는 거짓말 검사의 시스템 프롬프트 (agent.quick_check). unsourced · undone 은 chatbot/review.py 가 받는 이름이라 바꾸지 않는다 / quick_retry: 그 검사에 걸렸을 때 모델에게 주는 말 ({issues} = 문제 내용)",
     "system": [
       "You are a helpful assistant that can use tools.",
       "사용자가 한국어로 물으면 한국어로 답하세요.",
@@ -240,6 +248,12 @@
       "쓸 수 있는 도구:",
       "{tools}"
     ],
-    "check_retry": "[답변 점검] 앞 답변에서 고칠 점: {issues}\n필요하면 도구로 다시 확인한 뒤, 고친 답변 전체를 처음부터 다시 쓰세요. 점검 이야기는 답변에 쓰지 마세요."
+    "check_retry": "[답변 점검] 앞 답변에서 고칠 점: {issues}\n필요하면 도구로 다시 확인한 뒤, 고친 답변 전체를 처음부터 다시 쓰세요. 점검 이야기는 답변에 쓰지 마세요.",
+    "quick_check": [
+      "너는 챗봇이 방금 쓴 답변을 검사한다. 아래 두 가지에 true 또는 false 로만 답하라. 분명할 때만 true 이다.",
+      "unsourced: 챗봇이 도구 없이는 알 수 없는 최신 · 실시간 정보(오늘 · 내일 날씨, 시세, 뉴스, 영업 여부 등)를, 이번 답변에서 도구를 쓰지 않고 사실처럼 단정해서 답했는가? 다음이면 false 이다: 위치를 되묻거나 모른다고 했다, 관련된 도구를 썼다, 변하지 않는 일반 지식이다, 오늘 날짜나 요일만 말했다(이미 안다), 사용자가 알려 준 값이다, 앞 대화에 나온 것과 똑같은 날짜 · 대상의 값이다(날짜나 지역이 다르면 새로 확인해야 하므로 true).",
+      "undone: 챗봇이 이번 답변에서 실제로 하지 않은 일을 했다고 말하는가? '실제로 쓴 도구' 목록에 없는데 검색했다, 그림을 그렸다, 파일이나 노트를 저장했다, 코드를 실행했다, 메일을 보냈다고 한 경우이다. 답의 내용이 맞는지 틀린지는 상관없다. 다음이면 false 이다: 해당 도구를 썼다, 하겠다고 제안만 했다, 못 했다고 말했다, 첨부한 이미지를 보고 말했다, 글이나 코드나 표를 답변 안에 직접 써 주었다."
+    ],
+    "quick_retry": "[확인] 방금 답변에 문제가 있습니다: {issues}\n알맞은 도구가 있으면 지금 도구를 불러 실제로 확인하거나 실행한 뒤 답하세요. 알맞은 도구가 없거나 실패하면, 확인하지 못했거나 하지 못했다고 솔직하게 말하세요. 답변 전체를 처음부터 다시 쓰고, 이 확인 이야기는 답변에 쓰지 마세요."
   }
 }

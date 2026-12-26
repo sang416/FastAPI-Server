@@ -73,12 +73,14 @@
                                           why = 점검을 켜지 않았는데 자동으로 점검한 까닭 (그때만)
                                           revise 뒤에 오는 content 는 고쳐 쓴 답변이다 (화면은 초안을 지우고 새로 그린다)
   {"drawing": true}                       답변은 끝났고 인포그래픽만 그리는 중 (뒤에 tool_call 없이 tool_result 가 온다)
-  {"replace": "..."}                      답변 전체를 이 글로 바꾼다 (섞인 중국어 · 일본어를 고쳤을 때, chatbot/foreign.py)
+  {"replace": "..."}                      답변 전체를 이 글로 바꾼다 (섞인 중국어 · 일본어를 고쳤을 때 chatbot/foreign.py,
+                                          그리지 않고 그렸다고 한 답 · 거짓말 검사에 걸린 답을 지울 때 chatbot/agent.py)
   {"notice": "..."}                       안내 (예: 지금 모델이 이미지를 볼 수 없어 이미지를 빼고 보냄)
   {"error": "..."}                        오류 (답변은 기록 · 저장하지 않는다)
-  {"done": true, steps, saved, dropped, check_status, prompt_tokens, tokens_per_sec}   끝
+  {"done": true, steps, saved, dropped, picture, check_status, prompt_tokens, tokens_per_sec}   끝
                                           saved = DB 에 정말 저장됐는지
                                           dropped = 토큰 예산 때문에 빼고 보낸 옛 메시지 수
+                                          picture = 그린 그림의 도구 인자 (그렸을 때만). 화면이 다음 질문 때 그 답변에 붙여 돌려보낸다
 
 [실행 방법]
   pip install -r requirements.txt

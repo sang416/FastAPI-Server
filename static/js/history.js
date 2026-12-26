@@ -3,7 +3,7 @@
    ---------------------------------------------------------------------
    GET /api/history?before=시각  { pinned, sessions: [{id, title, updated_at}], more }   title = 첫 질문의 앞부분
                                  pinned = 고정한 대화 (모양은 sessions 와 같다. 첫 쪽에만 온다) → 목록 위에 늘 보인다
-   GET /api/history/{id}         { messages: [{role, content, images}] }         images = 붙였던 이미지 수
+   GET /api/history/{id}         { messages: [{role, content, images, downloads, picture}] }   images = 붙였던 이미지 수
    고정 · 공유 · 삭제 메뉴는 history_menu.js
    연 대화는 이어서 질문할 수 있다 (같은 대화 id 로 저장된다).
    ===================================================================== */
@@ -189,7 +189,7 @@ async function openConversation(id) {
   }
   if (turn !== openTurn) return;                 // 그새 다른 대화를 골랐거나 질문을 보냈다
   if (controller && !confirm("답변을 만드는 중입니다. 멈추고 이 대화를 열까요?")) return;
-  switchConversation(id, messages.map(({ role, content }) => ({ role, content })));   // app.js
+  switchConversation(id, messages.map(({ role, content, picture }) => ({ role, content, picture })));   // app.js
   list.replaceChildren();
   messages.forEach(showSavedMessage);
   scrollDown();

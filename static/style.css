@@ -327,7 +327,7 @@ textarea:focus { outline: 2px solid var(--primary-light); border-color: transpar
 #attach:hover { border-color: var(--primary-light); }
 #send:disabled, #attach:disabled, #mic:disabled { opacity: .45; cursor: default; }
 
-/* 마이크 : 평소 = 마이크, 녹음 중 = 빨간 네모, 받아쓰는 중 = 흐리게, 읽는 중 = 남보라 네모 (js/voice.js 의 setMic) */
+/* 마이크 : 평소 = 마이크, 준비 중 = 흐리게, 녹음 중 = 빨간 네모, 받아쓰는 중 = 흐리게, 읽는 중 = 남보라 네모 (js/voice.js 의 setMic) */
 #mic { flex: none; display: grid; place-items: center; width: 52px; background: #fff; color: var(--primary); border: 1px solid var(--border-strong); }
 #mic:hover { border-color: var(--primary-light); }
 #mic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

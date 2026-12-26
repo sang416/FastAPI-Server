@@ -6,6 +6,7 @@
     ② 도구 요청이 있으면 → 실행하고 결과를 대화에 붙여 ①로
     ③ 도구 요청이 없으면 → 그 글이 답변 초안
          비어 있으면 '이어서 답하라'를 붙여 한 번만 ①로
+         거짓말 검사에 걸리면 (도구 없이 단정 · 안 한 일을 했다고 함) 그 답을 지우고 한 번만 ①로 (review.quick_check)
          웹에서 찾은 번호([3])를 썼으면 그 출처 목록을 끝에 붙인다 (sources.py)
          점검에서 고칠 점이 나오면 그 내용을 붙여 한 번만 ①로
          아니면 DB 에 저장하고 끝
@@ -25,6 +26,9 @@
 
   그림 그리기 : 대화에 '그림' · '그려' 같은 말(tools.paint.words)이 있을 때만 이미지 생성 도구(paint__draw_picture)와
   안내(mode_prompt)를 준다. 소유자만 쓴다 — 다른 사용자에게는 쓸 수 없다는 안내(others_prompt)만 준다. 인포그래픽을 그릴 때는 주지 않는다 (둘을 헷갈리지 않게).
+  대화가 이어지면 모델이 그리지 않고 그렸다고만 답하기도 한다 (실측). 그래서
+    ① 지난 답변에서 그림을 그렸으면 그때의 도구 요청도 대화에 되살려 보낸다 (with_pictures). 글만 보내면 모델이 '그렸습니다'라는 글만 따라 쓴다
+    ② 그래도 그리지 않고 답하면 그 답을 지우고 다시 시킨다 (needs_drawing · retry_prompt). 끝내 그리지 않고 그렸다고 하면 그리지 못했다고 알린다
 
   생각을 억지로 글로 쓰게 하는 프롬프트는 넣지 않았다. gemma4 는 그러면 생각만 쓰고 도구를 안 부르는 일이 잦았다 (실측).
   화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
@@ -46,7 +50,7 @@ from chatbot.log import log
 from chatbot.mcp_hub import hub, parse_args
 from chatbot.ollama import BadReply, OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
-from chatbot.review import auto_check_reason, check_answer, check_enabled
+from chatbot.review import QUICK_ISSUES, auto_check_reason, check_answer, check_enabled, quick_check
 from chatbot.schema import ChatRequest
 from chatbot.sources import Sources
 from chatbot.stream import to_ndjson
@@ -66,6 +70,10 @@ INFO_TOOL = tool_full_name("infographic", "create_infographic")
 PAINT = CONFIG.tools.paint
 PAINT_TOOL = tool_full_name("paint", "draw_picture")
 HTML_TOOL = tool_full_name("files", "create_html")
+PAINT_RETRIES = 2                 # 그리지 않고 그렸다고 답했을 때 다시 시키는 횟수
+ASK_BACK_CHARS = 200              # 물음표로 끝나도 이보다 길면 되묻는 답으로 보지 않는다
+NOT_DRAWN = "그림을 그리지 못했습니다. 이번 답변에서 새로 만들어진 그림이 없습니다. 그릴 내용을 적어 다시 부탁해 주세요."
+NOT_CONFIRMED = "이 답변에는 도구로 확인하지 않은 내용이 있을 수 있습니다. 중요한 내용은 직접 확인해 주세요."
 DRAW_TRIES = 3                    # 모델이 그림 도구를 부를 수 있는 횟수 (넘으면 draw_answer 가 이어받는다)
 BAD_REPLIES = 2                   # Ollama 가 모델의 답을 처리하지 못했을 때 한 질문에서 다시 부르는 횟수
 MAX_AUTO_REFS = 3                 # ③ 에서 한 질문에 미리 읽는 장절 수
@@ -73,6 +81,34 @@ MAX_AUTO_REFS = 3                 # ③ 에서 한 질문에 미리 읽는 장�
 
 def is_picture(download: str) -> bool:
     return download.endswith(".png")
+
+
+# 그리지 않고 그렸다고 한 답을 알아내는 말들
+DRAW_NOW = re.compile(r"그려\s?(?:줘|주|줄|봐|달|라|내)|그려[\s.!~]*$|(?<!to )\b(?:re)?draw\b", re.IGNORECASE)       # 그려 달라는 분명한 부탁
+CHANGE = re.compile(r"그려|그릴|만들|넣|바꿔|바꾸|고쳐|고치|수정|추가|빼|지워|없애|옮겨|게\s*(?:좀\s*)?(?:해|부탁)|다시\s*(?:해|한|부탁)|"
+                    r"\b(?:draw|paint|make|create|generate|add|change|remove)\b", re.IGNORECASE)                    # 그림을 만들거나 고치는 부탁
+END = r"(?:습니다|어요)"
+DRAWN = re.compile(rf"그렸{END}|그려\s?(?:드렸|냈|봤|보았){END}|"
+                   rf"(?:그림|이미지|사진|일러스트|포스터|삽화|카드)(?:이|가|을|를|도)?\s[^.!?\n]{{0,60}}?"
+                   rf"(?:만들(?:었|어\s?(?:드렸|냈|봤|보았))|(?:완성|수정|생성|제작|변경|추가|반영|포함|배치|준비)(?:했|하였|됐|되었|되어\s?있|해\s?드렸)|"
+                   rf"바꿨|바꾸었|고쳤|넣었|들어갔|나왔){END}|"
+                   r"\b(?:I(?:'ve| have)?|has been|is) (?:re)?(?:drawn|drew|painted|created|generated)\b", re.IGNORECASE)
+
+
+def says_drawn(question: str, answer: str) -> bool:
+    """그림을 만들거나 고쳐 달라는 질문에 그렸다고 한 답인지 ('이 그림은 누가 그렸어?' · '고흐가 그렸습니다' 는 아니다)."""
+    return bool(CHANGE.search(question) and DRAWN.search(answer))
+
+
+def with_pictures(messages: list[dict]) -> list[dict]:
+    """지난 답변에서 그림을 그렸으면(picture) 그 앞에 그때의 '도구 요청 + 결과'를 되살린다."""
+    out = []
+    for m in messages:
+        if picture := m.pop("picture", None):
+            out += [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": PAINT_TOOL, "arguments": picture}}]},
+                    {"role": "tool", "tool_name": PAINT_TOOL, "content": "그림을 그렸습니다."}]
+        out.append(m)
+    return out
 
 
 def without_attachments(text: str) -> str:
@@ -112,16 +148,20 @@ class AgentTurn:
         self.must_draw = self.take_drawing_request()            # 인포그래픽을 꼭 그려야 하는지
         self.about_pictures = self.talks_about_pictures()
         self.can_paint = self.about_pictures and user_id == OWNER_ID   # 그림 그리기 도구를 줄지 (소유자만)
+        self.restore_pictures()
         self.timing = timing_conditions(self.req)   # 예상 시간을 어림할 때 쓰는 조건
 
         self.step = 0                               # 몇 번째 모델 호출인지
         self.reply = ModelReply()                   # 가장 최근 모델 호출의 결과
         self.used_tools: list[str] = []             # 부른 도구 이름들 (횟수 제한 · DB 기록용)
         self.downloads: list[str] = []              # 도구가 만든 내려받을 파일 이름들
+        self.picture: dict | None = None            # 이번에 그린 그림의 도구 인자 (다음 질문 때 with_pictures 가 쓴다)
+        self.paint_retries = 0                      # 그리지 않고 그렸다고 해서 다시 시킨 횟수
         self.sources = Sources()                    # 웹에서 찾은 페이지와 출처 번호
         self.dropped = 0                            # 자리가 모자라 빼고 보낸 옛 메시지 수
         self.bad_replies = 0                        # Ollama 가 처리하지 못한 답의 수
         self.retried_empty = False                  # 빈 답 때문에 다시 부른 적이 있는지
+        self.lies: list[list[str]] = []             # 거짓말 검사에서 걸린 것 (검사할 때마다 하나씩. 빈 목록이면 통과)
         self.check: dict | None = None              # 점검 결과 {"status", "issues"} (안 했으면 None)
         self.check_why = ""                         # 자동으로 점검한 까닭 (사용자가 점검을 켰으면 빈 글)
         self.draft = ""                             # 점검에서 고치라고 한 처음 답변 (고친 답이 안 나오면 쓴다)
@@ -167,6 +207,26 @@ class AgentTurn:
                 self.retried_empty = True
                 self.add_user_note(PROMPTS.empty_retry)
                 continue
+            if self.needs_drawing():
+                log("[chat] 그림을 그리지 않고 답해 다시 시킵니다")
+                self.paint_retries += 1
+                yield {"replace": ""}                                 # 그리지 않은 그림 이야기는 지운다
+                self.conversation.append({"role": "assistant", "content": self.reply.content})
+                self.add_user_note(render_prompt(PAINT.retry_prompt, "paint"))
+                continue
+            if self.lies_about_drawing():
+                self.reply.content = NOT_DRAWN
+                yield {"replace": NOT_DRAWN}
+                break
+            if self.needs_quick_check():
+                if lies := await self.find_lies():
+                    if len(self.lies) == 1:
+                        log(f"[chat] 거짓말 검사에 걸려 다시 답하게 합니다: {', '.join(lies)}")
+                        yield {"replace": ""}
+                        self.conversation.append({"role": "assistant", "content": self.reply.content})
+                        self.add_user_note(PROMPTS.quick_retry.replace("{issues}", " ".join(QUICK_ISSUES[name] for name in lies)))
+                        continue
+                    yield {"notice": NOT_CONFIRMED}                   # 다시 답해도 걸리면 답은 두고 알리기만 한다
             if missing := self.sources.missing_list(self.reply.content):     # 점검자도 출처까지 보게 점검 전에 붙인다
                 self.reply.content += missing
                 yield {"content": missing}
@@ -287,6 +347,8 @@ class AgentTurn:
         if any(is_picture(d) for d in result.downloads):         # 다시 그렸으면 새 그림만 남긴다
             self.downloads = [d for d in self.downloads if not is_picture(d)]
         self.downloads += result.downloads
+        if name == PAINT_TOOL and result.downloads:
+            self.picture = parse_args(args)
         return result
 
     # ── 인포그래픽 ────────────────────────────────────────────
@@ -307,6 +369,18 @@ class AgentTurn:
             return False
         asked = " ".join(without_attachments(m.get("content") or "") for m in self.conversation if m.get("role") == "user").lower()
         return any(word in asked for word in PAINT.words)
+
+    def restore_pictures(self) -> None:
+        """지난 답변의 그림 기록을 도구 요청으로 되살린다. 이번에 그림 도구를 주지 않으면 기록만 뗀다."""
+        if not self.can_paint:
+            self.conversation = [{k: v for k, v in m.items() if k != "picture"} for m in self.conversation]
+            return
+        self.conversation = with_pictures(self.conversation)
+        self.turn_start = max(len(self.conversation) - 1, 0)
+
+    @property
+    def question(self) -> str:
+        return without_attachments(self.conversation[self.turn_start].get("content") or "")
 
     @property
     def drawn(self) -> bool:
@@ -395,9 +469,40 @@ class AgentTurn:
             self.conversation.append({"role": "tool", "tool_name": name, "content": result.text})
 
     # ── ③ 초안 확인 ───────────────────────────────────────────
+    def lies_about_drawing(self) -> bool:
+        """그림이 없는데 그렸다고 한 답인지."""
+        return self.can_paint and not self.downloads and says_drawn(self.question, self.reply.content)
+
+    def needs_drawing(self) -> bool:
+        """그림 도구를 부르도록 다시 시킬지.  그렸다고 하는 말은 여러 가지라 다 알아낼 수 없다 (실측)
+        → 분명히 그려 달라고 했는데 도구를 한 번도 부르지 않았으면, 무엇이라고 답했든 한 번은 다시 시킨다 (짧게 되묻는 답은 둔다)."""
+        if self.is_last_step or self.paint_retries >= PAINT_RETRIES or PAINT_TOOL not in self.tool_names():
+            return False
+        if self.lies_about_drawing():
+            return True
+        answer = self.reply.content.strip()
+        asks_back = answer.endswith("?") and len(answer) < ASK_BACK_CHARS
+        return (self.paint_retries == 0 and PAINT_TOOL not in self.used_tools and not self.downloads
+                and bool(DRAW_NOW.search(self.question)) and not asks_back)
+
+    def tool_names(self) -> list[str]:
+        return [t["function"]["name"] for t in self.choose_tools()]
+
     def needs_empty_retry(self) -> bool:
         """gemma4 는 도구 결과를 받은 뒤 가끔 빈 답을 내고 끝난다 → 한 번만 다시 부른다."""
         return not self.reply.content.strip() and not self.retried_empty and not self.is_last_step
+
+    def needs_quick_check(self) -> bool:
+        """거짓말 검사를 할지 : 처음 답과, 걸려서 다시 쓴 답만. 다시 답할 수 없는 마지막 단계에서는 하지 않는다."""
+        return (AGENT.quick_check and bool(PROMPTS.quick_check) and bool(self.reply.content.strip())
+                and not self.is_last_step and not self.check and (not self.lies or (len(self.lies) == 1 and bool(self.lies[0]))))
+
+    async def find_lies(self) -> list[str]:
+        lies = await quick_check(self.client, self.model, self.conversation, self.turn_start, self.reply.content)
+        if self.must_draw:                # 그림은 답이 끝난 뒤에 그리기도 한다 (draw_answer) → 그렸다는 말이 거짓이 아니다
+            lies = [name for name in lies if name != "undone"]
+        self.lies.append(lies)
+        return lies
 
     def needs_check(self) -> bool:
         """점검은 한 질문에 한 번만. 사용자가 켜지 않았으면 틀리기 쉬운 답만 한다."""
@@ -460,13 +565,15 @@ class AgentTurn:
         """DB 에 답변과 함께 저장할 부가 정보."""
         return {"seconds": round(time.monotonic() - self.started, 2), "timing": self.timing,
                 "steps": self.step, "tools": self.used_tools, "dropped": self.dropped, "check": self.check,
-                "downloads": self.downloads,
+                "lies": self.lies, "downloads": self.downloads, "picture": self.picture,
                 "switches": {s: hub.switch_on(s, self.req) for s, c in hub.servers.items() if c.switch}}
 
     def done_event(self, saved: bool) -> dict:
         """마지막 이벤트. Ollama 의 마지막 조각(stats)으로 실제 입력 토큰 수와 초당 토큰 수를 낸다."""
         stats = self.reply.stats
         done = {"done": True, "steps": self.step, "saved": saved, "dropped": self.dropped}
+        if self.picture:
+            done["picture"] = self.picture
         if self.check:
             done["check_status"] = self.check["status"]
         if stats.get("prompt_eval_count"):

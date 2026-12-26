@@ -2,7 +2,7 @@
 음성 모델을 돌리는 자식 프로세스 (chatbot/voice.py 가 켜고 끈다. 직접 부르지 않는다)
 ==================================================================================
 
-모델이 메모리를 5GB 쯤 쓰므로 웹 서버와 나눈다 → 한동안 안 쓰면 프로세스를 끝내 메모리를 모두 돌려주고,
+모델이 메모리를 7GB 쯤 쓰므로 웹 서버와 나눈다 → 한동안 안 쓰면 프로세스를 끝내 메모리를 모두 돌려주고,
 코드를 고쳐 서버가 다시 떠도 모델 때문에 늦어지지 않는다.
 
 주고받는 모양 (표준 입출력) : [머리말 길이 4바이트][소리 길이 4바이트][머리말 JSON][소리 PCM16 모노]
@@ -25,6 +25,9 @@ VOICE = CONFIG.voice
 HEAD = struct.Struct(">II")
 LISTEN_RATE = 16000
 FRAME = LISTEN_RATE // 50          # 소리 크기를 재는 단위 (20ms)
+MARGIN = 50                        # 말소리 앞뒤로 남기는 단위 수 (1초). 첫소리 · 끝소리가 잘리지 않게
+SILENT = 0.001                     # 이보다 작으면 마이크가 꺼진 것과 같다
+MAX_GAIN = 30                      # 작은 소리를 키우는 최대 배수
 CODES_PER_SEC = 12.5               # 음성 모델이 1초에 만드는 토큰 수
 
 
@@ -34,18 +37,29 @@ def pack(header: dict, sound: bytes = b"") -> bytes:
 
 
 def only_speech(sound: np.ndarray) -> np.ndarray | None:
-    """앞뒤의 조용한 곳을 잘라 낸 소리.  말소리가 없으면 None.
+    """앞뒤의 긴 조용한 곳을 자르고, 작은 소리는 키운다.  말소리가 없으면 None.
     받아쓰기 모델은 조용한 녹음이나 잡음에서 '감사합니다' 같은 없는 말을 지어낸다 (실측) → 그런 소리는 아예 넘기지 않는다.
-    말소리는 크기가 계속 바뀌고 잡음은 고르다 → 가장 조용한 곳보다 뚜렷이 큰 곳이 0.2초는 있어야 말소리로 본다."""
+    말소리는 크기가 계속 바뀌고 잡음은 고르다 → 가장 큰 0.2초가 가장 조용한 곳의 2배는 되어야 말소리로 본다.
+    크기만으로 거르지 않는다 : 작게 말하거나 쉬지 않고 짧게 말한 것까지 버리게 된다 (실측)."""
     count = len(sound) // FRAME
-    if count == 0:
+    if count < 10:
         return None
     loud = np.sqrt((sound[:count * FRAME].reshape(count, FRAME) ** 2).mean(axis=1))
-    speech = np.flatnonzero(loud > max(0.005, 3 * np.percentile(loud, 10)))
-    if len(speech) < 10:
+    quiet, top = np.percentile(loud, 10), np.sort(loud)[-10]
+    if top < max(SILENT, 2 * quiet):
         return None
-    margin = 15                                                # 앞뒤로 0.3초는 남긴다 (첫소리 · 끝소리가 잘리지 않게)
-    return sound[max(0, speech[0] - margin) * FRAME:(speech[-1] + 1 + margin) * FRAME]
+    speech = np.flatnonzero(loud > max(1.5 * quiet, min(3 * quiet, top / 4), SILENT / 2))
+    sound = sound[max(0, speech[0] - MARGIN) * FRAME:(speech[-1] + 1 + MARGIN) * FRAME]
+    return sound * float(np.clip(0.9 / np.abs(sound).max(), 1, MAX_GAIN))
+
+
+def only_hints(text: str, words: list[str]) -> bool:
+    """미리 알려 준 낱말(voice.words)만 늘어놓은 글인지.  말이 아닌 소리(자판 · 숨소리)를 들으면 모델이 그 목록을 그대로 읊는다 (실측)."""
+    found = 0
+    for word in sorted(words, key=len, reverse=True):
+        found += text.count(word)
+        text = text.replace(word, "")
+    return found > 1 and not any(c.isalnum() for c in text)
 
 
 def longest(text: str) -> int:
@@ -105,7 +119,8 @@ class Models:
         sound = only_speech(np.frombuffer(pcm, "<i2").astype(np.float32) / 32768)
         if sound is None:
             return {"text": ""}, b""
-        return {"text": self.listener().generate(mx.array(sound), language=VOICE.stt_language).text.strip()}, b""
+        text = self.listener().generate(mx.array(sound), language=VOICE.stt_language, hotwords=VOICE.words).text.strip()
+        return {"text": "" if only_hints(text, VOICE.words) else text}, b""
 
     def speak(self, text: str, speed: float) -> tuple[dict, bytes]:
         model, limit = self.speaker(), longest(text)

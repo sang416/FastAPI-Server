@@ -9,6 +9,7 @@ class Message(BaseModel):
     role: str                          # "user" | "assistant"
     content: str
     images: list[str] | None = None    # base64 이미지 (접두어 없음, Ollama 형식 그대로)
+    picture: dict | None = None        # 이 답변에서 그린 그림의 도구 인자 (서버가 done 이벤트로 준 것을 그대로 돌려받는다)
 
 
 class ChatRequest(BaseModel):

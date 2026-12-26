@@ -177,15 +177,18 @@ class Database:
 
     async def load_session(self, user_id: str, session_id: str) -> list[dict] | None:
         """대화 하나의 질문 · 답변 (오래된 → 최근 순). 없거나 다른 사용자의 대화면 None.
-        images : 질문에 붙였던 이미지 수 (이미지 자체는 저장하지 않는다).  downloads : 답변과 함께 만든 파일 이름들."""
+        images : 질문에 붙였던 이미지 수 (이미지 자체는 저장하지 않는다).  downloads : 답변과 함께 만든 파일 이름들.
+        picture : 그림을 그린 답변이면 그때의 도구 인자 (schema.Message)."""
         rows = await self.pool.fetch(
-            """SELECT m.role, m.content, (m.meta->>'images')::int AS images, m.meta->>'downloads' AS downloads
+            """SELECT m.role, m.content, (m.meta->>'images')::int AS images, m.meta->>'downloads' AS downloads,
+                      m.meta->>'picture' AS picture
                  FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
                 WHERE s.id = $2 AND s.user_id = $1
                 ORDER BY m.id""", user_id, session_id)
         messages = self._messages(rows) or []
         for message, row in zip(messages, rows):
             message["downloads"] = json.loads(row["downloads"] or "[]")
+            message["picture"] = json.loads(row["picture"] or "null")
         return messages or None
 
     # 아래 넷은 바꾼 대화가 없으면(없는 대화 · 다른 사용자의 대화) None 을 돌려준다

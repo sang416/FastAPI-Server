@@ -233,7 +233,8 @@ async function send(text, images = [], docs = [], reader = null) {     // reader
 
     // (3) 답변을 끝까지 받았으면 기록에 남기고, 아니면 방금 질문을 기록에서 뺀다
     //     진행 과정(생각 · 도구 · 점검)은 서버가 한 질문 안에서만 쓰고, 기록에는 최종 답변 글만 남긴다
-    if (view.text && !view.failed) history.push({ role: "assistant", content: view.text });
+    //     그림을 그렸으면 그 기록(picture)도 남긴다 → 없으면 모델이 다음에는 그리지 않고 그렸다고만 한다
+    if (view.text && !view.failed) history.push({ role: "assistant", content: view.text, picture: view.picture });
     else { history.pop(); reader?.stop(); }
     if (!historyView.hidden) loadHistory();      // 펼쳐 둔 대화이력에 방금 대화를 올린다
 
