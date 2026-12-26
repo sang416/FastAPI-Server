@@ -304,7 +304,7 @@ textarea {
   flex: 1;
   min-width: 0;
   height: 52px;
-  padding: 12px;
+  padding: 16px 12px;                        /* 위아래 16 + 글 한 줄 18 + 테두리 2 = 높이 52 → 한 줄이 가운데에 온다 */
   resize: none;
   font-size: 15px;
   font-family: inherit;
