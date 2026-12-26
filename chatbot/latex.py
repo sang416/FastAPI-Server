@@ -1,22 +1,22 @@
-r"""
-답변 수식(LaTeX) 고치기
+r"""답변 수식(LaTeX) 고치기.
 
-  qwen 은 긴 수식을 쓰다가 가끔 없는 명령을 쓴다.  예) \mathbb{F}_p 를 \mathF_p 로
-  → 화면의 KaTeX 가 그 부분을 빨간 글자로 보여 준다.  답이 다 나온 뒤
-    ① 자주 나오는 오타(ALIASES)는 모델 없이 바로 바꾼다.
-       같은 표를 화면 KaTeX 의 macros 로도 보내므로 (/api/config 의 math_macros)
-       답이 흐르는 동안과 이전에 저장된 답변도 제대로 보인다.
-    ② 그래도 KaTeX 가 모르는 명령이 남은 수식만 모델에게 고쳐 달라고 한다 (최대 MAX_FIXES 개).
-       고친 것도 틀리면 원래 수식을 그대로 둔다.
-  있는 명령을 못 쓰는 자리에 쓴 것도 있다.  예) \text{N·s} : KaTeX 는 · 를 수식 전용 명령 \cdotp 로 바꾸는데 \text{…} 안에서는 그릴 수 없다
-  → 답변 글은 그대로 두고, 그 기호들을 글자 안에서도 그리는 규칙(TEXT_SYMBOLS)을 KaTeX 의 macros 로 준다.
-  수식 안의 % 도 바로 고친다.  예) \text{(95.1%)} : LaTeX 에서 % 는 '줄 끝까지 무시' 라는 뜻이라 뒤의 )} 까지 사라져 수식이 깨진다 → \%
-  → 화면(static/js/markdown.js)도 같은 일을 하므로 답이 흐르는 동안과 이전에 저장된 답변도 제대로 보인다.
-  KaTeX 가 아는 명령 목록은 katex_commands.txt (만든 방법은 그 파일 맨 위).
-  그대로 두는 것 : 코드 안, 답변 안에서 \newcommand · \def · \let 으로 직접 만든 명령
+qwen 은 긴 수식을 쓰다가 가끔 없는 명령을 쓴다.  예) \mathbb{F}_p 를 \mathF_p 로
+→ 화면의 KaTeX 가 그 부분을 빨간 글자로 보여 준다.  답이 다 나온 뒤
+  ① 자주 나오는 오타(ALIASES)는 모델 없이 바로 바꾼다.
+     같은 표를 화면 KaTeX 의 macros 로도 보내므로 (/api/config 의 math_macros)
+     답이 흐르는 동안과 이전에 저장된 답변도 제대로 보인다.
+  ② 그래도 KaTeX 가 모르는 명령이 남은 수식만 모델에게 고쳐 달라고 한다 (최대 MAX_FIXES 개).
+     고친 것도 틀리면 원래 수식을 그대로 둔다.
+있는 명령을 못 쓰는 자리에 쓴 것도 있다.  예) \text{N·s} : KaTeX 는 · 를 수식 전용 명령 \cdotp 로 바꾸는데 \text{…} 안에서는 그릴 수 없다
+→ 답변 글은 그대로 두고, 그 기호들을 글자 안에서도 그리는 규칙(TEXT_SYMBOLS)을 KaTeX 의 macros 로 준다.
+수식 안의 % 도 바로 고친다.  예) \text{(95.1%)} : LaTeX 에서 % 는 '줄 끝까지 무시' 라는 뜻이라 뒤의 )} 까지 사라져 수식이 깨진다 → \%
+→ 화면(static/js/markdown.js)도 같은 일을 하므로 답이 흐르는 동안과 이전에 저장된 답변도 제대로 보인다.
+KaTeX 가 아는 명령 목록은 katex_commands.txt (만든 방법은 그 파일 맨 위).
+그대로 두는 것 : 코드 안, 답변 안에서 \newcommand · \def · \let 으로 직접 만든 명령
 """
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from string import ascii_uppercase
 
@@ -43,8 +43,13 @@ OPERATORS = ("rank ord Tor tors tr Tr sgn diag Var Cov Cor Corr argmin argmax so
 
 
 def _aliases() -> dict[str, str]:
-    r"""자주 나오는 오타 → 바른 명령.
-    \mathbbR · \mathcalO 처럼 글꼴 명령의 중괄호를 빠뜨린 것, \mathF 처럼 bb 까지 빠뜨린 것 (수 집합에 쓰는 글자만)."""
+    r"""자주 나오는 오타와 바른 명령을 짝지은 표를 만든다.
+
+    \mathbbR · \mathcalO 처럼 글꼴 명령의 중괄호를 빠뜨린 것, \mathF 처럼 bb 까지 빠뜨린 것 (수 집합에 쓰는 글자만).
+
+    Returns:
+        {오타: 바른 명령}.
+    """
     table = {font + ch: f"\\{font}{{{ch}}}"
              for font in ("mathbb", "mathcal", "mathfrak", "mathscr", "mathbf", "mathrm", "mathsf", "mathit")
              for ch in ascii_uppercase}
@@ -66,17 +71,20 @@ FIX_PROMPT = ("주어진 LaTeX 수식은 KaTeX 로 그려지지 않습니다. �
 
 
 def text_macros() -> dict[str, str]:
-    """TEXT_SYMBOLS 를 글자 안에서도 그리는 규칙. 글자 안에서는 $…$ 로 감싸고, 수식에서는 원래 모양 그대로다."""
+    """TEXT_SYMBOLS 를 글자 안에서도 그리는 KaTeX 규칙을 만든다.
+
+    글자 안에서는 $…$ 로 감싸고, 수식에서는 원래 모양 그대로다.
+    """
     return {"\\" + name: f"\\TextOrMath{{${symbol}$}}{{{symbol}}}" for name, symbol in TEXT_SYMBOLS.items()}
 
 
 def macros() -> dict[str, str]:
-    """화면 KaTeX 의 macros 옵션 ({"\\mathF": "\\mathbb{F}", ...})."""
+    r"""화면 KaTeX 의 macros 옵션을 만든다 ({"\mathF": "\mathbb{F}", ...})."""
     return {"\\" + name: real for name, real in ALIASES.items()} | text_macros()
 
 
 def _math_spans(text: str) -> list[tuple[int, int]]:
-    """코드 밖 수식 본문의 위치들 (구분 기호 $ · \\[ 등은 뺀 안쪽)."""
+    r"""코드 밖 수식 본문의 위치들을 찾는다 (구분 기호 $ · \[ 등은 뺀 안쪽)."""
     masked = CODE.sub(lambda m: "\0" * len(m.group(0)), text)     # 위치는 그대로 두고 코드만 가린다
     spans = []
     for m in MATH.finditer(masked):
@@ -85,8 +93,17 @@ def _math_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _replace_spans(text: str, spans: list[tuple[int, int]], change) -> str:
-    """각 수식 본문을 change(본문) 으로 바꾼 글."""
+def _replace_spans(text: str, spans: list[tuple[int, int]], change: Callable[[str], str]) -> str:
+    """각 수식 본문을 바꾼 글을 만든다.
+
+    Args:
+        text: 원래 글.
+        spans: 수식 본문의 위치들.
+        change: 본문을 받아 바꾼 본문을 돌려주는 함수.
+
+    Returns:
+        수식을 바꾼 글.
+    """
     out, last = [], 0
     for start, end in spans:
         out += [text[last:start], change(text[start:end])]
@@ -99,26 +116,32 @@ def defined_names(text: str) -> set[str]:
 
 
 def unknown_commands(tex: str, defined: frozenset | set = frozenset()) -> list[str]:
-    """KaTeX 가 모르는 명령 이름들 (나온 차례대로, 겹치지 않게)."""
+    """KaTeX 가 모르는 명령 이름들을 찾는다 (나온 차례대로, 겹치지 않게)."""
     names = [m.group(1) for m in COMMAND.finditer(tex) if m.group(1)]
     return list(dict.fromkeys(n for n in names if n not in KNOWN and n not in ALIASES and n not in defined))
 
 
 def fix_aliases(text: str) -> str:
-    """수식 안의 자주 나오는 오타를 바른 명령으로, % 를 \\% 로 바꾼다 (코드 안은 그대로)."""
+    r"""수식 안의 자주 나오는 오타를 바른 명령으로, % 를 \% 로 바꾼다.
+
+    코드 안은 그대로 둔다.
+    """
     def swap(tex: str) -> str:
         return PERCENT.sub(r"\1\\%", COMMAND.sub(lambda m: ALIASES.get(m.group(1) or "", m.group(0)), tex))
     return _replace_spans(text, _math_spans(text), swap)
 
 
 def _usable(fixed: str, tex: str, defined: set[str]) -> bool:
-    """모델이 고친 수식을 믿을 만한지 : 비지 않고, 길이가 크게 바뀌지 않고, 모르는 명령이 없고, 수식 밖으로 넘치지 않는다."""
+    """모델이 고친 수식을 믿을 만한지 확인한다.
+
+    비지 않고, 길이가 크게 바뀌지 않고, 모르는 명령이 없고, 수식 밖으로 넘치지 않아야 한다.
+    """
     return (bool(fixed) and "$" not in fixed and ("\n" not in fixed or "\n" in tex)
             and 0.5 < len(fixed) / max(1, len(tex.strip())) < 2 and not unknown_commands(fixed, defined))
 
 
 def _clean(reply: str) -> str:
-    """모델 답에서 수식 본문만 (``` · $$ · \\[ 로 감싸 보내기도 한다)."""
+    r"""모델 답에서 수식 본문만 꺼낸다 (``` · $$ · \[ 로 감싸 보내기도 한다)."""
     text = reply.strip()
     text = re.sub(r"^```[a-zA-Z]*\n?|\n?```$", "", text).strip()
     for left, right in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
@@ -128,7 +151,16 @@ def _clean(reply: str) -> str:
 
 
 async def fix_math(client: httpx.AsyncClient, model: str, answer: str) -> str:
-    """수식을 고친 답변. 고칠 것이 없으면 그대로."""
+    """답변의 틀린 수식을 고친다.
+
+    Args:
+        client: Ollama 를 부를 HTTP 클라이언트.
+        model: 고쳐 쓸 모델.
+        answer: 답변 전체.
+
+    Returns:
+        수식을 고친 답변. 고칠 것이 없으면 그대로.
+    """
     if "\\" not in answer and "%" not in answer:
         return answer
     answer = fix_aliases(answer)

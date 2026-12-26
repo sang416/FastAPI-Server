@@ -1,5 +1,5 @@
-"""
-성경 본문 DB 의 공용 부분 : 책 이름 · 장절 읽기 · 표 만들기 · 임베딩
+"""성경 본문 DB 의 공용 부분 : 책 이름 · 장절 읽기 · 표 만들기 · 임베딩.
+
 (mcp_servers/bible.py 의 검색 도구와 mcp_servers/bible_load.py 의 적재 스크립트가 함께 쓴다)
 
   표 bible_verses (chatbot DB)
@@ -9,6 +9,7 @@
 """
 
 import re
+from typing import Self
 
 import httpx
 
@@ -50,7 +51,7 @@ def book_name(no: int) -> str:
 
 
 def cite(book: int, chapter: int, verse: int) -> str:
-    """예) 요한복음 3:16"""
+    """장절을 적는다. 예) 요한복음 3:16."""
     return f"{book_name(book)} {chapter}:{verse}"
 
 
@@ -65,13 +66,16 @@ REF_RE = re.compile(
 
 
 class Ref(tuple):
-    """(책, 시작 장, 시작 절, 끝 장, 끝 절).  절이 None 이면 그 장 전체."""
+    """성경 장절 : (책, 시작 장, 시작 절, 끝 장, 끝 절).
+
+    절이 None 이면 그 장 전체다.
+    """
     __slots__ = ()
 
-    def __new__(cls, book, c1, v1, c2, v2):
+    def __new__(cls, book: int, c1: int, v1: int | None, c2: int, v2: int | None) -> Self:
         return super().__new__(cls, (book, c1, v1, c2, v2))
 
-    def __str__(self):
+    def __str__(self) -> str:
         book, c1, v1, c2, v2 = self
         name = book_name(book)
         unit = "편" if book == 19 else "장"         # 시편은 '편'
@@ -83,9 +87,16 @@ class Ref(tuple):
 
 
 def find_refs(text: str, full_names_only: bool = False) -> list[tuple[Ref, tuple[int, int]]]:
-    """글 안의 장절 표기들 → [(Ref, (시작 위치, 끝 위치))].
-    full_names_only : 정식 이름으로 쓴 것만 ('요한복음 3:16' ○, '요 3:16' ×).
-                      줄임말은 일반 낱말과 겹친다 — '약 3:30'(약 3시 30분), '전 3장', '대상 3장' …"""
+    """글 안의 장절 표기들을 찾는다.
+
+    Args:
+        text: 찾을 글.
+        full_names_only: 정식 이름으로 쓴 것만 찾는다 ('요한복음 3:16' ○, '요 3:16' ×).
+            줄임말은 일반 낱말과 겹친다 — '약 3:30'(약 3시 30분), '전 3장', '대상 3장' …
+
+    Returns:
+        [(Ref, (시작 위치, 끝 위치))].
+    """
     found = []
     for m in REF_RE.finditer(text):
         book, c1 = BOOK_NO[m["book"]], int(m["c1"])
@@ -107,7 +118,7 @@ def find_refs(text: str, full_names_only: bool = False) -> list[tuple[Ref, tuple
 
 
 def parse_ref(text: str) -> Ref | None:
-    """글 전체가 장절 하나면 그 Ref."""
+    """장절 하나를 읽는다. 글 전체가 장절 하나가 아니면 None."""
     refs = find_refs(text.strip())
     if len(refs) == 1 and refs[0][1] == (0, len(text.strip())):
         return refs[0][0]
@@ -133,12 +144,21 @@ INDEX_SQL = "CREATE INDEX IF NOT EXISTS bible_verses_embedding_idx ON bible_vers
 
 
 def vector_text(values: list[float]) -> str:
-    """벡터 → PostgreSQL 글자 표기 '[0.1,0.2,…]' (SQL 에서 ::halfvec 로 바꾼다)."""
+    """벡터를 PostgreSQL 글자 표기 '[0.1,0.2,…]' 로 바꾼다 (SQL 에서 ::halfvec 로 바꾼다)."""
     return "[" + ",".join(f"{v:.6g}" for v in values) + "]"
 
 
 async def embed(client: httpx.AsyncClient, texts: list[str], query: bool = False) -> list[list[float]]:
-    """Ollama 로 임베딩을 만든다. 질문(query=True)에는 qwen3-embedding 이 권하는 지시문을 앞에 붙인다."""
+    """Ollama 로 임베딩을 만든다.
+
+    Args:
+        client: Ollama 를 부를 HTTP 클라이언트.
+        texts: 임베딩을 만들 글들.
+        query: 질문이면 True. qwen3-embedding 이 권하는 지시문을 앞에 붙인다.
+
+    Returns:
+        글마다의 벡터.
+    """
     if query:
         texts = [f"Instruct: {BIBLE.query_instruction}\nQuery: {t}" for t in texts]
     r = await client.post(f"{OLLAMA_URL}/api/embed", json={"model": BIBLE.embed_model, "input": texts})

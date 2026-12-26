@@ -103,7 +103,19 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(quick.stop)
 
     async def ask(self, *replies, reflect=False, question="질문", before=(), user="g-1", **request):
-        """replies : 모델이 차례로 낼 응답. 마지막 것은 되풀이된다.  이벤트 목록을 돌려준다."""
+        """질문 하나를 끝까지 돌린다.
+
+        Args:
+            *replies: 모델이 차례로 낼 응답. 마지막 것은 되풀이된다.
+            reflect: 답변 점검을 켤지.
+            question: 질문.
+            before: 질문 앞의 대화.
+            user: 질문한 사용자의 id.
+            **request: 요청에 더 넣을 값.
+
+        Returns:
+            이벤트 목록.
+        """
         self.requests = []
 
         def ollama(request):
@@ -230,6 +242,7 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
 
     def test_expected_time_prefers_same_conditions(self):
         now = {"model": "m", "think": True, "check": False, "attach": False, "switches": ["web"]}
+
         def past(seconds, **other):
             return {"seconds": seconds, "chars": seconds * 10, "timing": {**now, **other}}
         slow = [past(100, check=True)] * 5

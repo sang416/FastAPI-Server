@@ -1,5 +1,6 @@
-"""
-이 컴퓨터의 온도 · 팬 속도 · 소비전력 · 메모리 (Apple Silicon 맥 전용, macmon 사용 : brew install macmon)
+"""이 컴퓨터의 온도 · 팬 속도 · 소비전력 · 메모리 (Apple Silicon 맥 전용).
+
+macmon 으로 읽는다 (brew install macmon).
 
 - 화면이 1초마다 GET /api/thermal 을 부른다 (static/js/thermal.js).
 - macmon 은 보는 사람이 몇 명이든 하나만 실행하고, 아무도 묻지 않으면 IDLE_SEC 초 뒤에 끈다.
@@ -25,12 +26,20 @@ RETRY_SEC = 10        # macmon 이 뜻밖에 끝났을 때 다시 켜기까지 �
 GB = 1024 ** 3
 
 
-def number(value) -> float | None:
+def number(value: object) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def parse(sample: dict) -> tuple[float | None, ...]:
-    """macmon 의 JSON 한 줄 → (CPU 온도, GPU 온도, 팬 속도, 소비전력 W, 사용 메모리 GB, 전체 메모리 GB). 없는 값은 None. 팬이 여럿이면 가장 빠른 것."""
+    """macmon 의 JSON 한 줄을 읽는다.
+
+    Args:
+        sample: macmon 이 낸 값.
+
+    Returns:
+        (CPU 온도, GPU 온도, 팬 속도, 소비전력 W, 사용 메모리 GB, 전체 메모리 GB).
+        없는 값은 None. 팬이 여럿이면 가장 빠른 것.
+    """
     temp = sample.get("temp") or {}
     cpu, gpu = number(temp.get("cpu_temp_avg")), number(temp.get("gpu_temp_avg"))
     speeds = [rpm for fan in sample.get("fans") or [] if (rpm := number(fan.get("rpm"))) is not None]
@@ -42,7 +51,7 @@ def parse(sample: dict) -> tuple[float | None, ...]:
 
 
 class Thermal:
-    def __init__(self):
+    def __init__(self) -> None:
         self.samples: deque = deque(maxlen=WINDOW_SEC * 2)         # (시각, CPU, GPU, 팬, 전력, 사용 메모리, 전체 메모리)
         self.task: asyncio.Task | None = None
         self.asked_at = 0.0
@@ -50,7 +59,10 @@ class Thermal:
         self.installed = True
 
     def read(self) -> dict:
-        """지금 보여 줄 값. 처음 부르면 macmon 을 켜기만 하고 값은 1~2초 뒤부터 나온다."""
+        """지금 보여 줄 값을 돌려준다.
+
+        처음 부르면 macmon 을 켜기만 하고 값은 1~2초 뒤부터 나온다.
+        """
         now = self.asked_at = time.monotonic()
         if self.installed and self.task is None and now >= self.retry_at:
             self.task = asyncio.create_task(self.watch())

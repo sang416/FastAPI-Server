@@ -5,9 +5,11 @@ import base64
 import json
 import shutil
 import time
+from collections.abc import Callable
 from contextlib import AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -16,6 +18,7 @@ from chatbot.agent import INFO_TOOL, AgentTurn
 from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest, Message
+from chatbot.tool_result import ToolOutput
 from chatbot.uploads import save_upload
 from config import CONFIG, user_folder
 
@@ -34,7 +37,10 @@ def load_questions(only: list[str] | None = None, core: bool = False) -> list[di
 
 
 def make_request(q: dict, model: str, think: bool, reflect: bool) -> ChatRequest:
-    """질문 → 화면이 보내는 것과 같은 요청. session_id 가 없으므로 DB 에 저장되지 않는다."""
+    """질문을 화면이 보내는 것과 같은 요청으로 바꾼다.
+
+    session_id 가 없으므로 DB 에 저장되지 않는다.
+    """
     text = q["question"]
     if names := q.get("attach"):
         saved = [save_upload(USER, (FILES / n).read_bytes(), n, Path(n).suffix) for n in names]
@@ -46,11 +52,22 @@ def make_request(q: dict, model: str, think: bool, reflect: bool) -> ChatRequest
 
 
 async def ask_one(client: httpx.AsyncClient, q: dict, req: ChatRequest, pictures: Path) -> dict:
-    """질문 하나의 답과 걸린 시간, 도구 결과. 오류가 나도 예외 대신 error 에 적는다."""
+    """질문 하나를 묻고 답과 걸린 시간, 도구 결과를 받는다.
+
+    Args:
+        client: Ollama 를 부를 HTTP 클라이언트.
+        q: 대표 질문 (questions.json 의 항목).
+        req: 보낼 요청.
+        pictures: 그린 그림을 모아 둘 폴더.
+
+    Returns:
+        답과 측정값. 오류가 나도 예외 대신 error 에 적는다.
+    """
     calls: list[dict] = []
     real_call = hub.call
 
-    async def recorded_call(name, args, *rest, **more):       # 화면 이벤트에는 결과의 앞부분만 있어서 전문을 여기서 적는다
+    async def recorded_call(name: str, args: object, *rest: Any, **more: Any) -> ToolOutput:
+        """화면 이벤트에는 결과의 앞부분만 있어서 전문을 여기서 적는다."""
         result = await real_call(name, args, *rest, **more)
         calls.append({"name": name, "args": args, "error": result.error, "text": result.text})
         return result
@@ -101,8 +118,18 @@ def clean_up() -> None:
         shutil.rmtree(user_folder(base, USER), ignore_errors=True)
 
 
-async def ask_all(questions: list[dict], model: str, think: bool, reflect: bool, pictures: Path, save) -> None:
-    """질문들을 차례로 묻는다. 하나가 끝날 때마다 save(답) 을 부른다."""
+async def ask_all(questions: list[dict], model: str, think: bool, reflect: bool, pictures: Path,
+                  save: Callable[[dict], object]) -> None:
+    """질문들을 차례로 묻는다.
+
+    Args:
+        questions: 대표 질문들.
+        model: 답할 모델.
+        think: 추론을 켤지.
+        reflect: 답변 점검을 켤지.
+        pictures: 그린 그림을 모아 둘 폴더.
+        save: 질문 하나가 끝날 때마다 답을 받는 함수.
+    """
     await db.connect()                                        # 성경 검색에 쓴다
     try:
         async with AsyncExitStack() as stack, httpx.AsyncClient(timeout=ollama.TIMEOUT) as client:

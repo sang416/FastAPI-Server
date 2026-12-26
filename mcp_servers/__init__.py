@@ -1,6 +1,4 @@
-"""
-MCP 도구 서버 모음  (mcp 2.x / MCPServer)
-=========================================
+"""MCP 도구 서버 모음 (mcp 2.x / MCPServer).
 
 chatbot/mcp_hub.py 가 mcp_servers.json 에 적힌 대로 각 서버를 '자식 프로세스'로 띄우고
 stdio(표준 입출력)로 대화한다.  실행 위치(cwd)가 프로젝트 폴더라서

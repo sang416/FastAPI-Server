@@ -1,4 +1,7 @@
-"""명령 : python -m evals run | grade | report | compare | judge  (쓰는 법은 evals/__init__.py)"""
+"""채점 명령 : python -m evals run | grade | report | compare | judge.
+
+쓰는 법은 evals/__init__.py 에 있다.
+"""
 
 import argparse
 import asyncio
@@ -6,6 +9,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import httpx
@@ -36,7 +40,7 @@ def save(name: str, data: dict) -> None:
     file_of(name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-async def run(args) -> None:
+async def run(args: argparse.Namespace) -> None:
     if file_of(args.name).exists() and not args.force:
         raise SystemExit(f"'{args.name}' 결과가 이미 있습니다. 다른 이름을 쓰거나 --force 를 붙이세요.")
     questions = load_questions(args.only.split(",") if args.only else None, args.core)
@@ -51,7 +55,7 @@ async def run(args) -> None:
         await grade_all(args)
 
 
-async def grade_all(args) -> None:
+async def grade_all(args: argparse.Namespace) -> None:
     data = load(args.name)
     questions = {q["id"]: q for q in load_questions()}
     chosen = set(args.only.split(",")) if args.only and data["results"] else None      # 고른 질문만 다시 채점하고 나머지 점수는 둔다
@@ -75,8 +79,8 @@ async def grade_all(args) -> None:
     report(args)
 
 
-async def test_judge(args) -> None:
-    """채점 모델이 사람이 붙인 정답과 얼마나 같게 판단하는지 (judge_cases.json)."""
+async def test_judge(args: argparse.Namespace) -> None:
+    """채점 모델이 사람이 붙인 정답과 얼마나 같게 판단하는지 시험한다 (judge_cases.json)."""
     cases = json.loads((RESULTS.parent / "judge_cases.json").read_text(encoding="utf-8"))["cases"]
     marks: dict[str, list[bool]] = {}
     started = time.monotonic()
@@ -99,12 +103,15 @@ def percent(value: float | None) -> str:
     return "  -" if value is None else f"{100 * value:3.0f}"
 
 
-def report(args) -> None:
+def report(args: argparse.Namespace) -> None:
     data = load(args.name)
     if not data["results"]:
         raise SystemExit("아직 채점하지 않았습니다.")
     s = summary(data["results"])
-    line = lambda keys, values: " · ".join(f"{k} {percent(values[k]).strip()}" for k in keys)
+
+    def line(keys: Iterable[str], values: dict) -> str:
+        return " · ".join(f"{k} {percent(values[k]).strip()}" for k in keys)
+
     print(f"\n═══ {args.name}  ({data['model']}, 질문 {len(data['results'])}개, 채점 {data['judge']}) ═══")
     print(f"총점 {s['total']:.1f}")
     print(f"  정확도 {percent(s['groups']['정확도'])}  (비중 {WEIGHTS['정확도']})  {line(ACCURACY, s['items'])}")
@@ -123,7 +130,7 @@ def report(args) -> None:
             print(f"         - {w}")
 
 
-def compare(args) -> None:
+def compare(args: argparse.Namespace) -> None:
     before, after = load(args.before), load(args.after)
     if before["judge"] != after["judge"]:
         print(f"주의: 채점 모델이 다릅니다 ({before['judge']} · {after['judge']}). 같은 모델로 다시 채점한 뒤 비교하세요.")

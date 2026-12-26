@@ -1,6 +1,4 @@
-"""
-MCP 서버 'infographic' : 요청한 내용을 PNG 인포그래픽 한 장으로 그린다
-====================================================================
+"""MCP 서버 'infographic' : 요청한 내용을 PNG 인포그래픽 한 장으로 그린다.
 
 도구
   create_infographic(title, sections, subtitle, theme, note)
@@ -24,7 +22,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp_types import TextContent
+from mcp_types import ResourceLink, TextContent
 from PIL import Image, ImageChops
 from pydantic import BeforeValidator
 
@@ -54,13 +52,22 @@ def find_chrome() -> str | None:
 
 # ── ② 성경 본문 ───────────────────────────────────────────────
 def bible_sources(spec: Spec) -> list[tuple[Any, tuple]]:
-    """source 가 성경 장절인 칸들 → [(칸, 장절)].  장 전체('시편 23편')는 길어서 장절만 적는다."""
+    """source 가 성경 장절인 칸들을 찾는다.
+
+    장 전체('시편 23편')는 길어서 장절만 적는다.
+
+    Args:
+        spec: 그림의 내용.
+
+    Returns:
+        [(칸, 장절)].
+    """
     cells = [cell for s in spec.sections for cell in (s, *s.items)]
     return [(cell, ref) for cell in cells if cell.source and (ref := parse_ref(cell.source)) and ref[2] is not None]
 
 
 def verses_text(texts: list[str]) -> str:
-    """앞에서부터 몇 절만. 뒤를 줄였으면 … 을 붙인다 (절 가운데에서 자르지 않는다)."""
+    """앞에서부터 몇 절만 잇는다. 뒤를 줄였으면 … 을 붙인다 (절 가운데에서 자르지 않는다)."""
     count = 1
     while count < min(len(texts), MAX_VERSES) and len(" ".join(texts[:count + 1])) <= VERSE_CHARS:
         count += 1
@@ -68,7 +75,18 @@ def verses_text(texts: list[str]) -> str:
 
 
 async def fill_verses(spec: Spec, skip_broken: bool = False) -> bool:
-    """성경 장절 옆에 본문을 채운다.  돌려주는 값 : 본문을 넣었는지."""
+    """성경 장절 옆에 본문을 채운다.
+
+    Args:
+        spec: 그림의 내용. 본문을 여기에 바로 적는다.
+        skip_broken: 성경에 없는 장절이면 오류 대신 출처를 지운다.
+
+    Returns:
+        본문을 넣었는지.
+
+    Raises:
+        ToolError: 성경에 없는 장절일 때.
+    """
     cells = bible_sources(spec)
     if not cells:
         return False
@@ -96,7 +114,7 @@ async def fill_verses(spec: Spec, skip_broken: bool = False) -> bool:
 
 # ── ③ 찍기 ────────────────────────────────────────────────────
 async def screenshot(page: str) -> bytes:
-    """HTML → 아래쪽 빈 곳을 잘라 낸 PNG."""
+    """HTML 을 찍어, 아래쪽 빈 곳을 잘라 낸 PNG 로 만든다."""
     chrome = find_chrome()
     if not chrome:
         raise ToolError("그림을 찍을 Chrome 이 서버에 없습니다.")
@@ -125,7 +143,7 @@ async def screenshot(page: str) -> bytes:
         return await asyncio.to_thread(trim, shot.read_bytes())
 
 
-class TooTall(ToolError):
+class TooTallError(ToolError):
     """그림이 max_height 보다 길다."""
 
 
@@ -134,7 +152,7 @@ def trim(png: bytes) -> bytes:
     box = ImageChops.difference(image, Image.new("RGB", image.size, BACKGROUND)).getbbox()
     bottom = (box[3] if box else 0) + MARGIN * SCALE
     if bottom > INFO.max_height * SCALE:
-        raise TooTall("내용이 길어 한 장에 들어가지 않습니다. 블록과 항목 수를 줄이고 글을 짧게 해서 다시 부르세요.")
+        raise TooTallError("내용이 길어 한 장에 들어가지 않습니다. 블록과 항목 수를 줄이고 글을 짧게 해서 다시 부르세요.")
     out = io.BytesIO()
     image.crop((0, 0, image.width, bottom)).save(out, format="PNG", optimize=True)
     return out.getvalue()
@@ -145,7 +163,7 @@ async def fit_picture(spec: Spec, footer: str, skip_broken: bool) -> bytes:
     while True:
         try:
             return await screenshot(render(spec, footer))
-        except TooTall:
+        except TooTallError:
             if not skip_broken or len(spec.sections) == 1:
                 raise
             spec._dropped.append(f"{len(spec.sections)}번째 블록: 자리가 모자람")
@@ -154,13 +172,13 @@ async def fit_picture(spec: Spec, footer: str, skip_broken: bool) -> bytes:
 
 @mcp.tool(structured_output=False)
 async def create_infographic(title: str, sections: Annotated[list[dict[str, Any]], BeforeValidator(parse_sections)], ctx: Context,
-                             subtitle: str = "", theme: str = "navy", note: str = "", skip_broken: bool = False):
-    """내용을 PNG 인포그래픽 한 장으로 그려 사용자가 내려받을 수 있게 한다. 자리 · 색 · 그래프는 서버가 그리니 내용만 보낸다.
+                             subtitle: str = "", theme: str = "navy", note: str = "",
+                             skip_broken: bool = False) -> list[TextContent | ResourceLink]:
+    """내용을 PNG 인포그래픽 한 장으로 그려 사용자가 내려받을 수 있게 한다.
 
-    title : 짧은 제목.  subtitle : 한 줄 설명.  theme : navy | teal | purple | green | red | orange.  note : 맨 아래 작은 글 (예: "연도는 추정")
-    sections : 위에서 아래로 놓을 블록 3~6개. 주제에 맞는 종류를 골라 섞는다. 블록마다 type 을 적고, heading(소제목)과 text(설명 한 줄)를 붙일 수 있다.
+    자리 · 색 · 그래프는 서버가 그리니 내용만 보낸다.
 
-    items 를 쓰는 종류 (항목마다 필요한 칸만 : title, text, label, icon(이모지), points(짧은 글 목록), latex, plot, source)
+    sections 의 블록 가운데 items 를 쓰는 종류 (항목마다 필요한 칸만 : title, text, label, icon(이모지), points(짧은 글 목록), latex, plot, source)
       timeline  시간 순서          {"type":"timeline","items":[{"label":"1950년","title":"튜링 테스트","text":"..."}]}
       steps     차례 · 처리 흐름    items 의 순서대로 화살표로 잇는다
       cycle     되풀이되는 순환     items 3~6개, text 는 30자 안팎
@@ -181,7 +199,15 @@ async def create_infographic(title: str, sections: Annotated[list[dict[str, Any]
     - 글은 자연스러운 한국어로 짧게: title 15자, text 50자 안팎. 뜻 모를 외국어 단어를 섞지 않는다. 글 안의 수식은 $...$, 강조는 **...**.
     - 성경 구절은 source 에 '요한복음 3:16' 처럼 장절만 적는다. 본문은 서버가 개역한글로 채운다. 성경 이야기를 그릴 때는 항목마다 source 를 단다. 구절처럼 보이는 글을 지어 쓰지 않는다.
     - 확인한 사실만 넣는다. 모르는 수치 · 연도를 지어내지 않는다.
-    - skip_broken : 비워 둔다 (다시 그릴 때 서버가 쓴다)."""
+
+    Args:
+        title: 짧은 제목.
+        sections: 위에서 아래로 놓을 블록 3~6개. 주제에 맞는 종류를 골라 섞는다. 블록마다 type 을 적고, heading(소제목)과 text(설명 한 줄)를 붙일 수 있다.
+        subtitle: 한 줄 설명.
+        theme: navy | teal | purple | green | red | orange.
+        note: 맨 아래 작은 글 (예: "연도는 추정").
+        skip_broken: 비워 둔다 (다시 그릴 때 서버가 쓴다).
+    """
     user_id = caller_id(ctx)
     try:
         spec = read_spec(skip_broken, title=" ".join(title.split())[:80], subtitle=subtitle, theme=theme, note=note, sections=sections)

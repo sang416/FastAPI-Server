@@ -1,5 +1,4 @@
-"""
-MCP 서버 관리 : 연결 · 켜짐 판단 · 도구 실행
+"""MCP 서버 관리 : 연결 · 켜짐 판단 · 도구 실행.
 
 모델에게 보이는 도구 이름은 '서버__도구' (예: docs__read_document) 이다.
 쓰던 서버가 죽으면 다음에 그 도구를 부를 때 다시 띄우고 한 번 더 부른다 (reconnect).
@@ -27,7 +26,10 @@ CONFIG_ENV_VARS = ("OLLAMA_URL", "MODEL", "DATABASE_URL")
 
 
 def server_params(cfg: McpServerConfig) -> StdioServerParameters:
-    """mcp_servers.json 의 항목 → 실행 방법.  {python} · {base} 를 실제 값으로 바꾼다."""
+    """mcp_servers.json 의 항목을 실행 방법으로 바꾼다.
+
+    {python} · {base} 를 실제 값으로 채운다.
+    """
     def fill(s: str) -> str:
         return s.replace("{python}", sys.executable).replace("{base}", str(BASE_DIR))
 
@@ -39,9 +41,12 @@ def server_params(cfg: McpServerConfig) -> StdioServerParameters:
 
 
 class Connection:
-    """MCP 서버 하나와의 연결. 연결은 연 작업(task)에서만 닫을 수 있어서, 열고 닫는 일을 맡는 작업을 따로 둔다."""
+    """MCP 서버 하나와의 연결.
 
-    def __init__(self, params: StdioServerParameters):
+    연결은 연 작업(task)에서만 닫을 수 있어서, 열고 닫는 일을 맡는 작업을 따로 둔다.
+    """
+
+    def __init__(self, params: StdioServerParameters) -> None:
         self.params = params
         self.client: Client | None = None
         self.tools: list = []                           # 서버가 알려 준 도구 목록
@@ -49,7 +54,13 @@ class Connection:
         self._task: asyncio.Task | None = None
 
     async def open(self, timeout: float) -> None:
-        """연결하고 도구 목록을 받는다. 실패하거나 시간이 넘으면 정리하고(프로세스 종료) 예외를 던진다."""
+        """연결하고 도구 목록을 받는다.
+
+        실패하거나 시간이 넘으면 정리하고(프로세스 종료) 그 예외를 그대로 던진다.
+
+        Args:
+            timeout: 기다리는 시간(초).
+        """
         ready = asyncio.get_running_loop().create_future()
         self._task = asyncio.create_task(self._run(ready))
         try:
@@ -74,7 +85,11 @@ class Connection:
                 ready.set_exception(e)
 
     async def close(self, timeout: float = 10) -> None:
-        """연결을 닫는다. 닫다가 멈춰도 앱을 막지 않게 timeout 초 뒤에는 취소한다."""
+        """연결을 닫는다.
+
+        Args:
+            timeout: 기다리는 시간(초). 닫다가 멈춰도 앱을 막지 않게 그 뒤에는 취소한다.
+        """
         self._stop.set()
         if self.client is None:                         # 아직 연결하는 중
             self._task.cancel()
@@ -85,7 +100,7 @@ class Connection:
 
 
 class McpHub:
-    def __init__(self, servers: dict[str, McpServerConfig]):
+    def __init__(self, servers: dict[str, McpServerConfig]) -> None:
         self.servers = servers                          # 서버 이름 → 설정 (mcp_servers.json 순서)
         self.connections: dict[str, Connection] = {}    # 서버 이름 → 연결
         self.clients: dict[str, Client] = {}            # 서버 이름 → 연결된 클라이언트
@@ -95,10 +110,14 @@ class McpHub:
 
     # ── 연결 ─────────────────────────────────────────────────
     async def connect(self, stack: AsyncExitStack) -> None:
-        """모든 서버에 연결하고 도구 목록을 모은다. 연결은 stack 이 닫힐 때 함께 닫힌다.
+        """모든 서버에 연결하고 도구 목록을 모은다.
 
         MCP 도구 정의(name, description, input_schema)는 JSON Schema 라서
-        Ollama 형식으로 거의 그대로 옮겨 담을 수 있다.  이것이 'MCP 를 붙인다'의 핵심이다."""
+        Ollama 형식으로 거의 그대로 옮겨 담을 수 있다. 이것이 'MCP 를 붙인다'의 핵심이다.
+
+        Args:
+            stack: 이것이 닫힐 때 연결도 함께 닫힌다.
+        """
         stack.push_async_callback(self.disconnect)
         for sname in self.servers:
             try:
@@ -133,7 +152,15 @@ class McpHub:
         self.tools.sort(key=lambda t: order.index(self.routes[t["function"]["name"]][0]))
 
     async def reconnect(self, sname: str, dead: Client) -> bool:
-        """끊긴 서버(dead)를 다시 띄운다. 돌려주는 값 : 이제 쓸 수 있는지. 실패하면 다음에 부를 때 다시 해 본다."""
+        """끊긴 서버를 다시 띄운다. 실패하면 다음에 부를 때 다시 해 본다.
+
+        Args:
+            sname: 서버 이름.
+            dead: 끊긴 연결.
+
+        Returns:
+            이제 쓸 수 있는지.
+        """
         async with self.locks.setdefault(sname, asyncio.Lock()):
             if self.clients.get(sname) is not dead:      # 같은 때에 부른 다른 답변이 이미 다시 연결했다
                 return sname in self.clients
@@ -159,18 +186,24 @@ class McpHub:
 
     # ── 켜짐 판단 ─────────────────────────────────────────────
     def available(self, sname: str) -> bool:
-        """쓸 수 있는 상태인지 : 서버가 연결됐고, DB 가 필요한 서버면 DB 도 연결돼 있어야 한다."""
+        """쓸 수 있는 상태인지 알아낸다.
+
+        서버가 연결됐고, DB 가 필요한 서버면 DB 도 연결돼 있어야 한다.
+        """
         return sname in self.clients and (self.servers[sname].requires != "db" or db.available)
 
     def active(self, sname: str, req: ChatRequest) -> bool:
-        """이 요청에서 서버의 도구를 쓸지.  스위치가 없거나 도구를 숨기지 않는 스위치면 늘 켜짐, 아니면 화면 값을 따른다."""
+        """이 요청에서 서버의 도구를 쓸지 정한다.
+
+        스위치가 없거나 도구를 숨기지 않는 스위치면 늘 켜짐, 아니면 화면 값을 따른다.
+        """
         if not self.available(sname):
             return False
         switch = self.servers[sname].switch
         return switch is None or not switch.hides_tools or self.switch_on(sname, req)
 
     def switch_on(self, sname: str, req: ChatRequest) -> bool:
-        """화면 스위치가 켜져 있는지 (스위치가 없거나 쓸 수 없는 서버면 False)."""
+        """화면 스위치가 켜져 있는지 알아낸다 (스위치가 없거나 쓸 수 없는 서버면 False)."""
         switch = self.servers[sname].switch
         return bool(switch) and self.available(sname) and bool(req.switches.get(sname, switch.default))
 
@@ -179,12 +212,23 @@ class McpHub:
         return bool(route) and name not in AGENT.blocked_tools and self.active(route[0], req)
 
     def enabled_tools(self, req: ChatRequest, used: list[str] = ()) -> list[dict]:
-        """모델에게 보여 줄 도구. 꺼진 도구와, 이번 답변에서 횟수를 다 쓴 도구(used 로 셈)는 뺀다."""
+        """모델에게 보여 줄 도구를 고른다.
+
+        Args:
+            req: 화면이 보낸 요청 (스위치 값이 들어 있다).
+            used: 이번 답변에서 이미 부른 도구 이름들.
+
+        Returns:
+            도구 정의들. 꺼진 도구와 횟수를 다 쓴 도구는 뺀다.
+        """
         names = ((t, t["function"]["name"]) for t in self.tools)
         return [t for t, name in names if self.tool_enabled(name, req) and not limit_reached(name, used)]
 
     def screen_switches(self) -> list[dict]:
-        """화면이 스위치를 그릴 때 쓰는 목록 (mcp_servers.json 의 switch 가 있는 서버들)."""
+        """화면이 스위치를 그릴 때 쓰는 목록을 만든다.
+
+        mcp_servers.json 에 switch 가 있는 서버들이다.
+        """
         out = []
         for sname, cfg in self.servers.items():
             if not (sw := cfg.switch):
@@ -193,9 +237,19 @@ class McpHub:
         return out
 
     # ── 실행 ─────────────────────────────────────────────────
-    async def call(self, name: str, args, req: ChatRequest, user_id: str, used: list[str] = ()) -> ToolOutput:
+    async def call(self, name: str, args: object, req: ChatRequest, user_id: str, used: list[str] = ()) -> ToolOutput:
         """모델이 요청한 도구를 실행한다.
-        오류도 예외로 터뜨리지 않고 글로 돌려준다 → 모델이 오류를 읽고 다른 방법을 시도할 수 있다."""
+
+        Args:
+            name: 도구의 전체 이름 (예: docs__read_document).
+            args: 모델이 준 도구 인자.
+            req: 화면이 보낸 요청 (스위치 값이 들어 있다).
+            user_id: 누구의 대화 · 노트 · 첨부를 쓸지.
+            used: 이번 답변에서 이미 부른 도구 이름들.
+
+        Returns:
+            실행 결과. 오류도 예외로 터뜨리지 않고 글로 돌려준다 → 모델이 오류를 읽고 다른 방법을 시도할 수 있다.
+        """
         # ① 쓸 수 있는 도구인지 확인 (꺼진 도구를 모델이 지어내서 부르는 경우도 막는다)
         if name not in self.routes:
             return ToolOutput(f"'{name}' 라는 도구는 없습니다. 사용 가능: "
@@ -232,8 +286,15 @@ class McpHub:
                     return ToolOutput(f"도구 실행 중 오류: {e!r}", error=True)
 
 
-def parse_args(args) -> dict | None:
-    """모델이 준 도구 인자 → dict. 객체(dict)가 아니면 None. 일부 모델은 JSON 문자열로 준다."""
+def parse_args(args: object) -> dict | None:
+    """모델이 준 도구 인자를 dict 로 바꾼다. 일부 모델은 JSON 문자열로 준다.
+
+    Args:
+        args: 모델이 준 값.
+
+    Returns:
+        도구 인자. 객체(dict)가 아니면 None.
+    """
     if isinstance(args, str):
         try:
             args = json.loads(args)
@@ -249,7 +310,10 @@ def failure(e: Exception) -> str:
 
 
 def limit_reached(name: str, used: list[str]) -> bool:
-    """이번 답변에서 config.json 의 agent.tool_limits 에 적힌 횟수를 다 썼는지. 안 적힌 도구는 제한이 없다."""
+    """이번 답변에서 도구를 쓸 수 있는 횟수를 다 썼는지 알아낸다.
+
+    횟수는 config.json 의 agent.tool_limits 에 있다. 안 적힌 도구는 제한이 없다.
+    """
     limit = AGENT.tool_limits.get(name)
     return limit is not None and used.count(name) >= limit
 

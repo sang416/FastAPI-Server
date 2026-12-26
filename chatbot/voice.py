@@ -1,6 +1,4 @@
-"""
-음성으로 묻고 듣기 : 받아쓰기(STT)와 소유자의 목소리로 읽기(TTS)
-==================================================================
+"""음성으로 묻고 듣기 : 받아쓰기(STT)와 소유자의 목소리로 읽기(TTS).
 
   POST /api/voice/ready    모델을 미리 올린다 (마이크를 누를 때. 기다리지 않는다)
   POST /api/voice/listen   녹음 (WAV, 16kHz 모노 16비트) → {"text"}
@@ -39,7 +37,7 @@ class VoiceError(Exception):
 
 
 class Voice:
-    def __init__(self):
+    def __init__(self) -> None:
         self.proc: asyncio.subprocess.Process | None = None
         self.turn = asyncio.Lock()
         self.jobs: set[asyncio.Task] = set()
@@ -61,7 +59,20 @@ class Voice:
             log(f"[음성] 실패: {error}", flush=True)
 
     async def ask(self, header: dict, sound: bytes = b"") -> tuple[dict, bytes]:
-        """자식에게 하나를 시킨다.  shield : 화면이 연결을 끊어도 답을 끝까지 읽어야 다음 답과 섞이지 않는다."""
+        """자식 프로세스에게 일을 하나 시킨다.
+
+        shield 를 쓰는 까닭 : 화면이 연결을 끊어도 답을 끝까지 읽어야 다음 답과 섞이지 않는다.
+
+        Args:
+            header: 시킬 일.
+            sound: 함께 보낼 소리.
+
+        Returns:
+            (답, 소리).
+
+        Raises:
+            VoiceError: 일을 마치지 못했을 때.
+        """
         return await asyncio.shield(self.start(header, sound))
 
     async def _work(self, header: dict, sound: bytes) -> tuple[dict, bytes]:
@@ -105,7 +116,7 @@ class Voice:
             await proc.wait()
 
     async def stop(self) -> None:
-        """서버가 꺼질 때."""
+        """자식 프로세스를 끝낸다. 서버가 꺼질 때 부른다."""
         if self.idle:
             self.idle.cancel()
         for task in list(self.jobs):
@@ -134,7 +145,17 @@ class SpeakRequest(BaseModel):
 
 
 def read_wav(data: bytes) -> bytes:
-    """녹음의 PCM.  형식이 다르면 400."""
+    """녹음에서 PCM 을 꺼낸다.
+
+    Args:
+        data: WAV 파일 내용.
+
+    Returns:
+        PCM 소리.
+
+    Raises:
+        HTTPException: 형식이 다를 때 (400).
+    """
     try:
         with wave.open(io.BytesIO(data)) as w:
             if (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, LISTEN_RATE):
@@ -155,14 +176,14 @@ def make_wav(pcm: bytes, rate: int) -> bytes:
 
 
 @router.post("/ready")
-async def ready():
+async def ready() -> dict:
     if not voice.jobs:
         voice.start({"op": "load"})
     return {"ok": True}
 
 
 @router.post("/listen")
-async def listen(request: Request):
+async def listen(request: Request) -> dict:
     data = b""
     async for piece in request.stream():
         data += piece
@@ -176,7 +197,7 @@ async def listen(request: Request):
 
 
 @router.post("/speak")
-async def speak(req: SpeakRequest):
+async def speak(req: SpeakRequest) -> Response:
     text = speakable(req.text)
     if not text:
         return Response(status_code=204)

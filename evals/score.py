@@ -1,8 +1,10 @@
-"""점수 매기기 : 질문 하나 → 항목별 점수(0~1) → 전체 점수(0~100) → 두 결과 비교"""
+"""점수 매기기 : 질문 하나 → 항목별 점수(0~1) → 전체 점수(0~100) → 두 결과 비교."""
 
 import math
 import random
+from collections.abc import Awaitable, Callable, Iterable
 from statistics import mean, median
+from typing import Any
 
 from evals.checks import contexts, foreign_letters, foreign_words, matches, picture_text, right_forms, unseen_links
 from evals.judge import Judge, JudgeError
@@ -16,19 +18,22 @@ WEAKEST = 3                # 다양성에서 보는 '가장 약한 분야'의 �
 SHOWN, BEFORE_FIX = 0.7, 0.3     # 한국어 점수의 비중 : 다 고친 답 · 앱이 고치기 전의 글 (화면에 흘러나올 때 잠깐 보인다)
 
 
-def average(values) -> float | None:
+def average(values: Iterable[float | None]) -> float | None:
     values = [v for v in values if v is not None]
     return mean(values) if values else None
 
 
 def weighted(parts: dict[str, float | None], weights: dict[str, float]) -> float | None:
-    """가중 평균. 값이 None 인 항목은 비중째로 뺀다."""
+    """가중 평균을 낸다. 값이 None 인 항목은 비중째로 뺀다."""
     used = {k: w for k, w in weights.items() if parts.get(k) is not None}
     return sum(parts[k] * w for k, w in used.items()) / sum(used.values()) if used else None
 
 
 def fewer(count: int) -> float:
-    """잘못이 없으면 1, 하나면 2/3, 둘이면 1/2, 넷이면 1/3 …  (많아도 0 이 되지 않아 줄어든 것이 점수에 드러난다)"""
+    """잘못이 적을수록 높은 점수를 준다.
+
+    잘못이 없으면 1, 하나면 2/3, 둘이면 1/2, 넷이면 1/3 … 많아도 0 이 되지 않아 줄어든 것이 점수에 드러난다.
+    """
     return 1 / (1 + count / 2)
 
 
@@ -41,11 +46,20 @@ def speed(seconds: float | None, best_worst: tuple[float, float]) -> float:
 
 # ── 질문 하나 ────────────────────────────────────────────────
 async def grade(judge: Judge, q: dict, answer: dict) -> dict:
-    """항목별 점수(0~1). 매길 수 없는 항목은 None."""
+    """질문 하나를 채점한다.
+
+    Args:
+        judge: 채점 모델.
+        q: 대표 질문 (questions.json 의 항목).
+        answer: ask_one 이 받은 답.
+
+    Returns:
+        항목별 점수(0~1). 매길 수 없는 항목은 None.
+    """
     result = {"id": q["id"], "field": q["field"], "seconds": answer["seconds"], "first_sec": answer["first_sec"], "failed": []}
     text, question = answer["answer"], q["question"]
 
-    async def judged(name: str, ask):
+    async def judged[T](name: str, ask: Awaitable[T]) -> T | None:
         try:
             return await ask
         except JudgeError as e:
@@ -94,8 +108,12 @@ async def grade(judge: Judge, q: dict, answer: dict) -> dict:
     return result
 
 
-async def grade_picture(judged, judge: Judge, q: dict, answer: dict, has: list[bool] | None, sources: list[str]) -> dict:
-    """그림이 나와야 하는 질문. 그림을 보는 대신 그림에 넣은 글을 읽는다 (글자가 겹치는지 같은 것은 보지 못한다)."""
+async def grade_picture(judged: Callable[[str, Awaitable[Any]], Awaitable[Any]], judge: Judge, q: dict, answer: dict,
+                        has: list[bool] | None, sources: list[str]) -> dict:
+    """그림이 나와야 하는 질문을 채점한다.
+
+    그림을 보는 대신 그림에 넣은 글을 읽는다 (글자가 겹치는지 같은 것은 보지 못한다).
+    """
     parts = {"그림 나옴": float(bool(answer["picture"])), "그림 내용": 0.0, "글과 맞음": 0.0, "글 설명": average(map(float, has or []))}
     if text := picture_text(answer["picture"]):
         drawn = await judged("그림 내용", judge.has_points(q["question"], text, q["points"]))
@@ -110,7 +128,7 @@ def accuracy(result: dict) -> float | None:
 
 
 def summary(results: list[dict]) -> dict:
-    """전체 점수(0~100)와 항목별 평균. 그림 질문이 없으면 그 비중은 빼고 나눈다."""
+    """전체 점수(0~100)와 항목별 평균을 낸다. 그림 질문이 없으면 그 비중은 빼고 나눈다."""
     fields = {}
     for r in results:
         fields.setdefault(r["field"], []).append(r["정답"])
@@ -129,8 +147,19 @@ def summary(results: list[dict]) -> dict:
 
 
 # ── 비교 ─────────────────────────────────────────────────────
-def change(before: list[dict], after: list[dict], value) -> tuple[float, float, float] | None:
-    """같은 질문끼리의 점수 차이 : (평균, 90% 구간의 아래, 위).  질문을 다시 뽑아 보는 방법(부트스트랩)으로 우연인지 가늠한다."""
+def change(before: list[dict], after: list[dict], value: Callable[[dict], float | None]) -> tuple[float, float, float] | None:
+    """같은 질문끼리의 점수 차이를 낸다.
+
+    질문을 다시 뽑아 보는 방법(부트스트랩)으로 우연인지 가늠한다.
+
+    Args:
+        before: 고치기 전의 점수들.
+        after: 고친 뒤의 점수들.
+        value: 점수 하나에서 견줄 값을 꺼내는 함수.
+
+    Returns:
+        (평균, 90% 구간의 아래, 위). 견줄 질문이 없으면 None.
+    """
     old = {r["id"]: value(r) for r in before}
     gaps = [value(r) - old[r["id"]] for r in after if value(r) is not None and old.get(r["id"]) is not None]
     if not gaps:

@@ -1,5 +1,4 @@
-"""
-답변 점검 (ReAct 의 마지막 확인 : Reflection)
+"""답변 점검 (ReAct 의 마지막 확인 : Reflection).
 
 최종 답변 초안이 나오면, 같은 모델에게 '점검자' 역할로 한 번 더 묻는다.
   입력  : 질문 · 이번 질문에서 받은 도구 결과 · 답변 초안 (+ 앞 대화 : 사용자의 말은 넉넉히, 챗봇의 답은 조금만)
@@ -42,7 +41,7 @@ CHECK_SCHEMA = {
 }
 CHECK_TOKENS = 6000      # 추론을 켰을 때 점검 한 번의 최대 토큰 (추론 포함)
 USER_MESSAGES = 10       # 점검자에게 보여 줄 앞 대화 : 사용자의 말 (전에 부탁한 조건이 여기에 있다)
-ANSWER_MESSAGES = 2      #                              챗봇의 답 ('그건?' 같은 이어지는 질문을 알아듣게)
+ANSWER_MESSAGES = 2      # 앞 대화 : 챗봇의 답 ('그건?' 같은 이어지는 질문을 알아듣게)
 MESSAGE_CHARS = 500      # 앞 대화의 메시지 하나를 보여 줄 길이
 
 # 답에 계산이 있는지 : '333 + 200 - 66 = 467' · '\frac{504}{1024} \approx' 같은 식이 있거나, 숫자를 주고 값을 물은 질문
@@ -67,7 +66,10 @@ QUICK_TOOL_CHARS = 200    # 도구 결과를 보여 줄 길이 (됐는지 실패
 
 
 def check_enabled(req: ChatRequest) -> bool:
-    """이 요청에서 답변 점검을 할지. 화면 체크박스 값이 없으면 config.json 의 agent.reflect."""
+    """이 요청에서 답변 점검을 할지 정한다.
+
+    화면 체크박스 값이 없으면 config.json 의 agent.reflect 를 따른다.
+    """
     return AGENT.reflect if req.reflect is None else req.reflect
 
 
@@ -77,7 +79,18 @@ def has_calculation(question: str, draft: str) -> bool:
 
 
 def auto_check_reason(conversation: list[dict], turn_start: int, draft: str) -> str:
-    """점검을 켜지 않았어도 점검할 까닭 (화면에 보인다). 없으면 빈 글. 모델을 부르지 않으므로 시간이 들지 않는다."""
+    """점검을 켜지 않았어도 점검할 까닭이 있는지 본다.
+
+    모델을 부르지 않으므로 시간이 들지 않는다.
+
+    Args:
+        conversation: 지금까지의 대화.
+        turn_start: 이번 질문이 시작하는 자리.
+        draft: 답변 초안.
+
+    Returns:
+        점검할 까닭 (화면에 보인다). 없으면 빈 글.
+    """
     if not AGENT.auto_check:
         return ""
     question = conversation[turn_start].get("content") or ""
@@ -94,7 +107,7 @@ def clip(text: str, n: int) -> str:
 
 
 def earlier_messages(conversation: list[dict], turn_start: int) -> list[dict]:
-    """점검자에게 보여 줄 앞 대화 (오래된 것부터)."""
+    """점검자에게 보여 줄 앞 대화를 고른다 (오래된 것부터)."""
     left = {"user": USER_MESSAGES, "assistant": ANSWER_MESSAGES}
     chosen = []
     for message in reversed(conversation[:turn_start]):
@@ -105,8 +118,17 @@ def earlier_messages(conversation: list[dict], turn_start: int) -> list[dict]:
 
 
 def check_input(conversation: list[dict], turn_start: int, draft: str, room: int) -> str:
-    """점검자에게 줄 글 : [이전 대화] · [질문] · [도구 결과] · [답변 초안].
-    도구 결과가 많으면 room 토큰 안에 들도록 하나하나를 더 짧게 자른다."""
+    """점검자에게 줄 글을 만든다 : [이전 대화] · [질문] · [도구 결과] · [답변 초안].
+
+    Args:
+        conversation: 지금까지의 대화.
+        turn_start: 이번 질문이 시작하는 자리.
+        draft: 답변 초안.
+        room: 쓸 수 있는 토큰 수. 도구 결과가 많으면 이 안에 들도록 하나하나를 더 짧게 자른다.
+
+    Returns:
+        점검자에게 줄 글.
+    """
     before = earlier_messages(conversation, turn_start)
     question = conversation[turn_start]
     tools = [m for m in conversation[turn_start + 1:] if m["role"] == "tool"]
@@ -126,15 +148,28 @@ def check_input(conversation: list[dict], turn_start: int, draft: str, room: int
 
 
 def check_images(conversation: list[dict], turn_start: int) -> list[str]:
-    """점검자에게도 보여 줄 이미지 : 이번 질문과 이번 질문의 도구 결과에 붙은 이미지.
-    (점검자가 이미지를 못 보면 '답변자도 못 봤다'고 잘못 판단해 멀쩡한 답을 고치게 만든다)"""
+    """점검자에게도 보여 줄 이미지를 모은다 : 이번 질문과 이번 질문의 도구 결과에 붙은 이미지.
+
+    점검자가 이미지를 못 보면 '답변자도 못 봤다'고 잘못 판단해 멀쩡한 답을 고치게 만든다.
+    """
     return [img for m in conversation[turn_start:] if m["role"] in ("user", "tool") for img in m.get("images") or []]
 
 
 async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
                        conversation: list[dict], turn_start: int, draft: str) -> dict:
-    """답변 초안을 점검한다.  돌려주는 값: {"status": "ok" | "revise" | "skipped", "issues": "..."}
-    점검이 실패하면(연결 · 시간 초과 · 형식 오류) 초안을 그대로 쓰도록 skipped 를 돌려준다."""
+    """답변 초안을 점검한다.
+
+    Args:
+        client: Ollama 를 부를 HTTP 클라이언트.
+        req: 화면이 보낸 요청.
+        conversation: 지금까지의 대화.
+        turn_start: 이번 질문이 시작하는 자리.
+        draft: 답변 초안.
+
+    Returns:
+        {"status": "ok" | "revise" | "skipped", "issues": "..."}.
+        점검이 실패하면(연결 · 시간 초과 · 형식 오류) 초안을 그대로 쓰도록 skipped 를 돌려준다.
+    """
     tool_list = "\n".join(f"- {t['function']['name']}: {(t['function']['description'] or '(설명 없음)').splitlines()[0]}"
                           for t in hub.enabled_tools(req)) or "(없음)"
     system = render_prompt(CONFIG.prompts.check).replace("{tools}", tool_list)
@@ -161,7 +196,7 @@ async def check_answer(client: httpx.AsyncClient, req: ChatRequest,
 
 # ── 거짓말 검사 ───────────────────────────────────────────────
 def quick_input(conversation: list[dict], turn_start: int, draft: str) -> str:
-    """거짓말 검사에 줄 글 : 바로 앞 대화 · 질문 · 이번에 쓴 도구 · 답변."""
+    """거짓말 검사에 줄 글을 만든다 : 바로 앞 대화 · 질문 · 이번에 쓴 도구 · 답변."""
     before = [m for m in conversation[:turn_start] if m["role"] in ("user", "assistant") and (m.get("content") or "").strip()]
     question = conversation[turn_start]
     tools = [m for m in conversation[turn_start + 1:] if m["role"] == "tool"]
@@ -181,8 +216,20 @@ def quick_input(conversation: list[dict], turn_start: int, draft: str) -> str:
 
 
 async def quick_check(client: httpx.AsyncClient, model: str, conversation: list[dict], turn_start: int, draft: str) -> list[str]:
-    """답변에서 찾은 거짓말의 종류 (QUICK_ISSUES 의 이름). 없거나 검사하지 못했으면 빈 목록.
-    지어낸 출처는 코드로 가린다. 모델에게 물으면 결과의 앞부분만 보고 진짜 번호([5])도 지어냈다고 한다 (실측)."""
+    """답변에서 거짓말을 찾는다.
+
+    지어낸 출처는 코드로 가린다. 모델에게 물으면 결과의 앞부분만 보고 진짜 번호([5])도 지어냈다고 한다 (실측).
+
+    Args:
+        client: Ollama 를 부를 HTTP 클라이언트.
+        model: 검사할 모델.
+        conversation: 지금까지의 대화.
+        turn_start: 이번 질문이 시작하는 자리.
+        draft: 검사할 답변.
+
+    Returns:
+        찾은 거짓말의 종류 (QUICK_ISSUES 의 이름). 없거나 검사하지 못했으면 빈 목록.
+    """
     if invented(draft, "\n".join(m.get("content") or "" for m in conversation)):
         return ["undone"]
     messages = [{"role": "system", "content": render_prompt(CONFIG.prompts.quick_check)},

@@ -1,16 +1,15 @@
-"""
-답변 작업 : 답변 만들기를 브라우저 연결과 떼어 놓는다
+"""답변 작업 : 답변 만들기를 브라우저 연결과 떼어 놓는다.
 
-  휴대폰은 화면을 떠나거나 다른 앱을 띄우면 연결을 끊는다. 연결에 답변 만들기가 묶여 있으면 그때 함께 취소된다.
-  → 질문마다 서버 안에서 따로 도는 작업(Job)이 이벤트를 모아 두고, 브라우저는 그것을 '따라 읽는다'.
-    끊겼다가 다시 오면 받은 개수(after)를 알려 주고 그 뒤부터 이어 받는다.
-  작업은 '중지'나 '새 대화'(cancel)를 누르거나, 그 대화를 지우거나, 서버가 꺼질 때만 멈춘다. 끝까지 만든 답은 화면이 없어도 DB 에 저장된다.
-  작업은 메모리에만 있으므로 서버가 다시 뜨면 사라진다.
+휴대폰은 화면을 떠나거나 다른 앱을 띄우면 연결을 끊는다. 연결에 답변 만들기가 묶여 있으면 그때 함께 취소된다.
+→ 질문마다 서버 안에서 따로 도는 작업(Job)이 이벤트를 모아 두고, 브라우저는 그것을 '따라 읽는다'.
+  끊겼다가 다시 오면 받은 개수(after)를 알려 주고 그 뒤부터 이어 받는다.
+작업은 '중지'나 '새 대화'(cancel)를 누르거나, 그 대화를 지우거나, 서버가 꺼질 때만 멈춘다. 끝까지 만든 답은 화면이 없어도 DB 에 저장된다.
+작업은 메모리에만 있으므로 서버가 다시 뜨면 사라진다.
 """
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 from chatbot.log import log
 
@@ -22,7 +21,7 @@ MAX_RUNNING = 3         # 한 사용자가 동시에 만들 수 있는 답변 �
 class Job:
     """답변 하나를 만드는 작업과, 지금까지 나온 이벤트(NDJSON 줄)."""
 
-    def __init__(self, source: AsyncIterator[str], session_id: str | None = None):
+    def __init__(self, source: AsyncIterator[str], session_id: str | None = None) -> None:
         self.session_id = session_id                # 어느 대화의 답변인지
         self.events: list[str] = []
         self.finished_at: float | None = None       # 끝난 시각 (None = 만드는 중)
@@ -47,7 +46,14 @@ class Job:
         self._changed = asyncio.Event()
 
     async def follow(self, after: int = 0) -> AsyncIterator[str]:
-        """after 개를 건너뛰고 그 뒤의 이벤트를 끝날 때까지 낸다. 읽기를 그만둬도 작업은 계속된다."""
+        """이벤트를 끝날 때까지 따라 읽는다. 읽기를 그만둬도 작업은 계속된다.
+
+        Args:
+            after: 건너뛸 이벤트 수 (이미 받은 것).
+
+        Yields:
+            이벤트(NDJSON 줄).
+        """
         i = max(after, 0)
         while True:
             while i < len(self.events):
@@ -59,16 +65,25 @@ class Job:
 
 
 class Jobs:
-    def __init__(self):
+    def __init__(self) -> None:
         self.jobs: dict[tuple[str, str], Job] = {}   # (사용자 id, 요청 id) → 작업. 남의 작업은 찾을 수 없다
 
     def get(self, user_id: str, request_id: str) -> Job | None:
         return self.jobs.get((user_id, request_id))
 
-    def start(self, user_id: str, request_id: str, make_source, session_id: str | None = None) -> Job | None:
+    def start(self, user_id: str, request_id: str, make_source: Callable[[], AsyncIterator[str]],
+              session_id: str | None = None) -> Job | None:
         """작업을 시작한다. 같은 요청이 다시 오면 새로 만들지 않고 있던 것을 돌려준다.
-        make_source : 이벤트 줄을 내는 비동기 생성기를 만드는 함수.
-        이 사용자가 이미 MAX_RUNNING 개를 만드는 중이면 None."""
+
+        Args:
+            user_id: 사용자 id.
+            request_id: 질문의 요청 id.
+            make_source: 이벤트 줄을 내는 비동기 생성기를 만드는 함수.
+            session_id: 어느 대화의 답변인지.
+
+        Returns:
+            작업. 이 사용자가 이미 MAX_RUNNING 개를 만드는 중이면 None.
+        """
         if job := self.get(user_id, request_id):
             return job
         self._forget_old()
@@ -82,7 +97,10 @@ class Jobs:
             job.task.cancel()
 
     async def cancel_conversation(self, user_id: str, session_id: str) -> None:
-        """이 대화의 답변을 만드는 중이면 멈추고, 정말 멈출 때까지 기다린다 (대화를 지우기 전에)."""
+        """이 대화의 답변을 만드는 중이면 멈춘다 (대화를 지우기 전에).
+
+        정말 멈출 때까지 기다린다.
+        """
         running = [job.task for (uid, _), job in self.jobs.items()
                    if uid == user_id and job.session_id == session_id and job.finished_at is None]
         for task in running:
@@ -98,7 +116,11 @@ class Jobs:
                 del self.jobs[key]
 
     async def shutdown(self, wait_sec: float) -> None:
-        """서버가 꺼질 때 : 만드는 중인 답을 wait_sec 초까지 기다리고, 남으면 취소한다."""
+        """서버가 꺼질 때 만드는 중인 답을 정리한다.
+
+        Args:
+            wait_sec: 끝나기를 기다리는 시간(초). 그래도 남으면 취소한다.
+        """
         running = [job.task for job in self.jobs.values() if job.finished_at is None]
         if running:
             _, pending = await asyncio.wait(running, timeout=wait_sec)

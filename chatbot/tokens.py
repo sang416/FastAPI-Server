@@ -1,8 +1,7 @@
-"""
-토큰 예산 : 모델에 보내는 글이 컨텍스트(num_ctx)를 넘지 않게 줄인다
+"""토큰 예산 : 모델에 보내는 글이 컨텍스트(num_ctx)를 넘지 않게 줄인다.
 
-  num_ctx = 시스템 프롬프트 + 도구 설명 + [ 옛 대화 + 지금 질문과 도구 결과 ] + 답변 몫(answer_tokens)
-                                          └──────── fit_messages 가 맞추는 부분 ────────┘
+num_ctx = 시스템 프롬프트 + 도구 설명 + [ 옛 대화 + 지금 질문과 도구 결과 ] + 답변 몫(answer_tokens)
+                                        └──────── fit_messages 가 맞추는 부분 ────────┘
 """
 
 import json
@@ -14,15 +13,21 @@ SHORT_TOOL_CHARS = 500          # 자리가 모자랄 때 도구 결과를 이 �
 
 
 def estimate_tokens(text: str) -> int:
-    """토크나이저 없이 어림한다 : ASCII 는 ascii_chars_per_token 글자당 1토큰, 그 밖(한글 등)은 글자당 계수만큼.
-    gemma4 실측으로 일반 글은 실제보다 조금 많게(안전한 쪽으로), JSON · URL 은 조금 적게 나온다."""
+    """토크나이저 없이 토큰 수를 어림한다.
+
+    ASCII 는 ascii_chars_per_token 글자당 1토큰, 그 밖(한글 등)은 글자당 계수만큼 센다.
+    gemma4 실측으로 일반 글은 실제보다 조금 많게(안전한 쪽으로), JSON · URL 은 조금 적게 나온다.
+    """
     ascii_chars = sum(1 for c in text if c < "\x80")
     return int(ascii_chars / OLLAMA.ascii_chars_per_token
                + (len(text) - ascii_chars) * OLLAMA.non_ascii_tokens_per_char) + 1
 
 
 def message_tokens(msg: dict) -> int:
-    """메시지 하나의 어림 토큰 수 = 본문 + 추론 + 도구 요청 + 이미지 + 역할 표시 몫(4)."""
+    """메시지 하나의 토큰 수를 어림한다.
+
+    본문 + 추론 + 도구 요청 + 이미지 + 역할 표시 몫(4).
+    """
     tokens = 4 + estimate_tokens(msg.get("content") or "") + estimate_tokens(msg.get("thinking") or "")
     if msg.get("tool_calls"):
         tokens += estimate_tokens(json.dumps(msg["tool_calls"], ensure_ascii=False))
@@ -30,17 +35,33 @@ def message_tokens(msg: dict) -> int:
 
 
 def room_for_messages(system: str, tools: list[dict], num_ctx: int | None = None) -> int:
-    """컨텍스트(num_ctx, 없으면 config 값)에서 시스템 프롬프트 · 도구 설명 · 답변 몫을 뺀, 대화에 쓸 수 있는 토큰 수.
-    모델마다 실제 크기가 다르므로 models.context() 의 값을 넘긴다."""
+    """대화에 쓸 수 있는 토큰 수를 구한다.
+
+    Args:
+        system: 시스템 프롬프트.
+        tools: 모델에게 줄 도구 정의들.
+        num_ctx: 컨텍스트 크기. 모델마다 다르므로 models.context() 의 값을 넘긴다. 없으면 config 값.
+
+    Returns:
+        컨텍스트에서 시스템 프롬프트 · 도구 설명 · 답변 몫을 뺀 토큰 수.
+    """
     fixed = estimate_tokens(system) + estimate_tokens(json.dumps(tools, ensure_ascii=False))
     return max((num_ctx or OLLAMA.num_ctx) - OLLAMA.answer_tokens - fixed, 0)
 
 
 def fit_messages(conversation: list[dict], turn_start: int, room: int) -> tuple[list[dict], int]:
-    """대화를 room 토큰 안에 맞춘다.  돌려주는 값: (보낼 메시지들, 뺀 옛 메시지 수).  conversation 은 고치지 않는다.
+    """대화를 room 토큰 안에 맞춘다. conversation 은 고치지 않는다.
 
     ① 지금 질문(conversation[turn_start:])은 늘 보낸다. 다만 room 을 넘으면 도구 결과를 줄인다.
     ② 남는 자리에 그 앞의 대화를 최근 것부터 넣는다 (max_history_tokens 까지).
+
+    Args:
+        conversation: 지금까지의 대화.
+        turn_start: 이번 질문이 시작하는 자리.
+        room: 쓸 수 있는 토큰 수.
+
+    Returns:
+        (보낼 메시지들, 뺀 옛 메시지 수).
     """
     turn = shrink_turn(conversation[turn_start:], room)
     limit = min(OLLAMA.max_history_tokens, room)
@@ -59,7 +80,17 @@ def fit_messages(conversation: list[dict], turn_start: int, room: int) -> tuple[
 
 
 def shrink_turn(turn: list[dict], room: int) -> list[dict]:
-    """이번 질문의 메시지들을 room 안에 들 때까지 줄인다. 이미 읽고 지나간 오래된 것부터 줄인다."""
+    """이번 질문의 메시지들을 room 안에 들 때까지 줄인다.
+
+    이미 읽고 지나간 오래된 것부터 줄인다.
+
+    Args:
+        turn: 이번 질문의 메시지들.
+        room: 쓸 수 있는 토큰 수.
+
+    Returns:
+        줄인 메시지들.
+    """
     turn = list(turn)
 
     def over() -> bool:
@@ -87,7 +118,10 @@ def shrink_turn(turn: list[dict], room: int) -> list[dict]:
 
 
 def shorten(msg: dict, max_chars: int) -> dict:
-    """메시지 하나를 줄인 사본 : 도구 결과는 앞 max_chars 글자만(이미지는 뺀다), 도구를 요청한 메시지는 추론을 뺀다."""
+    """메시지 하나를 줄인 사본을 만든다.
+
+    도구 결과는 앞 max_chars 글자만 남기고(이미지는 뺀다), 도구를 요청한 메시지는 추론을 뺀다.
+    """
     if msg["role"] == "tool":
         if len(msg["content"]) <= max_chars and not msg.get("images"):
             return msg

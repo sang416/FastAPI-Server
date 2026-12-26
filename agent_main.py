@@ -1,6 +1,4 @@
-"""
-로컬 VLM 챗봇 + MCP 도구 = 미니 에이전트  (FastAPI + Ollama + MCP + PostgreSQL)
-==============================================================================
+"""로컬 VLM 챗봇 + MCP 도구 = 미니 에이전트 (FastAPI + Ollama + MCP + PostgreSQL).
 
 [파일 구성]
   agent_main.py       : 앱 조립 · 웹 주소(API)   ← 이 파일
@@ -90,6 +88,7 @@
   → 브라우저에서 http://127.0.0.1:8000 접속
 """
 
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -130,8 +129,17 @@ add_time_to_uvicorn_logs()
 # 앱 조립
 # ──────────────────────────────────────────────────────────────
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
-    """켜질 때: ① DB 연결 ② Ollama 컨텍스트 확인 ③ MCP 서버 연결.  꺼질 때: 모두 닫고 비운다."""
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """서버가 켜질 때 준비하고, 꺼질 때 모두 닫고 비운다.
+
+    켜질 때: ① DB 연결 ② Ollama 컨텍스트 확인 ③ MCP 서버 연결.
+
+    Args:
+        _app: FastAPI 가 넘겨주는 앱 (쓰지 않는다).
+
+    Yields:
+        None. 이 동안 서버가 요청을 받는다.
+    """
     open_log()
     await db.connect()
     await ensure_ollama_context()
@@ -163,10 +171,16 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style
 # ──────────────────────────────────────────────────────────────
 def render_index() -> str:
     """static/index.html 의 자리표시자를 채운다.
-      __MODEL__    → 모델 이름
-      __LOGO_URL__ → 로고 주소
-      __VERSION__  → static/ 파일 중 가장 최근 수정 시각 (public_pages.py 의 static_version)
-    요청마다 파일을 읽으므로 화면 파일을 고치면 서버 재시작 없이 새로고침만으로 반영된다."""
+
+    요청마다 파일을 읽으므로 화면 파일을 고치면 서버 재시작 없이 새로고침만으로 반영된다.
+
+        __MODEL__    → 모델 이름
+        __LOGO_URL__ → 로고 주소
+        __VERSION__  → static/ 파일 중 가장 최근 수정 시각 (public_pages.py 의 static_version)
+
+    Returns:
+        자리표시자를 채운 HTML.
+    """
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     for name, value in {"MODEL": OLLAMA.model, "LOGO_URL": logo_url(), "VERSION": static_version()}.items():
         html = html.replace(f"__{name}__", value)
@@ -174,7 +188,7 @@ def render_index() -> str:
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index(request: Request, user: User | None = Depends(current_user)):
+async def index(request: Request, user: User | None = Depends(current_user)) -> HTMLResponse:
     if user is None:                                 # 비밀번호도 쓸 수 있는 곳(localhost)이면 로그인 화면으로 보낸다
         return home_page("/login" if auth.password_allowed(request) else "/auth/google/login")
     # index.html 자체는 캐시하지 않게 해야 ?v= 가 바뀐 새 주소를 브라우저가 받아 간다
@@ -182,7 +196,7 @@ async def index(request: Request, user: User | None = Depends(current_user)):
 
 
 @app.get("/api/config")
-async def ui_config(user: User = Depends(current_user)):
+async def ui_config(user: User = Depends(current_user)) -> dict:
     """화면이 시작할 때 받아 가는 설정. 스위치 목록은 mcp_servers.json 에서 만들어진다."""
     return {"model": OLLAMA.model, "attach_mark": UPLOAD.attach_mark, "doc_ext": UPLOAD.doc_ext,
             "reflect": CONFIG.agent.reflect,
@@ -193,7 +207,7 @@ async def ui_config(user: User = Depends(current_user)):
 
 
 @app.get("/api/models")
-async def model_list():
+async def model_list() -> dict:
     return {"models": await models.choices()}
 
 
@@ -205,8 +219,21 @@ def follow_response(job: Job, after: int = 0) -> StreamingResponse:
 
 
 @app.post("/api/chat")
-async def chat(req: ChatRequest, user: User = Depends(current_user)):
-    """답변 작업을 시작하고 따라 읽는다. 연결이 끊겨도 작업은 계속된다 (chatbot/jobs.py)."""
+async def chat(req: ChatRequest, user: User = Depends(current_user)) -> StreamingResponse:
+    """답변 작업을 시작하고 따라 읽는다.
+
+    연결이 끊겨도 작업은 계속된다 (chatbot/jobs.py).
+
+    Args:
+        req: 화면이 보낸 질문과 대화.
+        user: 로그인한 사용자.
+
+    Returns:
+        이벤트를 한 줄씩 보내는 NDJSON 스트림.
+
+    Raises:
+        HTTPException: 쓸 수 없는 모델이면 400, 이미 만드는 중인 답변이 많으면 429.
+    """
     if not await models.is_usable(req.model):
         raise HTTPException(400, "지금 쓸 수 없는 모델입니다. 페이지를 새로고침한 뒤 다시 골라 주세요.")
     job = jobs.start(user.id, req.request_id or uuid4().hex, lambda: stream_agent(req, user.id), req.session_id)
@@ -216,8 +243,20 @@ async def chat(req: ChatRequest, user: User = Depends(current_user)):
 
 
 @app.get("/api/chat/{request_id}")
-async def resume_chat(request_id: str, after: int = 0, user: User = Depends(current_user)):
-    """끊긴 답변을 이어 받는다.  after : 이미 받은 이벤트 수."""
+async def resume_chat(request_id: str, after: int = 0, user: User = Depends(current_user)) -> StreamingResponse:
+    """끊긴 답변을 이어 받는다.
+
+    Args:
+        request_id: 이어 받을 질문의 요청 id.
+        after: 이미 받은 이벤트 수.
+        user: 로그인한 사용자.
+
+    Returns:
+        그 뒤의 이벤트를 보내는 NDJSON 스트림.
+
+    Raises:
+        HTTPException: 그런 작업이 없으면 404.
+    """
     job = jobs.get(user.id, request_id)
     if job is None:
         raise HTTPException(404, "이어 받을 답변이 없습니다.")
@@ -225,14 +264,25 @@ async def resume_chat(request_id: str, after: int = 0, user: User = Depends(curr
 
 
 @app.post("/api/chat/{request_id}/cancel")
-async def cancel_chat(request_id: str, user: User = Depends(current_user)):
+async def cancel_chat(request_id: str, user: User = Depends(current_user)) -> dict:
     jobs.cancel(user.id, request_id)
     return {"ok": True}
 
 
 @app.post("/api/upload")
-async def upload(file: UploadFile = File(...), user: User = Depends(current_user)):
-    """첨부 문서를 사용자의 첨부 폴더에 저장하고, 모델이 read_document 에 넘길 파일 이름을 돌려준다."""
+async def upload(file: UploadFile = File(...), user: User = Depends(current_user)) -> dict:
+    """첨부 문서를 사용자의 첨부 폴더에 저장한다.
+
+    Args:
+        file: 화면에서 고른 파일.
+        user: 로그인한 사용자.
+
+    Returns:
+        저장한 파일의 정보. name 이 모델이 read_document 에 넘길 파일 이름이다.
+
+    Raises:
+        HTTPException: 지원하지 않는 형식이면 400, 너무 크면 413.
+    """
     original = Path(file.filename or "file").name
     ext = Path(original).suffix.lower()
     if ext not in UPLOAD.doc_ext:
@@ -246,7 +296,7 @@ async def upload(file: UploadFile = File(...), user: User = Depends(current_user
 
 
 @app.get("/api/files/{name}")
-async def download_file(name: str, user: User = Depends(current_user)):
+async def download_file(name: str, user: User = Depends(current_user)) -> FileResponse:
     """챗봇이 만든 파일 내려받기. 자기 폴더의 .html · .png · .jpg 만 준다."""
     folder = user_folder(CONFIG.tools.files.path, user.id).resolve()
     path = (folder / name).resolve()
@@ -258,19 +308,23 @@ async def download_file(name: str, user: User = Depends(current_user)):
 
 
 @app.get("/api/thermal")
-async def thermal_status():
+async def thermal_status() -> JSONResponse:
     return JSONResponse(thermal.read(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/tools")
-async def tools():
-    """연결된 MCP 서버와 도구 전체 목록 (Ollama 에 넘기는 모양 그대로)."""
+async def tools() -> dict:
+    """연결된 MCP 서버와 도구 전체 목록을 Ollama 에 넘기는 모양 그대로 돌려준다."""
     return {"servers": list(hub.clients), "separator": TOOL_SEP, "tools": hub.tools}
 
 
-@app.get("/api/health")
-async def health():
-    """Ollama 연결 · 모델 설치 여부 · 컨텍스트 크기 · MCP 도구 수 · DB 연결 상태."""
+@app.get("/api/health", response_model=None)          # 답이 두 종류라 FastAPI 가 모양을 만들지 않게 한다
+async def health() -> dict | JSONResponse:
+    """서버의 상태를 알려 준다.
+
+    Returns:
+        Ollama 연결 · 모델 설치 여부 · 컨텍스트 크기 · MCP 도구 수 · DB 연결 상태. Ollama 에 연결할 수 없으면 503 응답.
+    """
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             r = await client.get(f"{OLLAMA.url}/api/tags")

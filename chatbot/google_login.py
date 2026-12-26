@@ -1,5 +1,4 @@
-"""
-Google 로그인 (OAuth 2.0 / OpenID Connect)
+"""Google 로그인 (OAuth 2.0 / OpenID Connect).
 
   ① /auth/google/login     Google 로그인 화면으로 보낸다. 돌아왔을 때 확인할 값(state 등)은 서명한 쿠키에 10분 동안 둔다
   ② Google                 사용자가 계정을 고르면 ③ 으로 돌려보낸다 (code 를 붙여서)
@@ -19,7 +18,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 
 from chatbot import auth
 from chatbot.database import db
@@ -43,7 +42,7 @@ def callback_url(request: Request) -> str:
 
 
 @router.get("/login")
-async def start(request: Request):
+async def start(request: Request) -> RedirectResponse:
     if not auth.GOOGLE_ON:
         return RedirectResponse("/login", 303)
     if request.url.hostname == "127.0.0.1":           # Google 에는 localhost 로 등록했다 → 같은 주소로 맞춘다
@@ -62,7 +61,7 @@ async def start(request: Request):
 
 
 @router.get("/callback")
-async def callback(request: Request):
+async def callback(request: Request) -> Response:
     try:
         claims = await verified_claims(request)
         user = auth.google_user(claims["sub"], claims["email"], claims.get("name", ""))
@@ -80,7 +79,17 @@ async def callback(request: Request):
 
 
 async def verified_claims(request: Request) -> dict:
-    """돌아온 요청을 검사하고 Google 이 알려 준 사용자 정보(sub · email · name)를 돌려준다."""
+    """돌아온 요청을 검사하고 Google 이 알려 준 사용자 정보를 꺼낸다.
+
+    Args:
+        request: Google 이 돌려보낸 요청.
+
+    Returns:
+        사용자 정보 (sub · email · name).
+
+    Raises:
+        LoginError: 내가 시작한 로그인이 아니거나 정보를 믿을 수 없을 때.
+    """
     params = request.query_params
     flow = auth.unsign(request.cookies.get(FLOW_COOKIE, ""), "google") if auth.GOOGLE_ON else None
     if flow is None or not hmac.compare_digest(params.get("state", "").encode(), flow["state"].encode()):

@@ -1,5 +1,4 @@
-"""
-대화 기록 DB (PostgreSQL) : 질문 · 답변 저장, 최근 대화 불러오기, 대화이력 (화면의 메뉴)
+"""대화 기록 DB (PostgreSQL) : 질문 · 답변 저장, 최근 대화 불러오기, 대화이력 (화면의 메뉴).
 
 모든 대화에는 주인(user_id)이 있고, 읽을 때는 반드시 user_id 로 거른다 (예외는 공유한 대화를 읽는 load_shared 하나).
 
@@ -56,9 +55,13 @@ CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_a
 
 
 class Database:
-    """연결 풀을 들고 있다.  pool 이 None 이면 DB 를 쓸 수 없는 상태."""
+    """연결 풀을 들고 있는 대화 기록 DB.
 
-    def __init__(self):
+    Attributes:
+        pool: 연결 풀. None 이면 DB 를 쓸 수 없는 상태.
+    """
+
+    def __init__(self) -> None:
         self.pool: asyncpg.Pool | None = None
 
     @property
@@ -85,7 +88,10 @@ class Database:
             self.pool = None
 
     async def save_user(self, user_id: str, email: str, name: str) -> None:
-        """로그인한 사용자를 기록한다 (처음이면 추가, 아니면 이메일 · 이름 · 마지막 로그인 갱신). 실패해도 로그인은 된다."""
+        """로그인한 사용자를 기록한다. 실패해도 로그인은 된다.
+
+        처음이면 추가하고, 아니면 이메일 · 이름 · 마지막 로그인을 갱신한다.
+        """
         if not self.pool:
             return
         try:
@@ -96,7 +102,15 @@ class Database:
             log(f"[DB] 사용자 저장 실패: {e!r}")
 
     async def load_memory(self, user_id: str, exclude_session: str | None) -> str:
-        """이 사용자의 이전 대화(지금 대화는 뺀다) 중 최근 memory_messages 개를 '오래된 것 → 최근' 순 글로 만든다."""
+        """이 사용자의 이전 대화 중 최근 memory_messages 개를 글로 만든다.
+
+        Args:
+            user_id: 사용자 id.
+            exclude_session: 뺄 대화 (지금 대화).
+
+        Returns:
+            '오래된 것 → 최근' 순으로 이은 글. DB 를 쓸 수 없으면 빈 글.
+        """
         if not self.pool or DB.memory_messages == 0:
             return ""
         # 질문과 답변은 같은 트랜잭션이라 created_at 이 같다 → id 로 순서를 확정한다
@@ -124,7 +138,16 @@ class Database:
 
     async def save_turn(self, user_id: str, req: ChatRequest, answer: str, meta: dict) -> bool:
         """마지막 질문과 최종 답변을 한 트랜잭션으로 저장한다.
-        돌려주는 값: 정말 저장됐는지. 실패해도 예외를 던지지 않으므로 대화는 계속된다."""
+
+        Args:
+            user_id: 사용자 id.
+            req: 화면이 보낸 질문과 대화.
+            answer: 최종 답변.
+            meta: 답변과 함께 남길 부가 정보.
+
+        Returns:
+            정말 저장됐는지. 실패해도 예외를 던지지 않으므로 대화는 계속된다.
+        """
         if not self.pool or not req.session_id or not req.messages:
             return False
         user = req.messages[-1]
@@ -156,8 +179,16 @@ class Database:
 
     # ── 대화이력 (화면의 메뉴) ─────────────────────────────────
     async def list_sessions(self, user_id: str, before: datetime | None, limit: int) -> list[dict]:
-        """고정하지 않은 대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
-        before : 이 시각보다 먼저 쓴 대화만 (다음 쪽을 받을 때, 앞쪽 마지막 대화의 updated_at)."""
+        """고정하지 않은 대화들을 최근 것부터 돌려준다.
+
+        Args:
+            user_id: 사용자 id.
+            before: 이 시각보다 먼저 쓴 대화만 (다음 쪽을 받을 때, 앞쪽 마지막 대화의 updated_at).
+            limit: 최대 개수.
+
+        Returns:
+            대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
+        """
         rows = await self.pool.fetch(
             """SELECT id, title, updated_at FROM chat_sessions
                 WHERE user_id = $1 AND pinned_at IS NULL AND ($2::timestamptz IS NULL OR updated_at < $2)
@@ -165,20 +196,31 @@ class Database:
         return [self._session(r) for r in rows]
 
     async def list_pinned(self, user_id: str) -> list[dict]:
-        """고정한 대화들. 먼저 고정한 것이 위 → 이어서 대화해도, 새로 고정해도 순서가 바뀌지 않는다."""
+        """고정한 대화들을 돌려준다.
+
+        먼저 고정한 것이 위 → 이어서 대화해도, 새로 고정해도 순서가 바뀌지 않는다.
+        """
         rows = await self.pool.fetch(
             """SELECT id, title, updated_at FROM chat_sessions
                 WHERE user_id = $1 AND pinned_at IS NOT NULL ORDER BY pinned_at, id""", user_id)
         return [self._session(r) for r in rows]
 
     @staticmethod
-    def _session(row) -> dict:
+    def _session(row: asyncpg.Record) -> dict:
         return {"id": row["id"], "title": row["title"], "updated_at": row["updated_at"].isoformat()}
 
     async def load_session(self, user_id: str, session_id: str) -> list[dict] | None:
-        """대화 하나의 질문 · 답변 (오래된 → 최근 순). 없거나 다른 사용자의 대화면 None.
-        images : 질문에 붙였던 이미지 수 (이미지 자체는 저장하지 않는다).  downloads : 답변과 함께 만든 파일 이름들.
-        picture : 그림을 그린 답변이면 그때의 도구 인자 (schema.Message)."""
+        """대화 하나의 질문 · 답변을 읽는다.
+
+        Args:
+            user_id: 사용자 id.
+            session_id: 대화 id.
+
+        Returns:
+            메시지들 (오래된 → 최근 순). 없거나 다른 사용자의 대화면 None.
+            images 는 질문에 붙였던 이미지 수 (이미지 자체는 저장하지 않는다), downloads 는 답변과 함께 만든 파일 이름들,
+            picture 는 그림을 그린 답변이면 그때의 도구 인자다 (schema.Message).
+        """
         rows = await self.pool.fetch(
             """SELECT m.role, m.content, (m.meta->>'images')::int AS images, m.meta->>'downloads' AS downloads,
                       m.meta->>'picture' AS picture
@@ -198,12 +240,23 @@ class Database:
                 WHERE id = $2 AND user_id = $1 RETURNING true""", user_id, session_id, pinned)
 
     async def delete_session(self, user_id: str, session_id: str) -> bool | None:
-        """대화와 그 질문 · 답변을 지운다 (chat_messages 는 ON DELETE CASCADE 로 함께 지워진다)."""
+        """대화와 그 질문 · 답변을 지운다.
+
+        chat_messages 는 ON DELETE CASCADE 로 함께 지워진다.
+        """
         return await self.pool.fetchval(
             "DELETE FROM chat_sessions WHERE id = $2 AND user_id = $1 RETURNING true", user_id, session_id)
 
     async def share_session(self, user_id: str, session_id: str) -> str | None:
-        """지금까지의 대화를 공유하고 token 을 돌려준다. 이미 공유한 대화면 같은 token 에 새 대화까지 더한다."""
+        """지금까지의 대화를 공유한다. 이미 공유한 대화면 같은 링크에 새 대화까지 더한다.
+
+        Args:
+            user_id: 사용자 id.
+            session_id: 대화 id.
+
+        Returns:
+            공유 링크의 token. 없거나 다른 사용자의 대화면 None.
+        """
         return await self.pool.fetchval(
             """UPDATE chat_sessions SET share_token = COALESCE(share_token, $3),
                       share_upto = (SELECT max(id) FROM chat_messages WHERE session_id = $2)
@@ -216,7 +269,16 @@ class Database:
                 WHERE id = $2 AND user_id = $1 RETURNING true""", user_id, session_id)
 
     async def load_shared(self, token: str) -> list[dict] | None:
-        """공유한 대화의 질문 · 답변. 없는 링크면 None. (user_id 로 거르지 않는 유일한 읽기 : token 을 아는 것이 권한이다)"""
+        """공유한 대화의 질문 · 답변을 읽는다.
+
+        user_id 로 거르지 않는 유일한 읽기다. token 을 아는 것이 권한이다.
+
+        Args:
+            token: 공유 링크의 token.
+
+        Returns:
+            질문 · 답변들. 없는 링크면 None.
+        """
         rows = await self.pool.fetch(
             """SELECT m.role, m.content, (m.meta->>'images')::int AS images
                  FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
@@ -225,11 +287,15 @@ class Database:
         return self._messages(rows)
 
     @staticmethod
-    def _messages(rows) -> list[dict] | None:
+    def _messages(rows: list[asyncpg.Record]) -> list[dict] | None:
         return [{"role": r["role"], "content": r["content"], "images": r["images"] or 0} for r in rows] or None
 
     async def recent_timings(self) -> list[dict]:
-        """최근 답변들에 걸린 시간 · 글자 수 · 조건 (최근 → 오래된 순). 예상 시간용이라, 실패하면 빈 목록으로 두고 답변은 계속한다."""
+        """최근 답변들에 걸린 시간 · 글자 수 · 조건을 읽는다.
+
+        Returns:
+            기록들 (최근 → 오래된 순). 예상 시간용이라, 실패하면 빈 목록으로 두고 답변은 계속한다.
+        """
         if not self.pool:
             return []
         try:

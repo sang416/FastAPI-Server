@@ -1,5 +1,4 @@
-"""
-pptx · xlsx → 글 + 그림  (mcp_servers/docs.py 가 쓴다)
+"""pptx · xlsx → 글 + 그림 (mcp_servers/docs.py 가 쓴다).
 
   글 · 표        글로. 표는 '| a | b |' 줄
   차트           파일에 저장된 수치를 표로 (그림으로 그리지 않으므로 숫자가 정확하다)
@@ -14,8 +13,10 @@ import hashlib
 import io
 import posixpath
 import zipfile
+from collections.abc import Callable, Iterable
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from lxml import etree
 
@@ -37,8 +38,8 @@ R_ID, R_EMBED = f"{{{NS['r']}}}id", f"{{{NS['r']}}}embed"
 BLIP, CHART, CHARTEX = f"{{{NS['a']}}}blip", f"{{{NS['c']}}}chart", f"{{{NS['cx']}}}chart"
 
 
-def parse_xml(data: bytes):
-    """외부 파일을 끌어오는 XML 선언은 따르지 않는다."""
+def parse_xml(data: bytes) -> etree._Element:
+    """XML 을 읽는다. 외부 파일을 끌어오는 XML 선언은 따르지 않는다."""
     return etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
 
 
@@ -48,8 +49,8 @@ def check_size(p: Path) -> None:
             raise ValueError(f"압축을 풀면 {MAX_UNZIPPED // 1024 // 1024}MB 를 넘는 파일은 읽지 않습니다.")
 
 
-def cell_text(value) -> str:
-    """표 한 칸에 넣을 글. 줄바꿈과 '|' 는 표를 깨므로 바꾼다."""
+def cell_text(value: object) -> str:
+    """표 한 칸에 넣을 글을 만든다. 줄바꿈과 '|' 는 표를 깨므로 바꾼다."""
     if value is None:
         return ""
     if isinstance(value, float):
@@ -61,7 +62,7 @@ def cell_text(value) -> str:
     return str(value).strip().replace("\r", "").replace("\n", " ").replace("\v", " ").replace("|", "\\|")
 
 
-def table_line(cells) -> str:
+def table_line(cells: Iterable[object]) -> str:
     return "| " + " | ".join(cell_text(c) for c in cells) + " |"
 
 
@@ -69,14 +70,24 @@ def table_line(cells) -> str:
 # 그림
 # ──────────────────────────────────────────────────────────────
 class Pictures:
-    """문서에 나온 그림을 번호순으로 모은다. 같은 그림(쪽마다 반복되는 로고 등)은 한 번만 담는다."""
+    """문서에 나온 그림을 번호순으로 모은다.
 
-    def __init__(self):
+    같은 그림(쪽마다 반복되는 로고 등)은 한 번만 담는다.
+    """
+
+    def __init__(self) -> None:
         self.blobs: list[bytes] = []
         self.seen: dict[str, int] = {}
 
     def add(self, blob: bytes) -> str:
-        """글에 남길 자리표시를 돌려준다. 아이콘처럼 작은 그림이면 빈 문자열."""
+        """그림을 담는다.
+
+        Args:
+            blob: 그림 파일 내용.
+
+        Returns:
+            글에 남길 자리표시. 아이콘처럼 작은 그림이면 빈 문자열.
+        """
         from PIL import Image               # pip install Pillow
 
         digest = hashlib.sha256(blob).hexdigest()
@@ -96,7 +107,14 @@ class Pictures:
 
 
 def to_model_image(blob: bytes) -> tuple[bytes, str]:
-    """그림을 모델에 넘길 모양으로 : 긴 변 MAX_SIDE 이하, 투명 배경은 흰색, (바이트, 'png'|'jpeg')."""
+    """그림을 모델에 넘길 모양으로 바꾼다 : 긴 변 MAX_SIDE 이하, 투명 배경은 흰색.
+
+    Args:
+        blob: 그림 파일 내용.
+
+    Returns:
+        (바이트, 'png' 또는 'jpeg').
+    """
     from PIL import Image
 
     with Image.open(io.BytesIO(blob)) as img:
@@ -116,8 +134,16 @@ def to_model_image(blob: bytes) -> tuple[bytes, str]:
 # ──────────────────────────────────────────────────────────────
 # 차트  (pptx · xlsx 가 같은 XML 모양을 쓴다)
 # ──────────────────────────────────────────────────────────────
-def _points(node, lookup) -> list:
-    """차트의 항목 이름 또는 값 목록. 파일에 저장된 사본이 없으면 lookup(셀 범위)으로 시트에서 읽는다."""
+def _points(node: etree._Element | None, lookup: Callable[[str], list] | None) -> list:
+    """차트의 항목 이름 또는 값 목록을 읽는다.
+
+    Args:
+        node: 차트 XML 의 항목 또는 값 칸.
+        lookup: 셀 범위를 받아 시트에서 값을 읽는 함수. 파일에 저장된 사본이 없을 때 쓴다.
+
+    Returns:
+        이름 또는 값들.
+    """
     if node is None:
         return []
     cached = node.xpath(".//c:lvl[1]/c:pt | .//c:strCache/c:pt | .//c:numCache/c:pt"
@@ -132,8 +158,8 @@ def _points(node, lookup) -> list:
     return [literal] if literal else []
 
 
-def chart_text(xml: bytes, lookup=None) -> str:
-    """차트 XML → '[차트: 종류, 제목]' 머리말과 '항목 | 계열…' 표."""
+def chart_text(xml: bytes, lookup: Callable[[str], list] | None = None) -> str:
+    """차트 XML 을 '[차트: 종류, 제목]' 머리말과 '항목 | 계열…' 표로 바꾼다."""
     root = parse_xml(xml)
     title = "".join(root.xpath(".//c:chart/c:title//a:t/text()", namespaces=NS)).strip()
     kinds = [etree.QName(e).localname.removesuffix("Chart")
@@ -156,8 +182,10 @@ def chart_text(xml: bytes, lookup=None) -> str:
             lines.append(table_line(level.xpath("cx:pt/text()", namespaces=NS)[:MAX_POINTS]))
         return "\n".join(lines)
 
+    def pick(values: list, i: int) -> object:
+        return values[i] if i < len(values) else None
+
     rows = max(len(categories), *(len(c) for c in columns))
-    pick = lambda values, i: values[i] if i < len(values) else None
     lines = [f"[차트: {', '.join(kinds) or '종류 모름'}{', 제목 ' + title if title else ''}]",
              table_line(["항목", *names])]
     lines += [table_line([pick(categories, i) if categories else i + 1, *(pick(c, i) for c in columns)])
@@ -173,7 +201,7 @@ def smartart_text(xml: bytes) -> str:
 # ──────────────────────────────────────────────────────────────
 # PowerPoint
 # ──────────────────────────────────────────────────────────────
-def _shape_lines(shapes, lines: list[str]) -> None:
+def _shape_lines(shapes: Iterable[Any], lines: list[str]) -> None:
     """도형을 위→아래, 왼쪽→오른쪽 순서로 읽는다. 묶음(그룹)은 안으로 들어간다."""
     for shape in sorted(shapes, key=lambda s: (s.top or 0, s.left or 0)):
         if hasattr(shape, "shapes"):
@@ -188,7 +216,16 @@ def _shape_lines(shapes, lines: list[str]) -> None:
 
 
 def pptx_content(p: Path) -> tuple[str, list[bytes]]:
-    """슬라이드마다 '[슬라이드 N]' 머리말 → 글 · 표 · 차트 → SmartArt → 그림 → 발표자 노트."""
+    """pptx 를 읽는다.
+
+    슬라이드마다 '[슬라이드 N]' 머리말 → 글 · 표 · 차트 → SmartArt → 그림 → 발표자 노트.
+
+    Args:
+        p: 파일 경로.
+
+    Returns:
+        (글, 그림들).
+    """
     from pptx import Presentation               # pip install python-pptx
 
     check_size(p)
@@ -220,7 +257,11 @@ def pptx_content(p: Path) -> tuple[str, list[bytes]]:
 # Excel
 # ──────────────────────────────────────────────────────────────
 def _rels(z: zipfile.ZipFile, part: str) -> dict[str, tuple[str, str]]:
-    """part 가 가리키는 파일들 {관계 id: (종류, zip 안의 경로)}."""
+    """part 가 가리키는 파일들을 찾는다.
+
+    Returns:
+        {관계 id: (종류, zip 안의 경로)}.
+    """
     folder, name = posixpath.split(part)
     path = posixpath.join(folder, "_rels", name + ".rels")
     if path not in z.namelist():
@@ -235,8 +276,9 @@ def _rels(z: zipfile.ZipFile, part: str) -> dict[str, tuple[str, str]]:
     return out
 
 
-def _sheet_objects(z: zipfile.ZipFile, sheet_part: str, pictures: Pictures, lookup) -> list[str]:
-    """시트 위에 올려 둔 차트 · 그림 (sheet → drawing → chart · image)."""
+def _sheet_objects(z: zipfile.ZipFile, sheet_part: str, pictures: Pictures,
+                   lookup: Callable[[str], list]) -> list[str]:
+    """시트 위에 올려 둔 차트 · 그림을 읽는다 (sheet → drawing → chart · image)."""
     lines = []
     for kind, drawing in _rels(z, sheet_part).values():
         if kind != "drawing" or drawing not in z.namelist():
@@ -257,8 +299,17 @@ def _sheet_objects(z: zipfile.ZipFile, sheet_part: str, pictures: Pictures, look
 
 
 def xlsx_content(p: Path) -> tuple[str, list[bytes]]:
-    """시트마다 '[시트 이름]' 머리말 → 칸의 값(행 번호를 앞에 붙인 표) → 차트 · 그림.
-    수식은 저장된 계산 결과를 보여 주고, 결과가 저장돼 있지 않으면 수식을 그대로 보여 준다."""
+    """xlsx 를 읽는다.
+
+    시트마다 '[시트 이름]' 머리말 → 칸의 값(행 번호를 앞에 붙인 표) → 차트 · 그림.
+    수식은 저장된 계산 결과를 보여 주고, 결과가 저장돼 있지 않으면 수식을 그대로 보여 준다.
+
+    Args:
+        p: 파일 경로.
+
+    Returns:
+        (글, 그림들).
+    """
     import openpyxl                             # pip install openpyxl
     from openpyxl.utils.cell import range_boundaries
 
@@ -267,7 +318,7 @@ def xlsx_content(p: Path) -> tuple[str, list[bytes]]:
     formulas = openpyxl.load_workbook(p, read_only=True, data_only=False)
 
     def lookup(ref: str) -> list:
-        """"'시트 1'!$B$2:$B$5" → 그 범위의 값 목록."""
+        """셀 범위의 값 목록을 읽는다. 예) "'시트 1'!$B$2:$B$5"."""
         name, _, area = ref.rpartition("!")
         name = name.strip("'").replace("''", "'")
         if name not in values.sheetnames:

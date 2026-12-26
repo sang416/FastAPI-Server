@@ -1,5 +1,4 @@
-"""
-웹 페이지 하나를 읽어 글로 바꾼다 (mcp_servers/web.py 의 read_page 가 쓴다)
+"""웹 페이지 하나를 읽어 글로 바꾼다 (mcp_servers/web.py 의 read_page 가 쓴다).
 
 누구나 로그인하는 사이트라서, 모델이 주는 주소를 그대로 열면 안 된다.
   · http · https, 기본 포트(80 · 443)만
@@ -29,7 +28,18 @@ BLOCK_TAGS = ("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", 
 
 
 def public_ip(host: str, port: int) -> str:
-    """host 의 IP 하나. 공인 주소가 아닌 것이 하나라도 섞여 있으면 거절한다."""
+    """host 의 IP 하나를 찾는다.
+
+    Args:
+        host: 서버 이름.
+        port: 포트 번호.
+
+    Returns:
+        접속할 IP.
+
+    Raises:
+        ToolError: 주소를 찾을 수 없거나, 공인 주소가 아닌 것이 하나라도 섞여 있을 때.
+    """
     try:
         found = {info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
     except (socket.gaierror, UnicodeError):
@@ -43,7 +53,17 @@ def public_ip(host: str, port: int) -> str:
 
 
 def check_url(url: str) -> tuple[httpx.URL, str]:
-    """주소를 검사해 (주소, 접속할 IP) 를 돌려준다."""
+    """열어도 되는 주소인지 검사한다.
+
+    Args:
+        url: 모델이 준 주소.
+
+    Returns:
+        (주소, 접속할 IP).
+
+    Raises:
+        ToolError: 형식이 틀렸거나 막아 둔 주소일 때.
+    """
     try:
         target = httpx.URL(url.strip())
     except (httpx.InvalidURL, ValueError):
@@ -56,7 +76,17 @@ def check_url(url: str) -> tuple[httpx.URL, str]:
 
 
 def download(url: str) -> tuple[str, str, bytes, str | None]:
-    """(최종 주소, 내용 종류, 본문, charset)."""
+    """페이지를 내려받는다. 다른 주소로 넘기면 따라가며 그때마다 검사한다.
+
+    Args:
+        url: 페이지 주소.
+
+    Returns:
+        (최종 주소, 내용 종류, 본문, charset).
+
+    Raises:
+        ToolError: 받지 못했거나, 글이 아니거나, 막아 둔 주소일 때.
+    """
     started = time.monotonic()
     with httpx.Client(timeout=10, trust_env=False, follow_redirects=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
@@ -86,8 +116,18 @@ def download(url: str) -> tuple[str, str, bytes, str | None]:
 
 
 def decode(body: bytes, charset: str | None) -> str:
-    """서버가 알려 준 charset → 문서의 meta → UTF-8 → cp949(옛 한글 페이지) 가운데 깨지지 않는 첫 번째.
-    모두 조금씩 깨지면 글자 몇 개만 깨진 것을 쓴다 (한 글자 때문에 페이지 전체를 다른 방식으로 읽지 않게)."""
+    """본문을 깨지지 않는 방식으로 글로 바꾼다.
+
+    서버가 알려 준 charset → 문서의 meta → UTF-8 → cp949(옛 한글 페이지) 차례로 해 본다.
+
+    Args:
+        body: 받은 본문.
+        charset: 서버가 알려 준 글자 방식.
+
+    Returns:
+        깨지지 않는 첫 번째 글.
+        모두 조금씩 깨지면 글자 몇 개만 깨진 것을 쓴다 (한 글자 때문에 페이지 전체를 다른 방식으로 읽지 않게).
+    """
     meta = re.search(rb"""<meta[^>]+charset=["']?([\w-]+)""", body[:4096], re.IGNORECASE)
     damaged = []                                              # (깨진 글자 수, 읽은 글)
     for encoding in (charset, meta and meta.group(1).decode(), "utf-8", "cp949"):
@@ -108,7 +148,14 @@ def decode(body: bytes, charset: str | None) -> str:
 
 
 def html_to_text(source: str) -> tuple[str, str]:
-    """HTML → (제목, 본문 글). 메뉴 · 스크립트 같은 것은 뺀다."""
+    """HTML 에서 글을 뽑는다. 메뉴 · 스크립트 같은 것은 뺀다.
+
+    Args:
+        source: HTML.
+
+    Returns:
+        (제목, 본문 글).
+    """
     try:
         root = html.document_fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", source))
     except (etree.ParserError, ValueError):
@@ -134,7 +181,14 @@ def html_to_text(source: str) -> tuple[str, str]:
 
 
 def read(url: str) -> tuple[str, str, str]:
-    """(최종 주소, 제목, 글)."""
+    """웹 페이지 하나를 읽는다.
+
+    Args:
+        url: 페이지 주소.
+
+    Returns:
+        (최종 주소, 제목, 글).
+    """
     try:
         final, kind, body, charset = download(url)
     except httpx.HTTPError as e:

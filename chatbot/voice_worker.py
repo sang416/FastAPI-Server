@@ -1,6 +1,4 @@
-"""
-음성 모델을 돌리는 자식 프로세스 (chatbot/voice.py 가 켜고 끈다. 직접 부르지 않는다)
-==================================================================================
+"""음성 모델을 돌리는 자식 프로세스 (chatbot/voice.py 가 켜고 끈다. 직접 부르지 않는다).
 
 모델이 메모리를 7GB 쯤 쓰므로 웹 서버와 나눈다 → 한동안 안 쓰면 프로세스를 끝내 메모리를 모두 돌려주고,
 코드를 고쳐 서버가 다시 떠도 모델 때문에 늦어지지 않는다.
@@ -16,6 +14,7 @@ import json
 import os
 import struct
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -37,10 +36,18 @@ def pack(header: dict, sound: bytes = b"") -> bytes:
 
 
 def only_speech(sound: np.ndarray) -> np.ndarray | None:
-    """앞뒤의 긴 조용한 곳을 자르고, 작은 소리는 키운다.  말소리가 없으면 None.
+    """앞뒤의 긴 조용한 곳을 자르고, 작은 소리는 키운다.
+
     받아쓰기 모델은 조용한 녹음이나 잡음에서 '감사합니다' 같은 없는 말을 지어낸다 (실측) → 그런 소리는 아예 넘기지 않는다.
     말소리는 크기가 계속 바뀌고 잡음은 고르다 → 가장 큰 0.2초가 가장 조용한 곳의 2배는 되어야 말소리로 본다.
-    크기만으로 거르지 않는다 : 작게 말하거나 쉬지 않고 짧게 말한 것까지 버리게 된다 (실측)."""
+    크기만으로 거르지 않는다 : 작게 말하거나 쉬지 않고 짧게 말한 것까지 버리게 된다 (실측).
+
+    Args:
+        sound: 녹음한 소리.
+
+    Returns:
+        다듬은 소리. 말소리가 없으면 None.
+    """
     count = len(sound) // FRAME
     if count < 10:
         return None
@@ -54,7 +61,10 @@ def only_speech(sound: np.ndarray) -> np.ndarray | None:
 
 
 def only_hints(text: str, words: list[str]) -> bool:
-    """미리 알려 준 낱말(voice.words)만 늘어놓은 글인지.  말이 아닌 소리(자판 · 숨소리)를 들으면 모델이 그 목록을 그대로 읊는다 (실측)."""
+    """미리 알려 준 낱말(voice.words)만 늘어놓은 글인지 알아낸다.
+
+    말이 아닌 소리(자판 · 숨소리)를 들으면 모델이 그 목록을 그대로 읊는다 (실측).
+    """
     found = 0
     for word in sorted(words, key=len, reverse=True):
         found += text.count(word)
@@ -63,13 +73,26 @@ def only_hints(text: str, words: list[str]) -> bool:
 
 
 def longest(text: str) -> int:
-    """이 글을 읽는 데 쓸 토큰의 한도. 모델이 가끔 끝낼 곳을 놓치고 끝없이 소리를 만들기 때문에 꼭 필요하다."""
+    """이 글을 읽는 데 쓸 토큰의 한도를 정한다.
+
+    모델이 가끔 끝낼 곳을 놓치고 끝없이 소리를 만들기 때문에 꼭 필요하다.
+    """
     return int(CODES_PER_SEC * (4 + sum(0.7 if c.isascii() and c.isalnum() else 0.35 for c in text)))
 
 
 def change_speed(sound: np.ndarray, rate: int, speed: float) -> np.ndarray:
     """목소리 높이는 그대로 두고 빠르기만 바꾼다 (WSOLA).
-    소리를 30ms 조각으로 잘라 반씩 겹쳐 붙이는데, 붙일 자리 앞뒤 10ms 에서 앞 조각과 물결이 가장 잘 이어지는 곳을 고른다."""
+
+    소리를 30ms 조각으로 잘라 반씩 겹쳐 붙이는데, 붙일 자리 앞뒤 10ms 에서 앞 조각과 물결이 가장 잘 이어지는 곳을 고른다.
+
+    Args:
+        sound: 원래 소리.
+        rate: 1초의 표본 수.
+        speed: 빠르기 (1 이면 그대로).
+
+    Returns:
+        빠르기를 바꾼 소리.
+    """
     hop, reach = rate * 15 // 1000, rate // 100
     size = hop * 2
     if abs(speed - 1) < 0.01 or len(sound) < size * 4:
@@ -92,18 +115,19 @@ def change_speed(sound: np.ndarray, rate: int, speed: float) -> np.ndarray:
 
 
 class Models:
-    """처음 쓸 때 올리는 두 모델."""
+    """처음 쓸 때 올리는 두 모델. 종류는 설정에 따라 달라서 Any 로 둔다."""
 
-    def __init__(self):
-        self.stt = self.tts = None
+    def __init__(self) -> None:
+        self.stt: Any = None
+        self.tts: Any = None
 
-    def listener(self):
+    def listener(self) -> Any:
         if self.stt is None:
             from mlx_audio.stt.utils import load_model
             self.stt = load_model(VOICE.stt_model)
         return self.stt
 
-    def speaker(self):
+    def speaker(self) -> Any:
         if self.tts is None:
             from mlx_audio.tts.utils import load_model
             self.tts = load_model(VOICE.tts_model)

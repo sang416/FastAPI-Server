@@ -1,6 +1,4 @@
-"""
-설정 불러오기 : config.json (앱 설정) · mcp_servers.json (MCP 서버 목록)
-======================================================================
+"""설정 불러오기 : config.json (앱 설정) · mcp_servers.json (MCP 서버 목록).
 
 - 이 모듈이 처음 import 될 때 config.json 을 한 번만 읽어 CONFIG 에 담는다.
   agent_main.py · chatbot/*.py 와 mcp_servers/*.py (자식 프로세스) 가 모두 이것을 import 해서 같은 값을 쓴다.
@@ -16,7 +14,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -35,7 +33,7 @@ def tool_full_name(server: str, tool: str) -> str:
 # 비밀 값 · 사용자별 폴더
 # ──────────────────────────────────────────────────────────────
 def read_env(key: str) -> str:
-    """환경변수 → 없으면 .env 파일의 key=값. 둘 다 없으면 빈 글."""
+    """환경변수를 읽고, 없으면 .env 파일의 key=값 을 읽는다. 둘 다 없으면 빈 글."""
     if os.getenv(key):
         return os.environ[key]
     env_file = BASE_DIR / ".env"
@@ -53,7 +51,15 @@ OWNER_ID = "owner"   # 소유자의 사용자 id. 로그인 기능이 생기기 
 
 
 def user_folder(base: Path, user_id: str) -> Path:
-    """사용자의 파일을 두는 폴더 (없으면 만든다).  소유자 → base 바로 아래,  그 밖 → base/users/<id>"""
+    """사용자의 파일을 두는 폴더를 돌려준다 (없으면 만든다).
+
+    Args:
+        base: 모든 사용자의 폴더가 들어 있는 곳.
+        user_id: 사용자 id.
+
+    Returns:
+        소유자면 base 바로 아래, 그 밖에는 base/users/<id>.
+    """
     if not re.fullmatch(r"[\w-]+", user_id):
         raise ValueError("사용자 id 가 올바르지 않습니다")
     folder = base if user_id == OWNER_ID else base / "users" / user_id
@@ -84,7 +90,7 @@ class OllamaConfig(_Strict):
     num_predict: int = Field(16384, gt=0)         # 모델 호출 한 번에 생성할 최대 토큰 (추론 포함). 같은 말 반복에 빠져도 여기서 끊긴다
 
     @model_validator(mode="after")
-    def _history_fits(self):
+    def _history_fits(self) -> Self:
         if self.max_history_tokens + self.answer_tokens >= self.num_ctx:
             raise ValueError("max_history_tokens + answer_tokens 는 num_ctx 보다 작아야 합니다 (나머지가 시스템 프롬프트 · 도구 설명 몫)")
         if self.num_predict >= self.num_ctx:
@@ -147,7 +153,7 @@ class VoiceConfig(_Strict):
 
     @property
     def ref_words(self) -> str:
-        """목소리 파일에서 말한 글. 파일이 없으면 빈 글."""
+        """목소리 파일에서 말한 글을 읽는다. 파일이 없으면 빈 글."""
         path = BASE_DIR / self.ref_text
         return " ".join(path.read_text(encoding="utf-8").split()) if path.is_file() else ""
 
@@ -325,7 +331,7 @@ def _load_app_config() -> AppConfig:
 
 
 def load_mcp_servers() -> dict[str, McpServerConfig]:
-    """mcp_servers.json 에서 enabled 인 서버만 돌려준다 (파일에 적힌 순서 그대로)."""
+    """mcp_servers.json 에서 enabled 인 서버만 읽는다 (파일에 적힌 순서 그대로)."""
     servers = McpServersFile.model_validate(_read_json(MCP_SERVERS_FILE)).servers
     for name in servers:
         if TOOL_SEP in name:

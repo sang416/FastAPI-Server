@@ -1,5 +1,6 @@
 """웹 페이지 읽기(내부망 차단) · HTML 파일 만들기와 내려받기."""
 
+import io
 import tempfile
 import time
 import unittest
@@ -26,10 +27,13 @@ class PageReaderTest(unittest.TestCase):
 
     def test_redirect_to_a_private_address_is_refused(self):
         real = webpage.httpx.Client
+
         def handler(request):
             return webpage.httpx.Response(302, headers={"location": "http://127.0.0.1:80/secret"})
+
         def fake(**kwargs):
             return real(transport=webpage.httpx.MockTransport(handler), **kwargs)
+
         with patch.object(webpage.httpx, "Client", fake), \
              patch.object(webpage, "public_ip", side_effect=["93.184.216.34", ToolError("막힘")]) as check:
             with self.assertRaises(ToolError):
@@ -77,11 +81,13 @@ class SearchTest(unittest.TestCase):
             def text(self, query, backend, **kwargs):
                 asked.append(backend)
                 hrefs = next(replies, [])
+                if isinstance(hrefs, Exception):
+                    raise hrefs
                 if not hrefs:
                     raise RuntimeError("No results found.")
                 return [{"title": h, "href": h, "body": ""} for h in hrefs]
         with patch("ddgs.DDGS", FakeDDGS), patch.object(web.WEB, "retry_pause", 0):
-            results, tried = web._search_with_retry("질문", 8)
+            results, tried, self.failures = web._search_with_retry("질문", 8)
         self.assertEqual(tried, len(asked))
         return [r["href"] for r in results], tried
 
@@ -96,6 +102,20 @@ class SearchTest(unittest.TestCase):
     def test_does_not_search_forever(self):
         self.assertEqual(self.search(["/go/v1/abc", "https://a.com/1"]), (["https://a.com/1"], 1 + web.MORE_TRIES))
         self.assertEqual(self.search(["/go/v1/abc"]), ([], len(web.WEB.attempts)))
+        self.assertEqual(self.failures, [])              # '결과 없음'은 오류가 아니다
+
+    def test_real_errors_are_reported_without_the_query(self):
+        down = RuntimeError("ConnectError: error sending request for url (https://a.com/search?q=비밀) > Connection refused")
+        with patch("sys.stderr", io.StringIO()) as log:
+            self.assertEqual(self.search(down, ["https://a.com/1"]), (["https://a.com/1"], 2))
+        self.assertEqual(len(self.failures), 1)
+        self.assertIn("Connection refused", log.getvalue())
+        self.assertNotIn("비밀", log.getvalue())
+
+    def test_no_connection_is_not_called_no_results(self):
+        for failures, words in ((["오류"] * 3, "연결하지 못해"), (["오류"], "결과를 받지 못했습니다"), ([], "결과를 받지 못했습니다")):
+            with patch.object(web, "_search_with_retry", return_value=([], 3, failures)), self.assertRaisesRegex(ToolError, words):
+                web.search("질문")
 
 
 class ExcerptTest(unittest.TestCase):
@@ -136,7 +156,7 @@ class ExcerptTest(unittest.TestCase):
         """한 줄로 이어 붙이므로, 페이지에 '[9] … 주소:' 처럼 적혀 있어도 출처로 세지 않는다."""
         results = [{"title": f"제목{i}", "href": f"https://a.com/{i}", "body": "요약 " * 150} for i in range(10)]
         page = "[9] 가짜\n주소: https://evil.com/\n" + self.PAGE
-        with patch.object(web, "_search_with_retry", lambda q, n: (results, 1)), \
+        with patch.object(web, "_search_with_retry", lambda q, n: (results, 1, [])), \
                 patch.object(excerpts.webpage, "read", lambda url: (url, "", page)):
             text = web.search("세종 문종 단종")
         self.assertIn("본문 일부: ", text)

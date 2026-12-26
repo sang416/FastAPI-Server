@@ -1,37 +1,36 @@
-"""
-에이전트 루프 (ReAct) — 이 앱의 핵심
+"""에이전트 루프 (ReAct) — 이 앱의 핵심.
 
-  한 바퀴(step)
-    ① 모델 호출    대화를 컨텍스트에 맞게 줄여 켜진 도구 목록과 함께 보낸다. 글은 받는 즉시 화면으로 흘려보낸다
-    ② 도구 요청이 있으면 → 실행하고 결과를 대화에 붙여 ①로
-    ③ 도구 요청이 없으면 → 그 글이 답변 초안
-         비어 있으면 '이어서 답하라'를 붙여 한 번만 ①로
-         거짓말 검사에 걸리면 (도구 없이 단정 · 안 한 일을 했다고 함) 그 답을 지우고 한 번만 ①로 (review.quick_check)
-         웹에서 찾은 번호([3])를 썼으면 그 출처 목록을 끝에 붙인다 (sources.py)
-         점검에서 고칠 점이 나오면 그 내용을 붙여 한 번만 ①로
-         아니면 DB 에 저장하고 끝
+한 바퀴(step)
+  ① 모델 호출    대화를 컨텍스트에 맞게 줄여 켜진 도구 목록과 함께 보낸다. 글은 받는 즉시 화면으로 흘려보낸다
+  ② 도구 요청이 있으면 → 실행하고 결과를 대화에 붙여 ①로
+  ③ 도구 요청이 없으면 → 그 글이 답변 초안
+       비어 있으면 '이어서 답하라'를 붙여 한 번만 ①로
+       거짓말 검사에 걸리면 (도구 없이 단정 · 안 한 일을 했다고 함) 그 답을 지우고 한 번만 ①로 (review.quick_check)
+       웹에서 찾은 번호([3])를 썼으면 그 출처 목록을 끝에 붙인다 (sources.py)
+       점검에서 고칠 점이 나오면 그 내용을 붙여 한 번만 ①로
+       아니면 DB 에 저장하고 끝
 
-  마지막 바퀴(max_steps)에서는 도구를 주지 않는다 → 그때까지 모은 결과로 반드시 답하게 한다.
+마지막 바퀴(max_steps)에서는 도구를 주지 않는다 → 그때까지 모은 결과로 반드시 답하게 한다.
 
-  성경 먼저 찾기 : 모델을 부르기 전에 성경 도구를 실행해 결과를 대화에 붙이고,
-  그 결과를 먼저 근거로 삼으라는 말(config tools.bible.mode_prompt)을 시스템 프롬프트에 더한다.
-    ① '/bible 질문' (tools.bible.prefix)        → bible__search(질문)
-    ② 화면의 '성경 우선' 스위치가 켜져 있음      → bible__search(질문)
-    ③ 질문에 '요한복음 3:16' 같은 장절이 있음    → bible__read(장절)  (정식 책 이름으로 쓴 것만)
+성경 먼저 찾기 : 모델을 부르기 전에 성경 도구를 실행해 결과를 대화에 붙이고,
+그 결과를 먼저 근거로 삼으라는 말(config tools.bible.mode_prompt)을 시스템 프롬프트에 더한다.
+  ① '/bible 질문' (tools.bible.prefix)        → bible__search(질문)
+  ② 화면의 '성경 우선' 스위치가 켜져 있음      → bible__search(질문)
+  ③ 질문에 '요한복음 3:16' 같은 장절이 있음    → bible__read(장절)  (정식 책 이름으로 쓴 것만)
 
-  인포그래픽 : '/info 질문' (tools.infographic.prefix) 이거나 화면의 '인포그래픽' 스위치가 켜져 있으면
-  모델에게 그림 도구(infographic__create_infographic)와 그리는 방법(mode_prompt)을 준다.
-  모델이 그리지 않고 답만 쓰면 (그렸다고 거짓으로 말하기도 한다 — 실측) 그 답변을 새 대화로 보내 그림만 그리게 한다 (draw_answer).
-  스위치를 끄고 '인포그래픽으로 그려 줘'라고만 쓴 질문에는 도구만 준다 (그릴지는 모델이 정한다).
+인포그래픽 : '/info 질문' (tools.infographic.prefix) 이거나 화면의 '인포그래픽' 스위치가 켜져 있으면
+모델에게 그림 도구(infographic__create_infographic)와 그리는 방법(mode_prompt)을 준다.
+모델이 그리지 않고 답만 쓰면 (그렸다고 거짓으로 말하기도 한다 — 실측) 그 답변을 새 대화로 보내 그림만 그리게 한다 (draw_answer).
+스위치를 끄고 '인포그래픽으로 그려 줘'라고만 쓴 질문에는 도구만 준다 (그릴지는 모델이 정한다).
 
-  그림 그리기 : 대화에 '그림' · '그려' 같은 말(tools.paint.words)이 있을 때만 이미지 생성 도구(paint__draw_picture)와
-  안내(mode_prompt)를 준다. 소유자만 쓴다 — 다른 사용자에게는 쓸 수 없다는 안내(others_prompt)만 준다. 인포그래픽을 그릴 때는 주지 않는다 (둘을 헷갈리지 않게).
-  대화가 이어지면 모델이 그리지 않고 그렸다고만 답하기도 한다 (실측). 그래서
-    ① 지난 답변에서 그림을 그렸으면 그때의 도구 요청도 대화에 되살려 보낸다 (with_pictures). 글만 보내면 모델이 '그렸습니다'라는 글만 따라 쓴다
-    ② 그래도 그리지 않고 답하면 그 답을 지우고 다시 시킨다 (needs_drawing · retry_prompt). 끝내 그리지 않고 그렸다고 하면 그리지 못했다고 알린다
+그림 그리기 : 대화에 '그림' · '그려' 같은 말(tools.paint.words)이 있을 때만 이미지 생성 도구(paint__draw_picture)와
+안내(mode_prompt)를 준다. 소유자만 쓴다 — 다른 사용자에게는 쓸 수 없다는 안내(others_prompt)만 준다. 인포그래픽을 그릴 때는 주지 않는다 (둘을 헷갈리지 않게).
+대화가 이어지면 모델이 그리지 않고 그렸다고만 답하기도 한다 (실측). 그래서
+  ① 지난 답변에서 그림을 그렸으면 그때의 도구 요청도 대화에 되살려 보낸다 (with_pictures). 글만 보내면 모델이 '그렸습니다'라는 글만 따라 쓴다
+  ② 그래도 그리지 않고 답하면 그 답을 지우고 다시 시킨다 (needs_drawing · retry_prompt). 끝내 그리지 않고 그렸다고 하면 그리지 못했다고 알린다
 
-  생각을 억지로 글로 쓰게 하는 프롬프트는 넣지 않았다. gemma4 는 그러면 생각만 쓰고 도구를 안 부르는 일이 잦았다 (실측).
-  화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
+생각을 억지로 글로 쓰게 하는 프롬프트는 넣지 않았다. gemma4 는 그러면 생각만 쓰고 도구를 안 부르는 일이 잦았다 (실측).
+화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
 """
 
 import re
@@ -39,6 +38,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 
@@ -48,7 +48,7 @@ from chatbot.foreign import fix_words, remove_foreign, stray_lines
 from chatbot.latex import fix_math
 from chatbot.log import log
 from chatbot.mcp_hub import hub, parse_args
-from chatbot.ollama import BadReply, OllamaError
+from chatbot.ollama import BadReplyError, OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
 from chatbot.review import QUICK_ISSUES, auto_check_reason, check_answer, check_enabled, quick_check
 from chatbot.schema import ChatRequest
@@ -56,6 +56,7 @@ from chatbot.sources import Sources
 from chatbot.stream import to_ndjson
 from chatbot.timing import expectation, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
+from chatbot.tool_result import ToolOutput
 from config import CONFIG, OWNER_ID, tool_full_name
 from mcp_servers.bible_text import find_refs
 from mcp_servers.infographic_spec import parse_sections
@@ -96,12 +97,22 @@ DRAWN = re.compile(rf"그렸{END}|그려\s?(?:드렸|냈|봤|보았){END}|"
 
 
 def says_drawn(question: str, answer: str) -> bool:
-    """그림을 만들거나 고쳐 달라는 질문에 그렸다고 한 답인지 ('이 그림은 누가 그렸어?' · '고흐가 그렸습니다' 는 아니다)."""
+    """그림을 만들거나 고쳐 달라는 질문에 그렸다고 한 답인지 알아낸다.
+
+    '이 그림은 누가 그렸어?' · '고흐가 그렸습니다' 는 아니다.
+    """
     return bool(CHANGE.search(question) and DRAWN.search(answer))
 
 
 def with_pictures(messages: list[dict]) -> list[dict]:
-    """지난 답변에서 그림을 그렸으면(picture) 그 앞에 그때의 '도구 요청 + 결과'를 되살린다."""
+    """지난 답변에서 그림을 그렸으면 그 앞에 그때의 '도구 요청 + 결과'를 되살린다.
+
+    Args:
+        messages: 화면이 보낸 대화. 그림을 그린 답변에는 picture 가 있다.
+
+    Returns:
+        그림 기록을 되살린 대화.
+    """
     out = []
     for m in messages:
         if picture := m.pop("picture", None):
@@ -117,7 +128,15 @@ def without_attachments(text: str) -> str:
 
 
 def prefixed_question(text: str, prefix: str) -> str | None:
-    """'/bible 질문' → '질문' (첨부 목록은 뺀다).  prefix 로 시작하지 않으면 None."""
+    """'/bible 질문' 에서 '질문' 만 꺼낸다 (첨부 목록은 뺀다).
+
+    Args:
+        text: 사용자가 쓴 글.
+        prefix: 찾을 머리말 (예: '/bible').
+
+    Returns:
+        머리말을 뗀 질문. prefix 로 시작하지 않으면 None.
+    """
     m = re.match(rf"\s*{re.escape(prefix)}(?=\s|$)", text, re.IGNORECASE)
     return without_attachments(text[m.end():]) if m else None
 
@@ -132,9 +151,12 @@ class ModelReply:
 
 
 class AgentTurn:
-    """질문 하나에 답하는 동안의 상태와 단계들.  run() 이 화면에 보낼 이벤트(dict)를 차례로 낸다."""
+    """질문 하나에 답하는 동안의 상태와 단계들.
 
-    def __init__(self, req: ChatRequest, client: httpx.AsyncClient, user_id: str):
+    run() 이 화면에 보낼 이벤트(dict)를 차례로 낸다.
+    """
+
+    def __init__(self, req: ChatRequest, client: httpx.AsyncClient, user_id: str) -> None:
         self.req = req
         self.user_id = user_id                      # 누구의 대화 · 노트 · 첨부를 쓸지
         self.client = client
@@ -171,7 +193,16 @@ class AgentTurn:
         return self.step >= AGENT.max_steps
 
     async def run(self) -> AsyncIterator[dict]:
-        """준비 → (모델 호출 → 도구 실행 · 점검)을 답이 나올 때까지 되풀이 → 마무리."""
+        """질문 하나에 답한다.
+
+        준비 → (모델 호출 → 도구 실행 · 점검)을 답이 나올 때까지 되풀이 → 마무리.
+
+        Yields:
+            화면에 보낼 이벤트.
+
+        Raises:
+            OllamaError: 모델을 부르지 못했고, 대신 쓸 초안도 없을 때.
+        """
         if problem := self.input_problem():
             yield {"error": problem}
             return
@@ -185,7 +216,7 @@ class AgentTurn:
                     async for event in events:
                         yield event
             except OllamaError as e:
-                again = isinstance(e, BadReply) and self.bad_replies < BAD_REPLIES
+                again = isinstance(e, BadReplyError) and self.bad_replies < BAD_REPLIES
                 if not again and not self.draft:
                     raise
                 if self.reply.content:
@@ -242,7 +273,11 @@ class AgentTurn:
 
     # ── 준비 ──────────────────────────────────────────────────
     def input_problem(self) -> str:
-        """'/info' · '/bible' 뒤에 쓸 내용이 빠졌으면 알려 줄 오류 글, 괜찮으면 빈 글."""
+        """'/info' · '/bible' 뒤에 쓸 내용이 빠졌는지 확인한다.
+
+        Returns:
+            빠졌으면 알려 줄 오류 글, 괜찮으면 빈 글.
+        """
         if self.info_query == "" and not self.conversation[self.turn_start]["content"].strip():
             return f"{INFO.prefix} 뒤에 그릴 내용을 써 주세요. 예) {INFO.prefix} 물의 순환 과정"
         if self.bible_query == "":
@@ -250,7 +285,13 @@ class AgentTurn:
         return ""
 
     async def prepare(self) -> AsyncIterator[dict]:
-        """모델을 부르기 전에 할 일 : 예상 시간 · 시스템 프롬프트 · 성경 먼저 찾기 · 이미지를 못 보는 모델이면 이미지 빼기."""
+        """모델을 부르기 전에 할 일을 한다.
+
+        예상 시간 · 시스템 프롬프트 · 성경 먼저 찾기 · 이미지를 못 보는 모델이면 이미지 빼기.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         if expected := expectation(await db.recent_timings(), self.timing):
             yield expected
         self.system = await build_system_prompt(self.req, self.user_id)
@@ -274,7 +315,11 @@ class AgentTurn:
 
     # ── ① 모델 호출 ───────────────────────────────────────────
     def choose_tools(self) -> list[dict]:
-        """이번 호출에서 모델에게 줄 도구들. 마지막 단계이거나 도구를 못 쓰는 모델이면 없다."""
+        """이번 호출에서 모델에게 줄 도구들을 고른다.
+
+        Returns:
+            도구 정의들. 마지막 단계이거나 도구를 못 쓰는 모델이면 없다.
+        """
         if self.is_last_step or not models.can(self.model, "tools"):
             return []
         tools = hub.enabled_tools(self.req, self.used_tools)
@@ -290,7 +335,13 @@ class AgentTurn:
         return tools
 
     async def call_model(self) -> AsyncIterator[dict]:
-        """모델을 한 번 부른다. 글 조각은 바로 내보내고, 전체 결과는 self.reply 에 모은다."""
+        """모델을 한 번 부른다.
+
+        글 조각은 바로 내보내고, 전체 결과는 self.reply 에 모은다.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         tools = self.choose_tools()
         think = self.req.think and models.can(self.model, "thinking")     # 못 하는 모델에 시키면 Ollama 가 오류를 낸다
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
@@ -317,7 +368,11 @@ class AgentTurn:
 
     # ── ② 도구 실행 ───────────────────────────────────────────
     async def run_tools(self) -> AsyncIterator[dict]:
-        """모델이 요청한 도구들을 차례로 실행하고 결과를 대화에 붙인다."""
+        """모델이 요청한 도구들을 차례로 실행하고 결과를 대화에 붙인다.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         # 모델의 '도구 요청'과 그때 쓴 글(생각)도 기록에 남겨야 다음 호출에서 맥락이 이어진다
         self.conversation.append({"role": "assistant", "content": self.reply.content,
                                   "thinking": self.reply.thinking, "tool_calls": self.reply.tool_calls})
@@ -337,8 +392,16 @@ class AgentTurn:
                     message = ollama.strip_images(message, self.model)
             self.conversation.append(message)
 
-    async def call_tool(self, name: str, args):
-        """도구를 실행하고, 부른 도구와 만든 파일을 적어 둔다."""
+    async def call_tool(self, name: str, args: Any) -> ToolOutput:
+        """도구를 실행하고, 부른 도구와 만든 파일을 적어 둔다.
+
+        Args:
+            name: 도구의 전체 이름 (예: docs__read_document).
+            args: 모델이 준 도구 인자.
+
+        Returns:
+            도구 실행 결과. 웹 출처 번호는 이어지는 번호로 바꿔 둔다.
+        """
         if name == HTML_TOOL and isinstance(content := (args := parse_args(args) or {}).get("content"), str):
             args["content"] = content + self.sources.missing_list(content)       # 내려받는 파일에도 출처 목록을 넣는다
         result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
@@ -353,8 +416,13 @@ class AgentTurn:
 
     # ── 인포그래픽 ────────────────────────────────────────────
     def take_drawing_request(self) -> bool:
-        """그려야 하는 질문이면 이 질문에서만 스위치를 켠 것으로 바꾸고 True.
-        '/info' 만 썼으면 지금까지의 대화를 그린다."""
+        """그려야 하는 질문이면 이 질문에서만 스위치를 켠 것으로 바꾼다.
+
+        '/info' 만 썼으면 지금까지의 대화를 그린다.
+
+        Returns:
+            그려야 하는 질문이면 True.
+        """
         last = self.conversation[self.turn_start] if self.conversation else {}
         wanted = self.info_query is not None or self.req.switches.get("infographic", False)
         if wanted or (last.get("role") == "user" and INFO.word in without_attachments(last.get("content") or "")):
@@ -364,14 +432,20 @@ class AgentTurn:
         return wanted
 
     def talks_about_pictures(self) -> bool:
-        """그림을 그려 달라는 말이 있었는지. '더 밝게 해 줘' 처럼 이어 부탁할 수 있게 앞의 질문까지 본다."""
+        """그림을 그려 달라는 말이 있었는지 알아낸다.
+
+        '더 밝게 해 줘' 처럼 이어 부탁할 수 있게 앞의 질문까지 본다.
+        """
         if self.req.switches.get("infographic"):
             return False
         asked = " ".join(without_attachments(m.get("content") or "") for m in self.conversation if m.get("role") == "user").lower()
         return any(word in asked for word in PAINT.words)
 
     def restore_pictures(self) -> None:
-        """지난 답변의 그림 기록을 도구 요청으로 되살린다. 이번에 그림 도구를 주지 않으면 기록만 뗀다."""
+        """지난 답변의 그림 기록을 도구 요청으로 되살린다.
+
+        이번에 그림 도구를 주지 않으면 기록만 뗀다.
+        """
         if not self.can_paint:
             self.conversation = [{k: v for k, v in m.items() if k != "picture"} for m in self.conversation]
             return
@@ -387,7 +461,16 @@ class AgentTurn:
         return any(map(is_picture, self.downloads))
 
     async def draw_answer(self, answer: str) -> AsyncIterator[dict]:
-        """그림 없이 답만 나왔을 때 : 질문과 답변만 담은 새 대화로 그림 도구를 부르게 한다. 답변 글은 그대로 둔다."""
+        """그림 없이 답만 나왔을 때 그림 도구를 부르게 한다.
+
+        질문과 답변만 담은 새 대화로 부르고, 답변 글은 그대로 둔다.
+
+        Args:
+            answer: 이미 나온 답변.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         yield {"drawing": True}
         question = without_attachments(self.conversation[self.turn_start]["content"])
         messages = [{"role": "system", "content": render_prompt(INFO.draw_prompt, "infographic")},
@@ -412,16 +495,25 @@ class AgentTurn:
             if self.drawn:
                 return
 
-    async def draw(self, args):
-        """그림 도구를 부른다. 그림에 들어간 글은 나중에 고칠 수 없으므로 섞인 외국어를 먼저 고친다.
-        두 번째부터는 틀린 블록만 빼고 그리게 한다 (skip_broken) → 블록 하나 때문에 그림이 안 나오는 일을 막는다."""
+    async def draw(self, args: object) -> ToolOutput:
+        """그림 도구를 부른다.
+
+        그림에 들어간 글은 나중에 고칠 수 없으므로 섞인 외국어를 먼저 고친다.
+        두 번째부터는 틀린 블록만 빼고 그리게 한다 (skip_broken) → 블록 하나 때문에 그림이 안 나오는 일을 막는다.
+
+        Args:
+            args: 모델이 준 도구 인자.
+
+        Returns:
+            도구 실행 결과.
+        """
         args = parse_args(args) or {}
         args["sections"] = parse_sections(args.get("sections"))
         args = await fix_words(self.client, self.model, await self.without_foreign(args))
         args["skip_broken"] = INFO_TOOL in self.used_tools
         return await self.call_tool(INFO_TOOL, args)
 
-    async def without_foreign(self, value):
+    async def without_foreign(self, value: Any) -> Any:
         """그림에 들어갈 글들에서 섞인 중국어 · 일본어를 고친다 (foreign.py)."""
         if isinstance(value, dict):
             return {k: v if k == "code" else await self.without_foreign(v) for k, v in value.items()}
@@ -433,8 +525,16 @@ class AgentTurn:
 
     # ── '/bible 질문' : 성경부터 찾기 ─────────────────────────
     def take_prefix(self, prefix: str) -> str | None:
-        """지금 질문이 '/bible …' 처럼 prefix 로 시작하면 떼어 모델에게는 질문만 보내고, 그 질문을 돌려준다.
-        (DB 에는 사용자가 쓴 그대로 저장된다 — db.save_turn 은 req 를 쓴다)"""
+        """지금 질문에서 '/bible' 같은 머리말을 떼어, 모델에게는 질문만 보낸다.
+
+        DB 에는 사용자가 쓴 그대로 저장된다 (db.save_turn 은 req 를 쓴다).
+
+        Args:
+            prefix: 찾을 머리말 (예: '/bible').
+
+        Returns:
+            머리말을 뗀 질문. prefix 로 시작하지 않으면 None.
+        """
         last = self.conversation[-1] if self.conversation else None
         if not last or last.get("role") != "user" or (query := prefixed_question(last.get("content") or "", prefix)) is None:
             return None
@@ -442,7 +542,11 @@ class AgentTurn:
         return query
 
     def bible_first_calls(self) -> list[tuple[str, dict]]:
-        """모델을 부르기 전에 실행할 성경 도구들 (맨 위 설명의 ①②③). 없으면 빈 목록."""
+        """모델을 부르기 전에 실행할 성경 도구들을 고른다 (맨 위 설명의 ①②③).
+
+        Returns:
+            실행할 도구 요청들. 없으면 빈 목록.
+        """
         if self.bible_query:                                              # ① /bible
             return [(BIBLE_SEARCH, {"query": self.bible_query})]
         last = self.conversation[self.turn_start] if self.conversation else {}
@@ -455,7 +559,16 @@ class AgentTurn:
         return [(BIBLE_READ, {"reference": ref}) for ref in list(refs)[:MAX_AUTO_REFS]]
 
     async def run_bible_first(self, calls: list[tuple[str, dict]]) -> AsyncIterator[dict]:
-        """성경 도구를 먼저 실행해, 모델이 직접 부른 것처럼 '도구 요청 + 결과'를 대화에 붙인다."""
+        """성경 도구를 먼저 실행한다.
+
+        모델이 직접 부른 것처럼 '도구 요청 + 결과'를 대화에 붙인다.
+
+        Args:
+            calls: bible_first_calls 가 고른 도구 요청들.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         if not hub.available("bible"):
             yield {"notice": f"성경 DB 를 쓸 수 없어 일반 답변으로 진행합니다 ({BIBLE.prefix} 검색 꺼짐)."}
             return
@@ -474,8 +587,11 @@ class AgentTurn:
         return self.can_paint and not self.downloads and says_drawn(self.question, self.reply.content)
 
     def needs_drawing(self) -> bool:
-        """그림 도구를 부르도록 다시 시킬지.  그렸다고 하는 말은 여러 가지라 다 알아낼 수 없다 (실측)
-        → 분명히 그려 달라고 했는데 도구를 한 번도 부르지 않았으면, 무엇이라고 답했든 한 번은 다시 시킨다 (짧게 되묻는 답은 둔다)."""
+        """그림 도구를 부르도록 다시 시킬지 정한다.
+
+        그렸다고 하는 말은 여러 가지라 다 알아낼 수 없다 (실측) → 분명히 그려 달라고 했는데 도구를 한 번도 부르지 않았으면,
+        무엇이라고 답했든 한 번은 다시 시킨다 (짧게 되묻는 답은 둔다).
+        """
         if self.is_last_step or self.paint_retries >= PAINT_RETRIES or PAINT_TOOL not in self.tool_names():
             return False
         if self.lies_about_drawing():
@@ -489,11 +605,17 @@ class AgentTurn:
         return [t["function"]["name"] for t in self.choose_tools()]
 
     def needs_empty_retry(self) -> bool:
-        """gemma4 는 도구 결과를 받은 뒤 가끔 빈 답을 내고 끝난다 → 한 번만 다시 부른다."""
+        """빈 답이라 다시 부를지 정한다.
+
+        gemma4 는 도구 결과를 받은 뒤 가끔 빈 답을 내고 끝난다 → 한 번만 다시 부른다.
+        """
         return not self.reply.content.strip() and not self.retried_empty and not self.is_last_step
 
     def needs_quick_check(self) -> bool:
-        """거짓말 검사를 할지 : 처음 답과, 걸려서 다시 쓴 답만. 다시 답할 수 없는 마지막 단계에서는 하지 않는다."""
+        """거짓말 검사를 할지 정한다.
+
+        처음 답과, 걸려서 다시 쓴 답만 검사한다. 다시 답할 수 없는 마지막 단계에서는 하지 않는다.
+        """
         return (AGENT.quick_check and bool(PROMPTS.quick_check) and bool(self.reply.content.strip())
                 and not self.is_last_step and not self.check and (not self.lies or (len(self.lies) == 1 and bool(self.lies[0]))))
 
@@ -505,7 +627,10 @@ class AgentTurn:
         return lies
 
     def needs_check(self) -> bool:
-        """점검은 한 질문에 한 번만. 사용자가 켜지 않았으면 틀리기 쉬운 답만 한다."""
+        """답변 점검을 할지 정한다.
+
+        점검은 한 질문에 한 번만. 사용자가 켜지 않았으면 틀리기 쉬운 답만 한다.
+        """
         if not self.reply.content.strip() or self.check or self.is_last_step:
             return False
         if check_enabled(self.req):
@@ -514,7 +639,13 @@ class AgentTurn:
         return bool(self.check_why)
 
     async def review(self) -> AsyncIterator[dict]:
-        """초안을 점검한다. 고칠 점이 있으면 초안과 고칠 점을 대화에 붙여 모델이 다시 쓰게 한다."""
+        """초안을 점검한다.
+
+        고칠 점이 있으면 초안과 고칠 점을 대화에 붙여 모델이 다시 쓰게 한다.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         why = {"why": self.check_why} if self.check_why else {}
         yield {"check": {"status": "running", **why}}
         self.timing = {**self.timing, "check": True}         # 자동으로 점검한 답도 '점검한 답'의 시간으로 남긴다
@@ -526,12 +657,21 @@ class AgentTurn:
             self.add_user_note(PROMPTS.check_retry.replace("{issues}", self.check["issues"]))
 
     def add_user_note(self, text: str) -> None:
-        """모델에게만 하는 말. 이번 질문 안에서만 쓰이고 화면 · DB 에는 남지 않는다."""
+        """모델에게만 하는 말을 대화에 붙인다.
+
+        이번 질문 안에서만 쓰이고 화면 · DB 에는 남지 않는다.
+        """
         self.conversation.append({"role": "user", "content": text})
 
     # ── 마무리 ────────────────────────────────────────────────
     async def finish(self) -> AsyncIterator[dict]:
-        """답변을 저장하고 마지막 이벤트를 보낸다. 답이 비었으면 점검 전 초안을, 그것도 없으면 오류를 보낸다."""
+        """답변을 저장하고 마지막 이벤트를 보낸다.
+
+        답이 비었으면 점검 전 초안을, 그것도 없으면 오류를 보낸다.
+
+        Yields:
+            화면에 보낼 이벤트.
+        """
         answer = self.reply.content
         if not answer.strip() and self.draft:
             answer = self.draft
@@ -569,7 +709,16 @@ class AgentTurn:
                 "switches": {s: hub.switch_on(s, self.req) for s, c in hub.servers.items() if c.switch}}
 
     def done_event(self, saved: bool) -> dict:
-        """마지막 이벤트. Ollama 의 마지막 조각(stats)으로 실제 입력 토큰 수와 초당 토큰 수를 낸다."""
+        """마지막 이벤트를 만든다.
+
+        Ollama 의 마지막 조각(stats)으로 실제 입력 토큰 수와 초당 토큰 수를 낸다.
+
+        Args:
+            saved: DB 에 정말 저장됐는지.
+
+        Returns:
+            {"done": true, …} 이벤트.
+        """
         stats = self.reply.stats
         done = {"done": True, "steps": self.step, "saved": saved, "dropped": self.dropped}
         if self.picture:
@@ -584,8 +733,8 @@ class AgentTurn:
         return done
 
 
-def tool_result_event(name: str, result) -> dict:
-    """도구 결과 → 화면 이벤트."""
+def tool_result_event(name: str, result: ToolOutput) -> dict:
+    """도구 결과를 화면 이벤트로 바꾼다."""
     return {"tool_result": {
         "name": name, "error": result.error,
         "preview": result.text[:AGENT.tool_preview_chars],
@@ -599,7 +748,15 @@ def tool_result_event(name: str, result) -> dict:
 # 질문 하나 → NDJSON 스트림
 # ──────────────────────────────────────────────────────────────
 async def stream_agent(req: ChatRequest, user_id: str) -> AsyncIterator[str]:
-    """AgentTurn 을 돌려 NDJSON 으로 흘려보낸다. 어떤 오류가 나도 {"error"} 이벤트로 알리고 끝낸다."""
+    """AgentTurn 을 돌려 NDJSON 으로 흘려보낸다.
+
+    Args:
+        req: 화면이 보낸 질문과 대화.
+        user_id: 질문한 사용자의 id.
+
+    Yields:
+        NDJSON 한 줄. 어떤 오류가 나도 예외 대신 {"error"} 이벤트로 알리고 끝낸다.
+    """
     try:
         async with httpx.AsyncClient(timeout=ollama.TIMEOUT) as client:
             async with aclosing(AgentTurn(req, client, user_id).run()) as events:

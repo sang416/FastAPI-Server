@@ -1,5 +1,4 @@
-"""
-인포그래픽의 모양 : 검사를 마친 내용(infographic_spec.py 의 Spec) → HTML 한 장
+"""인포그래픽의 모양 : 검사를 마친 내용(infographic_spec.py 의 Spec) → HTML 한 장.
 
 모델은 '무엇을 쓸지'만 정하고, 자리 · 색 · 그래프 · 수식은 모두 여기서 그린다.
 그래서 그림이 깨지지 않고, 어떤 주제든 블록을 골라 쌓으면 한 장이 된다.
@@ -38,14 +37,20 @@ fit(); document.fonts.ready.then(fit);"""
 
 # ── 글 · 수식 ─────────────────────────────────────────────────
 def _small_marks(text: str) -> str:
-    """$ 없이 쓴 첨자 : c_p · log_2 x · log_{0.5} x · a^y · x^{10}  (snake_case 이름은 건드리지 않는다)"""
+    """$ 없이 쓴 첨자를 작게 만든다 : c_p · log_2 x · log_{0.5} x · a^y · x^{10}.
+
+    snake_case 이름은 건드리지 않는다.
+    """
     text = re.sub(r"(?<![\w])([A-Za-zΑ-Ωα-ω]+)_\{([^{}\n]{1,12})\}", r"\1<sub>\2</sub>", text)
     text = re.sub(r"(?<![\w])(log|lim|[A-Za-zΑ-Ωα-ω])_([A-Za-z0-9])(?!\w)", r"\1<sub>\2</sub>", text)
     return re.sub(r"(?<=[A-Za-z0-9)>])\^(?:\{([^{}\n]{1,12})\}|(-?\d+|[A-Za-z])(?!\w))", lambda m: f"<sup>{m[1] or m[2]}</sup>", text)
 
 
 def rich(text: str) -> str:
-    """글 → HTML. $수식$ · **굵게** · `코드` · 줄바꿈만 알아듣고, 나머지는 모두 글자로 보인다."""
+    """글을 HTML 로 바꾼다.
+
+    $수식$ · **굵게** · `코드` · 줄바꿈만 알아듣고, 나머지는 모두 글자로 보인다.
+    """
     text, maths = take_out_math(fix_aliases(text.strip()))
     out = html.escape(text)
     parts = re.split(r"`([^`\n]+)`", out)         # 홀수 번째가 `코드`
@@ -59,7 +64,7 @@ def formula(tex: str) -> str:
 
 
 def tag(name: str, text: str, css: str = "") -> str:
-    """글이 있을 때만 만드는 칸."""
+    """글이 있을 때만 칸을 만든다."""
     return f"<{name}{f' class={css!r}' if css else ''}>{rich(text)}</{name}>" if text.strip() else ""
 
 
@@ -68,7 +73,7 @@ def draw_plot(plot: Plot | None) -> str:
 
 
 def body(item: Item) -> str:
-    """블록 안의 항목 하나 : 값 · 제목 · 수식 · 그래프 · 글 · 목록 · 출처 (있는 것만)."""
+    """블록 안의 항목 하나를 그린다 : 값 · 제목 · 수식 · 그래프 · 글 · 목록 · 출처 (있는 것만)."""
     points = "".join(f"<li>{rich(p)}</li>" for p in item.points if p.strip())
     title = tag("h3", f"{item.icon} {item.title}".strip())
     return (title + tag("div", item.value, "value") + formula(item.latex) + draw_plot(item.plot) + tag("p", item.text)
@@ -82,7 +87,7 @@ def draw_timeline(s: Section) -> str:
 
 
 def columns(count: int) -> int:
-    """항목 수 → 한 줄에 놓을 개수 (마지막 줄이 휑하지 않게)."""
+    """항목 수에 맞춰 한 줄에 놓을 개수를 정한다 (마지막 줄이 휑하지 않게)."""
     return count if count <= 4 else 3 if count in (5, 6, 9) else 4
 
 
@@ -99,7 +104,9 @@ def draw_cycle(s: Section) -> str:
         return draw_steps(s) + '<div class="again">↻ 처음으로 돌아가 되풀이</div>'      # 둥글게 놓으면 겹친다
     w, h, rx, ry = 984, 560, 340, 205
 
-    def spot(k): return w / 2 + rx * math.sin(2 * math.pi * k / n), h / 2 - ry * math.cos(2 * math.pi * k / n)
+    def spot(k: float) -> tuple[float, float]:
+        return w / 2 + rx * math.sin(2 * math.pi * k / n), h / 2 - ry * math.cos(2 * math.pi * k / n)
+
     arrows = []
     for k in range(n):                           # 화살표는 이웃한 두 항목의 가운데에
         (ax, ay), (bx, by), (cx, cy) = spot(k + .47), spot(k + .53), spot(k + .5)
@@ -116,8 +123,13 @@ def draw_layers(s: Section) -> str:
 
 
 def draw_tree(s: Section) -> str:
-    """parent(위 항목의 title)로 이어 붙인다. 부모가 없거나 서로 물고 있는 항목은 맨 위에 놓는다."""
-    def name(title): return title.split("(")[0].strip()              # '이삭 (사라의 아들)' 도 parent "이삭" 으로 찾는다
+    """parent(위 항목의 title)로 이어 붙인 나무를 그린다.
+
+    부모가 없거나 서로 물고 있는 항목은 맨 위에 놓는다.
+    """
+    def name(title: str) -> str:                 # '이삭 (사라의 아들)' 도 parent "이삭" 으로 찾는다
+        return title.split("(")[0].strip()
+
     names = {name(i.title) for i in s.items}
     children: dict[str, list[Item]] = {}
     for i in s.items:
@@ -125,7 +137,7 @@ def draw_tree(s: Section) -> str:
         children.setdefault(parent if parent in names and parent != name(i.title) else "", []).append(i)
     seen: set[int] = set()
 
-    def branch(items):
+    def branch(items: list[Item]) -> str:
         rows = ""
         for i in items:
             if id(i) not in seen:
@@ -181,7 +193,7 @@ def draw_section(s: Section) -> str:
 
 
 def rows_of(sections: list[Section]) -> list[list[Section]]:
-    """작은 블록이 둘 잇따르면 한 줄에 나란히."""
+    """블록들을 줄로 나눈다. 작은 블록이 둘 잇따르면 한 줄에 나란히 놓는다."""
     rows, rest = [], list(sections)
     while rest:
         pair = len(rest) > 1 and all(s.type in SMALL and len(s.latex) <= LONG_LATEX for s in rest[:2])

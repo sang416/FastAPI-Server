@@ -22,7 +22,12 @@ class ForeignTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stray_lines("회사는 華為 입니다.", quoted), {})
 
     async def run_fix(self, reply, words=None):
-        """reply : 줄을 다시 써 달라는 요청의 답,  words : 낱말만 물었을 때의 답 {중국어: 한국어}"""
+        """가짜 모델로 답을 고친다.
+
+        Args:
+            reply: 줄을 다시 써 달라는 요청의 답.
+            words: 낱말만 물었을 때의 답 {중국어: 한국어}.
+        """
         def ollama(request):
             body = json.loads(request.content)
             if "format" in body:

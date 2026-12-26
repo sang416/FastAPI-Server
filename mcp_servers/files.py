@@ -1,6 +1,4 @@
-"""
-MCP 서버 'files' : 내려받을 파일 만들기 (HTML)
-==============================================
+"""MCP 서버 'files' : 내려받을 파일 만들기 (HTML).
 
 도구
   create_html(title, content)   마크다운(content)을 보기 좋은 HTML 파일로 만들어 저장한다
@@ -36,7 +34,10 @@ DRAW_MATH = """document.querySelectorAll('.math').forEach(function (e) {
 
 
 def script_policy(script: str) -> str:
-    """파일 안에서 KaTeX 와 이 script 만 실행되게 하는 규칙 (그 밖의 스크립트는 브라우저가 막는다)."""
+    """파일 안에서 KaTeX 와 이 script 만 실행되게 하는 규칙(CSP)을 만든다.
+
+    그 밖의 스크립트는 브라우저가 막는다.
+    """
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return f"; script-src https://cdn.jsdelivr.net 'sha256-{digest}'; font-src https://cdn.jsdelivr.net"
 
@@ -71,8 +72,16 @@ mcp = MCPServer("files")
 
 
 def take_out_math(text: str) -> tuple[str, list[str]]:
-    """수식을 자리표시자로 바꾼다 (마크다운이 _ \\ | 를 문법으로 읽어 망가뜨리지 않게). 코드 안의 $ 는 그대로 둔다.
-    돌려주는 값: (바꾼 글, 수식마다 되돌려 넣을 HTML)."""
+    r"""수식을 자리표시자로 바꾼다. 코드 안의 $ 는 그대로 둔다.
+
+    마크다운이 _ \ | 를 문법으로 읽어 망가뜨리지 않게 한다.
+
+    Args:
+        text: 마크다운 글.
+
+    Returns:
+        (바꾼 글, 수식마다 되돌려 넣을 HTML).
+    """
     codes, maths = [], []
 
     def keep_code(m: re.Match) -> str:
@@ -90,7 +99,7 @@ def take_out_math(text: str) -> tuple[str, list[str]]:
 
 
 def render(title: str, content: str) -> str:
-    """마크다운 + 수식 → 완성된 HTML 문서."""
+    """마크다운과 수식을 완성된 HTML 문서로 바꾼다."""
     from markdown_it import MarkdownIt          # pip install markdown-it-py
 
     if not content.lstrip().startswith("# "):
@@ -112,8 +121,19 @@ def render(title: str, content: str) -> str:
 
 
 def save_download(user_id: str, title: str, ext: str, data: bytes) -> ResourceLink:
-    """내려받을 파일을 사용자의 폴더에 저장하고, 화면에 '내려받기' 버튼을 만드는 링크를 돌려준다. (infographic 서버도 쓴다)
-    같은 종류(ext)의 파일은 최근 keep 개만 남긴다."""
+    """내려받을 파일을 사용자의 폴더에 저장한다 (infographic 서버도 쓴다).
+
+    같은 종류(ext)의 파일은 최근 keep 개만 남긴다.
+
+    Args:
+        user_id: 사용자 id.
+        title: 파일 이름에 쓸 제목.
+        ext: 확장자.
+        data: 파일 내용.
+
+    Returns:
+        화면에 '내려받기' 버튼을 만드는 링크.
+    """
     folder = user_folder(FILES.path, user_id)
     name = save_new(folder, title.replace(".", "_"), ext, data)
     for old in sorted(folder.glob("*" + ext), key=lambda f: f.stat().st_mtime, reverse=True)[FILES.keep:]:
@@ -122,10 +142,15 @@ def save_download(user_id: str, title: str, ext: str, data: bytes) -> ResourceLi
 
 
 @mcp.tool(structured_output=False)
-def create_html(title: str, content: str, ctx: Context):
+def create_html(title: str, content: str, ctx: Context) -> list[TextContent | ResourceLink]:
     """내용을 HTML 파일로 만들어 사용자가 내려받을 수 있게 한다.
+
     사용자가 'HTML 파일로 만들어 줘', '파일로 내려받게 해 줘' 처럼 파일을 원할 때만 쓴다.
-    title : 문서 제목 (파일 이름에도 쓴다).  content : 파일에 담을 전체 내용 (마크다운. 제목 · 목록 · 표 · 코드 사용 가능)."""
+
+    Args:
+        title: 문서 제목 (파일 이름에도 쓴다).
+        content: 파일에 담을 전체 내용 (마크다운. 제목 · 목록 · 표 · 코드 사용 가능).
+    """
     if not content.strip():
         raise ToolError("파일에 담을 내용(content)이 비어 있습니다.")
     if len(content) > FILES.max_chars:

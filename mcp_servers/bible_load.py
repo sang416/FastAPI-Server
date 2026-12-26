@@ -1,5 +1,4 @@
-"""
-성경 본문을 chatbot DB 에 넣고 의미 검색용 임베딩을 만든다  (한 번만 돌리면 된다)
+"""성경 본문을 chatbot DB 에 넣고 의미 검색용 임베딩을 만든다 (한 번만 돌리면 된다).
 
     python -m mcp_servers.bible_load              config.json 의 tools.bible.source_url 에서 받는다
     python -m mcp_servers.bible_load 파일.json     내려받아 둔 파일을 쓴다

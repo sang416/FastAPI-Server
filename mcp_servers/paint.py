@@ -1,6 +1,4 @@
-"""
-MCP 서버 'paint' : 이미지 생성 모델로 그림을 그린다 (사진 같은 그림 · 수채화 · 일러스트 …)
-====================================================================================
+"""MCP 서버 'paint' : 이미지 생성 모델로 그림을 그린다 (사진 같은 그림 · 수채화 · 일러스트 …).
 
 도구
   draw_picture(kind, prompt, title, shape, texts)
@@ -33,7 +31,7 @@ from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp_types import TextContent
+from mcp_types import ResourceLink, TextContent
 from PIL import Image
 
 from config import CONFIG, OWNER_ID
@@ -57,7 +55,7 @@ mcp = MCPServer("paint")
 
 # ── ① 그리기 ──────────────────────────────────────────────────
 def wants_text(prompt: str, texts: list[str]) -> bool:
-    """그림에 글자가 들어가는지."""
+    """그림에 글자가 들어가는지 알아낸다."""
     return bool(texts or HANGUL.search(prompt) or QUOTED.search(prompt))
 
 
@@ -68,14 +66,33 @@ def with_texts(prompt: str, texts: list[str]) -> str:
 
 
 def painter(text: bool) -> list[str]:
-    """실행할 mflux 명령과 모델.  글자를 잘 쓰는 모델이 없으면 늘 쓰는 모델."""
+    """실행할 mflux 명령과 모델을 고른다.
+
+    Args:
+        text: 그림에 글자가 들어가는지.
+
+    Returns:
+        명령줄. 글자를 잘 쓰는 모델이 없으면 늘 쓰는 모델.
+    """
     if text and shutil.which(PAINT.text_command) and PAINT.text_model:
         return [PAINT.text_command, "--model", PAINT.text_model, "--steps", str(PAINT.text_steps), *PAINT.text_args]
     return [PAINT.command, "--model", PAINT.model, "--steps", str(PAINT.steps)]
 
 
 async def paint(prompt: str, size: tuple[int, int], text: bool = False) -> bytes:
-    """mflux 를 실행해 그린 PNG.  text : 그림에 글자가 들어가는지."""
+    """mflux 를 실행해 그림을 그린다.
+
+    Args:
+        prompt: 그릴 것 (영어).
+        size: (가로, 세로) 픽셀.
+        text: 그림에 글자가 들어가는지.
+
+    Returns:
+        그린 PNG.
+
+    Raises:
+        ToolError: 너무 오래 걸리거나 그리지 못했을 때.
+    """
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         source, picture = Path(tmp, "prompt.txt"), Path(tmp, "picture.png")
         source.write_text(prompt, encoding="utf-8")                       # 명령줄에 적으면 프로세스 목록에 보인다
@@ -102,7 +119,10 @@ async def paint(prompt: str, size: tuple[int, int], text: bool = False) -> bytes
 
 # ── ② 저장 ────────────────────────────────────────────────────
 def finish(png: bytes) -> bytes:
-    """JPG 로 바꾼 그림.  새로 만들므로 파일 속 정보(프롬프트 등)는 남지 않는다."""
+    """그림을 JPG 로 바꾼다.
+
+    새로 만들므로 파일 속 정보(프롬프트 등)는 남지 않는다.
+    """
     out = io.BytesIO()
     Image.open(io.BytesIO(png)).convert("RGB").save(out, format="JPEG", quality=92)
     return out.getvalue()
@@ -110,13 +130,20 @@ def finish(png: bytes) -> bytes:
 
 @mcp.tool(structured_output=False)
 async def draw_picture(kind: Literal["picture", "diagram"], prompt: str, title: str, ctx: Context, shape: Literal["square", "wide", "tall"] = "square",
-                       texts: list[str] | None = None):
-    """그림 한 장을 새로 그린다 (사진 같은 그림, 수채화, 유화, 일러스트 등). 사용자가 그림 · 사진 · 이미지를 그려 달라고 할 때만 쓴다. 40초쯤(글자가 있으면 80초쯤) 걸린다.
-    kind : picture = 풍경 · 인물 · 동물 · 사물 · 포스터 · 카드 · 간판 같은 그림이나 사진.  diagram = 수학 · 과학 개념(정리 · 추측 · 가설 등), 함수 그래프, 수식, 도표, 순서도처럼 내용이 정확해야 하는 그림.
-    prompt : 그릴 것을 영어로 자세히. 그림체(예: watercolor painting, photorealistic)를 맨 앞에 쓰고, 무엇이 · 어디서 · 어떤 모습인지, 빛과 색, 구도를 적는다. 사용자가 말한 것을 빠뜨리거나 뜻을 바꾸지 않는다.
-    title : 파일 이름에 쓸 짧은 한국어 제목.  shape : square(정사각형) | wide(가로) | tall(세로).
-    texts : 그림 속에 쓸 글자 (포스터 제목, 간판, 카드 문구 등). 한 덩어리씩 그대로 적는다. 예: ["겨울 축제", "12월 31일"]. 사용자가 글자를 원하지 않았으면 비워 두고, prompt 에도 글자를 넣으라고 쓰지 않는다.
-    - 있는 사진을 고치지는 못한다. 고쳐 달라고 하면 앞의 prompt 를 고쳐 새로 그린다."""
+                       texts: list[str] | None = None) -> list[TextContent | ResourceLink]:
+    """그림 한 장을 새로 그린다 (사진 같은 그림, 수채화, 유화, 일러스트 등).
+
+    사용자가 그림 · 사진 · 이미지를 그려 달라고 할 때만 쓴다. 40초쯤(글자가 있으면 80초쯤) 걸린다.
+    있는 사진을 고치지는 못한다. 고쳐 달라고 하면 앞의 prompt 를 고쳐 새로 그린다.
+
+    Args:
+        kind: picture = 풍경 · 인물 · 동물 · 사물 · 포스터 · 카드 · 간판 같은 그림이나 사진.
+            diagram = 수학 · 과학 개념(정리 · 추측 · 가설 등), 함수 그래프, 수식, 도표, 순서도처럼 내용이 정확해야 하는 그림.
+        prompt: 그릴 것을 영어로 자세히. 그림체(예: watercolor painting, photorealistic)를 맨 앞에 쓰고, 무엇이 · 어디서 · 어떤 모습인지, 빛과 색, 구도를 적는다. 사용자가 말한 것을 빠뜨리거나 뜻을 바꾸지 않는다.
+        title: 파일 이름에 쓸 짧은 한국어 제목.
+        shape: square(정사각형) | wide(가로) | tall(세로).
+        texts: 그림 속에 쓸 글자 (포스터 제목, 간판, 카드 문구 등). 한 덩어리씩 그대로 적는다. 예: ["겨울 축제", "12월 31일"]. 사용자가 글자를 원하지 않았으면 비워 두고, prompt 에도 글자를 넣으라고 쓰지 않는다.
+    """
     global waiting
     user_id, prompt = caller_id(ctx), " ".join(prompt.split())
     texts = [t for t in (" ".join(t.split()) for t in texts or []) if t]

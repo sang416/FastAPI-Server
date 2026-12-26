@@ -1,8 +1,7 @@
-"""
-소리 내어 읽을 글 만들기 : 답변의 마크다운 · 수식 · 주소를 말로 바꾼다.
+r"""소리 내어 읽을 글 만들기 : 답변의 마크다운 · 수식 · 주소를 말로 바꾼다.
 
   '**약 3배** 빠릅니다 [2]'  →  '약 3배 빠릅니다'
-  '$\\frac{1}{2}$'            →  '2분의 1'
+  '$\frac{1}{2}$'            →  '2분의 1'
 화면(static/js/voice.js)이 답변을 문장으로 나눠 하나씩 보내고, 코드 상자와 출처 목록은 보내지 않는다.
 """
 
@@ -45,7 +44,7 @@ def _math(m: re.Match) -> str:
 
 
 def speakable(text: str) -> str:
-    """읽을 글. 읽을 것이 없으면 빈 글."""
+    """답변을 소리 내어 읽을 글로 바꾼다. 읽을 것이 없으면 빈 글."""
     text = MATH.sub(_math, text)
     for pattern, word in WORDS:
         text = re.sub(pattern, word, text, flags=re.DOTALL)

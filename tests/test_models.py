@@ -55,11 +55,15 @@ class ContextTest(unittest.IsolatedAsyncioTestCase):
             return await models.context(client, name)
 
     async def test_smaller_model_limit_wins(self):
-        show = lambda _: httpx.Response(200, json={"model_info": {"qwen35.context_length": 262144}})
+        def show(_):
+            return httpx.Response(200, json={"model_info": {"qwen35.context_length": 262144}})
+
         self.assertEqual(await self.ask("small", show), min(262144, CONFIG.ollama.num_ctx))
 
     async def test_bigger_model_limit_uses_config(self):
-        show = lambda _: httpx.Response(200, json={"model_info": {"x.context_length": 10**9}})
+        def show(_):
+            return httpx.Response(200, json={"model_info": {"x.context_length": 10**9}})
+
         self.assertEqual(await self.ask("big", show), CONFIG.ollama.num_ctx)
 
     async def test_unknown_or_failed(self):

@@ -1,4 +1,7 @@
-"""mcp_servers/paint.py : 그림 그리기 (mflux 는 가짜로 바꾼다) 와, 언제 도구를 주는지 (chatbot/agent.py)."""
+"""그림 그리기 (mcp_servers/paint.py) 와, 언제 도구를 주는지 (chatbot/agent.py).
+
+mflux 는 가짜로 바꾼다.
+"""
 
 import io
 import tempfile

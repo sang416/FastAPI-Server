@@ -1,5 +1,4 @@
-"""
-고를 수 있는 모델 : Ollama 에 설치된 것 중 대화할 수 있는 모델 (화면 메뉴의 "모델")
+"""고를 수 있는 모델 : Ollama 에 설치된 것 중 대화할 수 있는 모델 (화면 메뉴의 "모델").
 
 - 기본 모델은 config.json 의 ollama.model. 화면을 새로 열면 늘 기본 모델로 시작한다.
 - 고른 모델은 질문마다 요청(ChatRequest.model)에 실려 온다 → 사용자 · 기기마다 따로 고를 수 있다.
@@ -21,7 +20,7 @@ checked_at = float("-inf")
 
 
 async def installed() -> dict[str, list[str] | None]:
-    """설치된 대화 모델들. Ollama 에 물을 수 없으면 마지막으로 알던 목록."""
+    """설치된 대화 모델들을 알아낸다. Ollama 에 물을 수 없으면 마지막으로 알던 목록을 쓴다."""
     global known, checked_at
     if time.monotonic() - checked_at < FRESH_SEC:
         return known
@@ -40,12 +39,12 @@ async def installed() -> dict[str, list[str] | None]:
 
 
 async def choices() -> list[str]:
-    """메뉴에 보일 이름들. 기본 모델이 맨 앞."""
+    """메뉴에 보일 모델 이름들을 돌려준다. 기본 모델이 맨 앞이다."""
     return [OLLAMA.model, *sorted(name for name in await installed() if name != OLLAMA.model)]
 
 
 async def is_usable(name: str) -> bool:
-    """화면이 보낸 모델 이름을 써도 되는지 (목록에 없는 이름은 받지 않는다)."""
+    """화면이 보낸 모델 이름을 써도 되는지 확인한다 (목록에 없는 이름은 받지 않는다)."""
     return name in await choices()
 
 
@@ -53,9 +52,18 @@ contexts: dict[str, int] = {}                     # 모델 이름 → 실제로 
 
 
 async def context(client: httpx.AsyncClient, name: str) -> int:
-    """이 모델에 실제로 쓰이는 컨텍스트 크기 = min(config 의 num_ctx, 모델이 배운 최대 길이).
+    """이 모델에 실제로 쓰이는 컨텍스트 크기를 알아낸다.
+
     Ollama 는 num_ctx 가 모델의 최대보다 크면 모델의 최대로 줄여서 올린다 (예: 27B · 9B 는 262144).
-    토큰 예산(tokens.py · review.py)을 이 크기로 잡아야 대화가 넘쳐 시스템 프롬프트가 잘리지 않는다."""
+    토큰 예산(tokens.py · review.py)을 이 크기로 잡아야 대화가 넘쳐 시스템 프롬프트가 잘리지 않는다.
+
+    Args:
+        client: Ollama 를 부를 HTTP 클라이언트.
+        name: 모델 이름.
+
+    Returns:
+        min(config 의 num_ctx, 모델이 배운 최대 길이).
+    """
     if name not in contexts:
         try:
             r = await client.post(f"{OLLAMA.url}/api/show", json={"model": name}, timeout=5)
@@ -70,6 +78,14 @@ async def context(client: httpx.AsyncClient, name: str) -> int:
 
 
 def can(name: str, ability: str) -> bool:
-    """모델이 ability("tools" · "thinking")를 할 수 있는지. 모르면 할 수 있다고 본다."""
+    """모델이 어떤 일을 할 수 있는지 알아낸다.
+
+    Args:
+        name: 모델 이름.
+        ability: "tools" 또는 "thinking".
+
+    Returns:
+        할 수 있는지. 모르면 할 수 있다고 본다.
+    """
     caps = known.get(name)
     return caps is None or ability in caps

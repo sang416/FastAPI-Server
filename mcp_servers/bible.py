@@ -1,6 +1,4 @@
-"""
-MCP 서버 'bible' : 성경(개역한글) 검색  (DB 에 연결돼 있으면 늘 켜짐)
-=========================================================================================
+"""MCP 서버 'bible' : 성경(개역한글) 검색 (DB 에 연결돼 있으면 늘 켜짐).
 
 도구
   search(query, limit)   장절 표기 · 단어 · 뜻으로 구절 찾기
@@ -44,7 +42,7 @@ STOPWORDS = {"성경", "말씀", "구절", "어디", "어디에", "무엇", "관
 
 
 def keywords(text: str) -> list[str]:
-    """단어 검색에 쓸 낱말들. 조사를 떼고, 한 글자 · 쓸모없는 말은 뺀다."""
+    """단어 검색에 쓸 낱말들을 고른다. 조사를 떼고, 한 글자 · 쓸모없는 말은 뺀다."""
     words = []
     for w in re.findall(r"[가-힣A-Za-z0-9]+", text):
         if w in STOPWORDS:
@@ -59,11 +57,11 @@ def keywords(text: str) -> list[str]:
 
 
 def like(word: str) -> str:
-    """ILIKE 패턴. 낱말 안의 %, _ 는 글자 그대로 찾게 한다."""
+    """ILIKE 패턴을 만든다. 낱말 안의 %, _ 는 글자 그대로 찾게 한다."""
     return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def line(row) -> str:
+def line(row: asyncpg.Record) -> str:
     return f"{cite(row['book'], row['chapter'], row['verse'])}  {row['text']}"
 
 
@@ -78,7 +76,7 @@ async def connect() -> asyncpg.Connection:
     return conn
 
 
-async def fetch_ref(conn, ref: Ref, limit: int):
+async def fetch_ref(conn: asyncpg.Connection, ref: Ref, limit: int) -> list[asyncpg.Record]:
     book, c1, v1, c2, v2 = ref
     return await conn.fetch("""
         SELECT book, chapter, verse, text FROM bible_verses
@@ -88,7 +86,14 @@ async def fetch_ref(conn, ref: Ref, limit: int):
 
 
 async def query_vector(query: str) -> str | None:
-    """질문의 임베딩 (SQL 에 넣을 글자 표기). 임베딩 모델을 쓸 수 없으면 None."""
+    """질문의 임베딩을 만든다.
+
+    Args:
+        query: 질문.
+
+    Returns:
+        SQL 에 넣을 글자 표기. 임베딩 모델을 쓸 수 없으면 None.
+    """
     try:
         async with httpx.AsyncClient(timeout=60) as client:
             return vector_text((await embed(client, [query], query=True))[0])
@@ -96,8 +101,11 @@ async def query_vector(query: str) -> str | None:
         return None
 
 
-async def keyword_hits(conn, words: list[str], vector: str | None):
-    """낱말이 많이 들어간 순. 같으면 뜻이 가까운 순 (임베딩이 없으면 책 순서)."""
+async def keyword_hits(conn: asyncpg.Connection, words: list[str], vector: str | None) -> list[asyncpg.Record]:
+    """낱말이 많이 들어간 순으로 구절을 찾는다.
+
+    같으면 뜻이 가까운 순으로 놓는다 (임베딩이 없으면 책 순서).
+    """
     if not words:
         return []
     n = len(words) + 2                                    # $1 = 번역본, $2.. = 낱말, ${n} = 질문 벡터
@@ -110,8 +118,8 @@ async def keyword_hits(conn, words: list[str], vector: str | None):
         BIBLE.version, *map(like, words), *([vector] if vector else []))
 
 
-async def meaning_hits(conn, vector: str | None):
-    """뜻이 가까운 순. 임베딩이 없으면 빈 목록."""
+async def meaning_hits(conn: asyncpg.Connection, vector: str | None) -> list[asyncpg.Record]:
+    """뜻이 가까운 순으로 구절을 찾는다. 임베딩이 없으면 빈 목록."""
     if not vector:
         return []
     async with conn.transaction():
@@ -123,8 +131,8 @@ async def meaning_hits(conn, vector: str | None):
             BIBLE.version, vector)
 
 
-def fuse(*ranked_lists) -> list:
-    """여러 순위 목록을 하나로 (Reciprocal Rank Fusion)."""
+def fuse(*ranked_lists: list[asyncpg.Record]) -> list[asyncpg.Record]:
+    """여러 순위 목록을 하나로 합친다 (Reciprocal Rank Fusion)."""
     score, rows = {}, {}
     for ranked in ranked_lists:
         for rank, row in enumerate(ranked):
@@ -136,9 +144,15 @@ def fuse(*ranked_lists) -> list:
 
 @mcp.tool()
 async def search(query: str, limit: int = 10) -> str:
-    """성경(개역한글)에서 구절을 찾는다. 성경 구절 · 인물 · 사건 · 주제 · 가르침을 물을 때 먼저 사용한다.
-    query 에는 질문을 그대로 넣어도 된다 (예: '원수를 사랑하라는 말씀', '다윗과 골리앗', '요 3:16').
-    장절 표기가 있으면 그 구절을, 없으면 낱말과 뜻이 가까운 구절을 관련 높은 순으로 돌려준다."""
+    """성경(개역한글)에서 구절을 찾는다.
+
+    성경 구절 · 인물 · 사건 · 주제 · 가르침을 물을 때 먼저 사용한다.
+    장절 표기가 있으면 그 구절을, 없으면 낱말과 뜻이 가까운 구절을 관련 높은 순으로 돌려준다.
+
+    Args:
+        query: 질문을 그대로 넣어도 된다 (예: '원수를 사랑하라는 말씀', '다윗과 골리앗', '요 3:16').
+        limit: 찾을 구절 수.
+    """
     limit = max(1, min(int(limit), BIBLE.max_limit))
     conn = await connect()
     try:
@@ -169,8 +183,13 @@ async def search(query: str, limit: int = 10) -> str:
 
 @mcp.tool()
 async def read(reference: str) -> str:
-    """성경(개역한글) 본문을 장절로 읽는다. 앞뒤 문맥을 확인하거나 한 장 전체를 볼 때 사용한다.
-    reference 예: '요 3:16-21', '요한복음 3장', '시편 23편', '창 1:1-2:3', '롬 8:28~39'."""
+    """성경(개역한글) 본문을 장절로 읽는다.
+
+    앞뒤 문맥을 확인하거나 한 장 전체를 볼 때 사용한다.
+
+    Args:
+        reference: 장절. 예: '요 3:16-21', '요한복음 3장', '시편 23편', '창 1:1-2:3', '롬 8:28~39'.
+    """
     ref = parse_ref(reference)
     if ref is None:
         raise ToolError("장절을 알아볼 수 없습니다. '요 3:16-21', '시편 23편', '창세기 1장' 처럼 써 주세요.")

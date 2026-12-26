@@ -1,5 +1,4 @@
-"""
-웹 출처 번호와 출처 목록
+"""웹 출처 번호와 출처 목록.
 
 모델은 웹 검색 결과에 적힌 번호를 본문에 [3] 처럼 달기만 한다. 나머지는 서버가 한다.
   번호        검색 도구는 부를 때마다 [1] 부터 매긴다 → 한 질문에서 여러 번 찾으면 같은 번호가 다른 페이지를 가리키므로,
@@ -33,7 +32,7 @@ VISITED_SHOWN = 5         # 번호를 달지 않은 답에 붙일 '찾아본 페
 
 
 def _same(url: str) -> str:
-    """같은 페이지인지 견줄 때 쓰는 주소."""
+    """같은 페이지인지 견줄 때 쓰는 주소를 만든다."""
     return url.split("#")[0].rstrip("/)")
 
 
@@ -50,12 +49,23 @@ def _line(number: int, title: str, url: str) -> str:
 
 
 def without_citations(answer: str) -> str:
-    """출처 번호와 출처 목록을 뺀 글 (거짓말 검사용 : 번호가 맞는지는 모델에게 묻지 않고 invented 로 가린다)."""
+    """출처 번호와 출처 목록을 뺀 글을 만든다.
+
+    거짓말 검사용이다. 번호가 맞는지는 모델에게 묻지 않고 invented 로 가린다.
+    """
     return CITED.sub("", LIST_TITLE.sub("", re.sub(LISTED.pattern + r".*$", "", answer, flags=re.MULTILINE))).strip()
 
 
 def invented(answer: str, seen: str) -> bool:
-    """출처 목록의 주소가 모두 seen(대화 · 도구 결과)에 없는 것인지 → 찾아보지 않고 지어낸 출처."""
+    """찾아보지 않고 지어낸 출처인지 알아낸다.
+
+    Args:
+        answer: 답변.
+        seen: 대화와 도구 결과에 나온 글.
+
+    Returns:
+        출처 목록의 주소가 모두 seen 에 없으면 True.
+    """
     urls = [_same(url) for _, url in LISTED.findall(CODE.sub("", answer))]
     return bool(urls) and not any(url in seen for url in urls)
 
@@ -63,7 +73,7 @@ def invented(answer: str, seen: str) -> bool:
 class Sources:
     """질문 하나에 답하는 동안 웹에서 찾은 페이지들."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.pages: list[tuple[str, str]] = []            # (제목, 주소). 번호는 자리 + 1
         self.read: list[int] = []                         # 본문까지 읽은 페이지의 번호
         self.sent = 0                                     # 화면에 주소를 보낸 페이지 수
@@ -76,13 +86,21 @@ class Sources:
         return len(self.pages)
 
     def new_links(self) -> dict[int, str]:
-        """아직 화면에 보내지 않은 페이지의 {번호: 주소}."""
+        """아직 화면에 보내지 않은 페이지의 {번호: 주소} 를 돌려준다."""
         links = {n: url for n, (_, url) in enumerate(self.pages, 1) if n > self.sent}
         self.sent = len(self.pages)
         return links
 
     def renumber(self, tool: str, text: str) -> str:
-        """웹 도구의 결과에 이어지는 번호를 매긴 글. 다른 도구의 결과는 그대로 둔다."""
+        """웹 도구의 결과에 이어지는 번호를 매긴다.
+
+        Args:
+            tool: 도구의 전체 이름.
+            text: 도구 결과.
+
+        Returns:
+            번호를 바꾼 글. 다른 도구의 결과는 그대로 둔다.
+        """
         numbers: list[int] = []
 
         def mark(m: re.Match) -> str:
@@ -98,7 +116,14 @@ class Sources:
         return text + REMINDER.format(numbers=" · ".join(f"[{n}]" for n in numbers[:2])) if numbers else text
 
     def missing_list(self, answer: str) -> str:
-        """본문에 쓴 번호 가운데 주소가 적히지 않은 것의 출처 목록. 붙일 것이 없으면 빈 글."""
+        """본문에 쓴 번호 가운데 주소가 적히지 않은 것의 출처 목록을 만든다.
+
+        Args:
+            answer: 답변.
+
+        Returns:
+            답변 뒤에 붙일 글. 붙일 것이 없으면 빈 글.
+        """
         text = CODE.sub("", answer)
         cited = dict.fromkeys(int(n) for group in CITED.findall(text) for n in group.split(","))
         listed = {int(n): url for n, url in LISTED.findall(text)}
@@ -108,7 +133,10 @@ class Sources:
         return "\n\n**출처**\n\n" + "\n".join(lines) if lines else ""
 
     def visited_list(self, answer: str) -> str:
-        """웹에서 찾고도 주소를 하나도 쓰지 않은 답에 붙일, 찾아본 페이지 목록 (읽은 페이지, 없으면 검색 결과의 앞쪽)."""
+        """웹에서 찾고도 주소를 하나도 쓰지 않은 답에 붙일, 찾아본 페이지 목록을 만든다.
+
+        읽은 페이지를 적고, 없으면 검색 결과의 앞쪽을 적는다.
+        """
         if not self.pages or re.search(r"https?://", answer):
             return ""
         numbers = list(dict.fromkeys(self.read)) or range(1, len(self.pages) + 1)

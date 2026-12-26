@@ -1,6 +1,4 @@
-"""
-MCP 서버 'history' : 이전 대화 검색  (DB 에 연결돼 있으면 늘 켜짐)
-=========================================================================================
+"""MCP 서버 'history' : 이전 대화 검색 (DB 에 연결돼 있으면 늘 켜짐).
 
 도구
   search(query, limit)   PostgreSQL 에 저장된 이전 대화에서 단어가 모두 들어간 메시지 찾기
@@ -10,10 +8,15 @@ MCP 서버 'history' : 이전 대화 검색  (DB 에 연결돼 있으면 늘 켜
 - 도구 호출이 드물어서 연결 풀 없이 호출마다 연결한다
 """
 
+from typing import TYPE_CHECKING
+
 from mcp.server.mcpserver import Context, MCPServer
 
 from config import CONFIG
 from mcp_servers.common import KST, ToolError, caller_id
+
+if TYPE_CHECKING:
+    import asyncpg
 
 HIST = CONFIG.tools.history
 DATABASE_URL = CONFIG.database.url
@@ -21,8 +24,8 @@ DATABASE_URL = CONFIG.database.url
 mcp = MCPServer("history")
 
 
-def _format_row(row) -> str:
-    """DB 메시지 한 줄 → '[날짜 · 대화 제목 · 누가]\n내용'"""
+def _format_row(row: "asyncpg.Record") -> str:
+    """DB 메시지 한 줄을 '[날짜 · 대화 제목 · 누가]' 머리말과 내용으로 바꾼다."""
     when = row["created_at"].astimezone(KST).strftime("%Y-%m-%d %H:%M")
     who = "사용자" if row["role"] == "user" else "어시스턴트"
     text = row["content"]
@@ -34,8 +37,13 @@ def _format_row(row) -> str:
 @mcp.tool()
 async def search(query: str, ctx: Context, limit: int = 10) -> str:
     """PostgreSQL 에 저장된 '이전 대화'에서 query 의 단어가 들어간 메시지를 찾아 돌려준다.
+
     사용자가 예전에 했던 이야기, 지난번 답변, 저장한 정보 등을 물을 때 사용한다.
-    query 는 공백으로 나눈 단어가 모두 들어간 메시지를 찾는다 (예: '프로젝트 마감일')."""
+
+    Args:
+        query: 찾을 단어. 공백으로 나눈 단어가 모두 들어간 메시지를 찾는다 (예: '프로젝트 마감일').
+        limit: 찾을 메시지 수.
+    """
     import asyncpg                           # pip install asyncpg
 
     # ① 단어마다 'content ILIKE %단어%' 조건을 AND 로 잇는다.

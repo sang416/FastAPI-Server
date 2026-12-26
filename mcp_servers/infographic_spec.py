@@ -1,5 +1,4 @@
-"""
-인포그래픽의 내용 : 모델이 보낸 값을 읽고 검사한다 → Spec  (그리는 것은 infographic_draw.py)
+"""인포그래픽의 내용 : 모델이 보낸 값을 읽고 검사한다 → Spec (그리는 것은 infographic_draw.py).
 
 모델은 도구 설명과 조금 다른 모양을 자주 보낸다 (칸 이름 · 따옴표 · LaTeX, 실측 10건에 1건). 그래서
   ① 뜻이 분명한 다른 모양은 알아서 맞춘다                  tidy_section
@@ -12,7 +11,7 @@ import html
 import json
 import math
 import re
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationError, field_validator, model_validator
 
@@ -42,9 +41,17 @@ EXAMPLES = {                                     # 틀렸을 때 모델에게 �
 
 
 # ── ① 다른 모양 맞추기 ─────────────────────────────────────────
-def parse_sections(value):
-    """모델이 sections 를 글로 보내면 목록으로 바꾼다. 블록이 하나도 없으면 글 그대로 (read_spec 이 알려 준다).
-    전체를 읽을 수 없으면 블록마다 따로 읽고, 못 읽는 블록만 {"unreadable": 글} 로 둔다."""
+def parse_sections(value: Any) -> Any:
+    """모델이 sections 를 글로 보내면 목록으로 바꾼다.
+
+    전체를 읽을 수 없으면 블록마다 따로 읽고, 못 읽는 블록만 {"unreadable": 글} 로 둔다.
+
+    Args:
+        value: 모델이 보낸 sections.
+
+    Returns:
+        블록 목록. 블록이 하나도 없으면 글 그대로 (read_spec 이 알려 준다).
+    """
     if not isinstance(value, str):
         return value
     if (whole := _read_json(value)) is not None:
@@ -53,7 +60,7 @@ def parse_sections(value):
 
 
 def _split_blocks(text: str) -> list[str]:
-    """맨 바깥 { … } 들. 따옴표 안의 괄호는 세지 않는다."""
+    """맨 바깥 { … } 들을 찾는다. 따옴표 안의 괄호는 세지 않는다."""
     blocks, depth, start, quoted, skip = [], 0, 0, False, False
     for n, ch in enumerate(text):
         if skip:
@@ -72,8 +79,11 @@ def _split_blocks(text: str) -> list[str]:
     return blocks
 
 
-def _read_json(text: str):
-    """JSON 이 조금 틀린 것(잘못 쓴 \\ · 뒤에 남는 괄호 · Math.sqrt(5) · 작은따옴표)도 읽는다. 읽을 수 없으면 None."""
+def _read_json(text: str) -> Any:
+    r"""조금 틀린 JSON 도 읽는다. 읽을 수 없으면 None.
+
+    잘못 쓴 \ · 뒤에 남는 괄호 · Math.sqrt(5) · 작은따옴표를 받아 준다.
+    """
     text = re.sub(r"(?<![\w\"'])Math\.(\w+)\(([\d.]+)\)", lambda m: _calculate(m[1] + f"({m[2]})", m[0]), text.strip())
     for candidate in (text, re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", text)):
         try:
@@ -93,8 +103,11 @@ def _calculate(text: str, otherwise: str = "") -> str:
         return otherwise
 
 
-def repair_text(value):
-    r"""JSON 에서 \frac · \beta · \times 의 \f · \b · \t 가 제어 문자로 읽힌 것을 되돌린다."""
+def repair_text(value: Any) -> Any:
+    r"""JSON 에서 LaTeX 명령의 앞부분이 제어 문자로 읽힌 것을 되돌린다.
+
+    \frac · \beta · \times 의 \f · \b · \t 가 그렇게 된다.
+    """
     if isinstance(value, dict):
         return {k: v if k == "code" else repair_text(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -104,8 +117,8 @@ def repair_text(value):
     return value
 
 
-def _first(data: dict, *names: str):
-    """names 가운데 처음으로 내용이 있는 칸의 값."""
+def _first(data: dict, *names: str) -> Any:
+    """names 가운데 처음으로 내용이 있는 칸의 값을 돌려준다."""
     return next((data[n] for n in names if data.get(n) not in (None, "", [], {})), None)
 
 
@@ -115,8 +128,20 @@ def _put(data: dict, name: str, *others: str) -> None:
         data[name] = value
 
 
-def tidy_section(data) -> dict:
-    """블록 하나를 정해진 모양으로. 예) {"compare": {...}} · 수식을 formula 칸에 쓴 것 · items 대신 columns 나 left/right."""
+def tidy_section(data: Any) -> dict:
+    """블록 하나를 정해진 모양으로 바꾼다.
+
+    예) {"compare": {...}} · 수식을 formula 칸에 쓴 것 · items 대신 columns 나 left/right.
+
+    Args:
+        data: 모델이 보낸 블록.
+
+    Returns:
+        정해진 칸 이름을 쓰는 블록.
+
+    Raises:
+        ValueError: 블록으로 읽을 수 없을 때.
+    """
     if isinstance(data, str):
         return {"type": "callout", "text": data}
     if not isinstance(data, dict):
@@ -194,8 +219,8 @@ def _tidy_chart(data: dict) -> None:
         data["values"] = [_number(v) for v in data["values"]]
 
 
-def _number(value):
-    """'1,200건' · '12.5%' → 숫자."""
+def _number(value: Any) -> Any:
+    """'1,200건' · '12.5%' 같은 글을 숫자로 바꾼다."""
     m = re.search(r"-?\d[\d,]*\.?\d*", value) if isinstance(value, str) else None
     return float(m[0].replace(",", "")) if m else value
 
@@ -207,7 +232,7 @@ class _Loose(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _drop_nulls(cls, data):
+    def _drop_nulls(cls, data: Any) -> Any:
         return {k: v for k, v in data.items() if v is not None} if isinstance(data, dict) else data
 
 
@@ -219,7 +244,7 @@ class Plot(_Loose):
 
     @model_validator(mode="before")
     @classmethod
-    def _tidy(cls, data):
+    def _tidy(cls, data: Any) -> Any:
         if isinstance(data, (str, list)):
             data = {"curves": data}
         data = dict(data)
@@ -231,13 +256,16 @@ class Plot(_Loose):
 
     @field_validator("points", mode="before")
     @classmethod
-    def _points(cls, value):
-        """[1, 0] · [1, 0, "이름"] · {"x": 1, "y": 0, "label": "이름"} 을 모두 받는다."""
+    def _points(cls, value: Any) -> list:
+        """점을 (x, y, 이름) 으로 맞춘다.
+
+        [1, 0] · [1, 0, "이름"] · {"x": 1, "y": 0, "label": "이름"} 을 모두 받는다.
+        """
         rows = [[p.get("x"), p.get("y"), p.get("label", "")] if isinstance(p, dict) else list(p) for p in value or []]
         return [(*(float(compute(v)) if isinstance(v, str) else v for v in r[:2]), str(r[2]) if len(r) > 2 else "") for r in rows]
 
     @model_validator(mode="after")
-    def _check(self):
+    def _check(self) -> Self:
         if len(self.curves) > 5 or not (self.curves or self.points):
             raise ValueError(f"plot 의 curves 에 식을 1~5개 넣어야 합니다. 예: {EXAMPLES['plot']}")
         for name, span in (("x", self.x), ("y", self.y)):
@@ -265,7 +293,7 @@ class Item(_Loose):
 
     @model_validator(mode="before")
     @classmethod
-    def _tidy(cls, data):
+    def _tidy(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return {"title": data}
         data = dict(data)
@@ -299,12 +327,12 @@ class Section(_Loose):
 
     @model_validator(mode="before")
     @classmethod
-    def _tidy(cls, data):
+    def _tidy(cls, data: Any) -> Any:
         return tidy_section(data)
 
     @model_validator(mode="after")
-    def _filled(self):
-        """종류마다 꼭 있어야 하는 것. 틀리면 바른 모양을 함께 보여 준다."""
+    def _filled(self) -> Self:
+        """종류마다 꼭 있어야 하는 것을 확인한다. 틀리면 바른 모양을 함께 보여 준다."""
         if self.type not in TYPES:
             raise ValueError(f"type 은 {' · '.join(TYPES)} 가운데 하나여야 합니다")
         need = {"table": ("rows", self.rows), "plot": ("plot", self.plot), "formula": ("latex", self.latex.strip()), "code": ("code", self.code.strip()),
@@ -320,7 +348,7 @@ class Section(_Loose):
             raise ValueError("KaTeX 가 모르는 수식 명령이 있습니다: " + ", ".join("\\" + n for n in wrong))
         return self
 
-    def _check_chart(self):
+    def _check_chart(self) -> None:
         rows = self.chart_series()
         if self.kind not in ("bar", "line", "pie"):
             raise ValueError("chart 의 kind 는 bar · line · pie 가운데 하나여야 합니다")
@@ -347,9 +375,19 @@ class Spec(_Loose):
 
 
 # ── ②③ 검사 ──────────────────────────────────────────────────
-def read_spec(skip_broken: bool = False, **data) -> Spec:
-    """모델이 보낸 값 → Spec. 틀린 곳이 있으면 모델이 읽고 고칠 수 있는 말로 ValueError.
-    skip_broken : 틀린 블록 · 넘치는 항목을 빼고 남은 것으로 그린다. 남은 것이 없을 때만 ValueError."""
+def read_spec(skip_broken: bool = False, **data: Any) -> Spec:
+    """모델이 보낸 값을 읽고 검사한다.
+
+    Args:
+        skip_broken: 틀린 블록 · 넘치는 항목을 빼고 남은 것으로 그린다.
+        **data: 모델이 보낸 값 (title · sections 등).
+
+    Returns:
+        검사를 마친 내용.
+
+    Raises:
+        ValueError: 틀린 곳이 있을 때 (모델이 읽고 고칠 수 있는 말로). skip_broken 이면 남은 것이 없을 때만.
+    """
     raw = data.pop("sections")
     if not isinstance(raw, list):
         raw = [raw] if isinstance(raw, dict) else None
@@ -408,26 +446,29 @@ def _reasons(error: ValueError) -> str:
     return " / ".join((f"{'.'.join(map(str, e['loc']))}: " if e["loc"] else "") + e["msg"].removeprefix("Value error, ") for e in error.errors()[:3])
 
 
-def _safe_line(text) -> str:
-    """제목 · 부제목 · 맨 아래 글. KaTeX 가 모르는 명령이 있으면 $ 를 떼어 글자로 보이게 한다."""
+def _safe_line(text: object) -> str:
+    """제목 · 부제목 · 맨 아래 글을 다듬는다.
+
+    KaTeX 가 모르는 명령이 있으면 $ 를 떼어 글자로 보이게 한다.
+    """
     text = str(text or "")
     return text.replace("$", "") if any(map(unknown_commands, math_in(text))) else text
 
 
 # ── 수식 ──────────────────────────────────────────────────────
 def fix_latex(tex: str) -> str:
-    """latex 칸의 수식 본문 (앞뒤 $ 는 떼고, 자주 나오는 오타는 고친다)."""
+    """latex 칸의 수식 본문을 다듬는다 (앞뒤 $ 는 떼고, 자주 나오는 오타는 고친다)."""
     tex = re.sub(r"^\s*(\$\$?|\\\[|\\\()|(\$\$?|\\\]|\\\))\s*$", "", tex).strip()
     return fix_aliases(f"$${tex}$$")[2:-2] if tex else ""
 
 
 def math_in(text: str) -> list[str]:
-    """글 안의 $수식$ 본문들."""
+    """글 안의 $수식$ 본문들을 찾는다."""
     return [html.unescape(re.sub(r"<[^>]*>", "", m)) for m in take_out_math(fix_aliases(text))[1]]
 
 
 def all_latex(section: Section) -> list[str]:
-    """블록에 들어가는 수식 본문들."""
+    """블록에 들어가는 수식 본문들을 모은다."""
     texts = [section.heading, section.text, *(c for row in section.rows for c in row)]
     for i in section.items:
         texts += [i.title, i.text, i.label, *i.points]

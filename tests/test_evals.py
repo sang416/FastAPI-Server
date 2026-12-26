@@ -160,7 +160,10 @@ class ScoreTest(unittest.IsolatedAsyncioTestCase):
         before = [{"id": str(i), "v": 0.5} for i in range(20)]
         better = [{"id": str(i), "v": 0.7} for i in range(20)]
         mixed = [{"id": str(i), "v": 0.5 + (0.3 if i % 2 else -0.3)} for i in range(20)]
-        value = lambda r: r["v"]
+
+        def value(r):
+            return r["v"]
+
         self.assertEqual(verdict(change(before, better, value)), "나아짐")
         self.assertEqual(verdict(change(better, before, value)), "나빠짐")
         self.assertEqual(verdict(change(before, mixed, value)), "차이가 분명하지 않음")

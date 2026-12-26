@@ -1,5 +1,4 @@
-"""
-MCP 도구 결과 → 모델이 받을 수 있는 모양(ToolOutput : 글 · 이미지 · 파일)
+"""MCP 도구 결과 → 모델이 받을 수 있는 모양(ToolOutput : 글 · 이미지 · 파일).
 
 MCP 도구 결과는 여러 조각(content block)으로 온다. 조각마다 이렇게 처리한다.
   TextContent                 글 → 그대로
@@ -23,8 +22,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
+from mcp import Client
 from mcp_types import (
-    AudioContent, BlobResourceContents, EmbeddedResource, ImageContent,
+    AudioContent, BlobResourceContents, CallToolResult, ContentBlock, EmbeddedResource, ImageContent,
     ResourceLink, TextContent, TextResourceContents,
 )
 
@@ -59,7 +59,15 @@ class ToolOutput:
 
 
 def resource_name(uri: str, mime: str | None) -> tuple[str, str]:
-    """리소스 주소에서 (원래 파일 이름, 확장자) 를 만든다. 확장자를 모르면 MIME 으로 짐작한다."""
+    """리소스 주소에서 파일 이름을 만든다.
+
+    Args:
+        uri: 리소스 주소.
+        mime: 내용의 종류. 주소로 확장자를 모르면 이것으로 짐작한다.
+
+    Returns:
+        (원래 파일 이름, 확장자).
+    """
     name = Path(urlparse(uri).path).name or "resource"
     ext = Path(name).suffix.lower()
     if ext not in UPLOAD.doc_ext:
@@ -69,8 +77,19 @@ def resource_name(uri: str, mime: str | None) -> tuple[str, str]:
 
 
 def add_image(out: ToolOutput, data_b64: str, mime: str | None, label: str) -> str:
-    """이미지를 out.images 에 넣고, 모델에 넘길 짧은 안내 글을 돌려준다.
-    Ollama 가 못 읽는 형식(BMP · TIFF 등)은 Pillow 가 있으면 PNG 로 바꾼다."""
+    """이미지를 out.images 에 넣는다.
+
+    Ollama 가 못 읽는 형식(BMP · TIFF 등)은 Pillow 가 있으면 PNG 로 바꾼다.
+
+    Args:
+        out: 이미지를 담을 결과.
+        data_b64: 이미지 (base64).
+        mime: 이미지의 종류.
+        label: 안내 글에 쓸 이름.
+
+    Returns:
+        모델에 넘길 짧은 안내 글.
+    """
     mime = (mime or "").lower()
     if len(out.images) >= AGENT.max_tool_images:
         return f"[{label}: 이미지가 {AGENT.max_tool_images}장을 넘어 생략]"
@@ -93,8 +112,17 @@ def add_image(out: ToolOutput, data_b64: str, mime: str | None, label: str) -> s
     return f"[{label}: 이미지 {len(out.images)}번째 — 이 메시지에 첨부됨]"
 
 
-def convert_resource(contents, out: ToolOutput, user_id: str) -> str:
-    """리소스 내용 하나(글 또는 blob)를 안내 글로 바꾸고, 이미지 · 파일이면 out 에 담는다."""
+def convert_resource(contents: TextResourceContents | BlobResourceContents, out: ToolOutput, user_id: str) -> str:
+    """리소스 내용 하나(글 또는 blob)를 안내 글로 바꾼다.
+
+    Args:
+        contents: 리소스 내용.
+        out: 이미지 · 파일이면 담을 결과.
+        user_id: 파일을 저장할 사용자.
+
+    Returns:
+        모델에 넘길 글.
+    """
     uri, mime = str(contents.uri), contents.mime_type
     label = f"리소스 {uri}"
     if isinstance(contents, TextResourceContents):
@@ -123,8 +151,18 @@ def convert_resource(contents, out: ToolOutput, user_id: str) -> str:
     return f"[{label}: 알 수 없는 리소스 형식]"
 
 
-async def convert_block(client, block, out: ToolOutput, user_id: str) -> str:
-    """도구 결과 조각 하나를 안내 글로 바꾸고, 이미지 · 파일이면 out 에 담는다 (위 표 참고)."""
+async def convert_block(client: Client, block: ContentBlock, out: ToolOutput, user_id: str) -> str:
+    """도구 결과 조각 하나를 안내 글로 바꾼다 (위 표 참고).
+
+    Args:
+        client: 리소스 링크를 읽어 올 MCP 클라이언트.
+        block: 결과 조각.
+        out: 이미지 · 파일이면 담을 결과.
+        user_id: 파일을 저장할 사용자.
+
+    Returns:
+        모델에 넘길 글.
+    """
     if isinstance(block, TextContent):
         return block.text
     if isinstance(block, ImageContent):
@@ -148,8 +186,17 @@ async def convert_block(client, block, out: ToolOutput, user_id: str) -> str:
     return f"[알 수 없는 결과 조각: {type(block).__name__}]"
 
 
-async def convert_result(client, result, user_id: str) -> ToolOutput:
-    """도구 결과 전체를 ToolOutput 으로 바꾼다.  client : 리소스 링크를 읽어 올 MCP 클라이언트,  user_id : 파일을 저장할 사용자."""
+async def convert_result(client: Client, result: CallToolResult, user_id: str) -> ToolOutput:
+    """도구 결과 전체를 ToolOutput 으로 바꾼다.
+
+    Args:
+        client: 리소스 링크를 읽어 올 MCP 클라이언트.
+        result: MCP 도구 결과.
+        user_id: 파일을 저장할 사용자.
+
+    Returns:
+        모델이 받을 수 있는 모양의 결과.
+    """
     out = ToolOutput(error=bool(result.is_error))
     parts: list[str] = []
     for block in result.content:

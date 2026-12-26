@@ -177,10 +177,10 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_picture_is_shortened_until_it_fits(self):
         s = spec(*[{"type": "steps", "items": [str(n)]} for n in range(4)])
-        with patch.object(infographic, "screenshot", AsyncMock(side_effect=[infographic.TooTall("길다"), infographic.TooTall("길다"), b"png"])):
+        with patch.object(infographic, "screenshot", AsyncMock(side_effect=[infographic.TooTallError("길다"), infographic.TooTallError("길다"), b"png"])):
             self.assertEqual(await infographic.fit_picture(s, "", True), b"png")
         self.assertEqual((len(s.sections), len(s._dropped)), (2, 2))
-        with patch.object(infographic, "screenshot", AsyncMock(side_effect=infographic.TooTall("길다"))), self.assertRaises(infographic.TooTall):
+        with patch.object(infographic, "screenshot", AsyncMock(side_effect=infographic.TooTallError("길다"))), self.assertRaises(infographic.TooTallError):
             await infographic.fit_picture(s, "", False)
 
     def test_trim(self):

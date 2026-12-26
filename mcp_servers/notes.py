@@ -1,6 +1,4 @@
-"""
-MCP 서버 'notes' : 현재 시각 · 학습 노트 (notes/ 폴더)
-=====================================================
+"""MCP 서버 'notes' : 현재 시각 · 학습 노트 (notes/ 폴더).
 
 도구
   now()                     현재 한국 시각
@@ -41,9 +39,15 @@ def list_notes(ctx: Context) -> str:
 
 @mcp.tool()
 def read_note(name: str, ctx: Context, offset: int = 0) -> str:
-    """notes 폴더 안의 파일 하나를 읽어 내용을 돌려준다. name 예: 'rag-basics.md'
+    """notes 폴더 안의 파일 하나를 읽어 내용을 돌려준다.
+
     긴 노트는 일정 길이씩 나뉘어 나온다. 결과 끝에 '다음 offset' 이 있으면
-    같은 name 에 그 offset 을 넣어 다시 호출해 나머지를 읽는다."""
+    같은 name 에 그 offset 을 넣어 다시 호출해 나머지를 읽는다.
+
+    Args:
+        name: 파일 이름. 예: 'rag-basics.md'.
+        offset: 읽기 시작할 자리.
+    """
     p = safe_path(name, user_folder(NOTES.path, caller_id(ctx)), NOTES.ext)
     if not p.exists():
         raise ToolError(f"'{name}' 파일이 없습니다.")
@@ -64,7 +68,11 @@ def read_note(name: str, ctx: Context, offset: int = 0) -> str:
 @mcp.tool()
 def save_note(name: str, content: str, ctx: Context) -> str:
     """학습 노트를 notes 폴더에 저장한다(같은 이름이면 덮어씀).
-    name 은 'vector-db-intro.md' 처럼 .md / .html / .txt 확장자를 붙인다."""
+
+    Args:
+        name: 파일 이름. 'vector-db-intro.md' 처럼 .md / .html / .txt 확장자를 붙인다.
+        content: 노트의 내용.
+    """
     p = safe_path(name, user_folder(NOTES.path, caller_id(ctx)), NOTES.ext)
     p.write_text(content, encoding="utf-8")
     return f"저장 완료: {NOTES.dir}/{p.name} ({len(content.encode('utf-8'))} bytes)"

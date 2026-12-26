@@ -1,4 +1,4 @@
-"""틀린 수식 고치기 (chatbot/latex.py)"""
+"""틀린 수식 고치기 (chatbot/latex.py)."""
 
 import re
 import unittest

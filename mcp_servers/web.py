@@ -1,6 +1,4 @@
-"""
-MCP 서버 'web' : 웹 전체 검색  (화면의 '웹 검색' 스위치를 켰을 때만 모델에게 보임)
-==============================================================================
+"""MCP 서버 'web' : 웹 전체 검색 (화면의 '웹 검색' 스위치를 켰을 때만 모델에게 보임).
 
 도구
   search(query, max_results)   상위 결과의 제목 · 주소 · 요약 + 앞의 몇 개는 본문에서 검색어와 가까운 부분 (mcp_servers/excerpts.py)
@@ -13,6 +11,8 @@ MCP 서버 'web' : 웹 전체 검색  (화면의 '웹 검색' 스위치를 켰�
 - 한 답변에서 부를 수 있는 횟수는 config.json 의 agent.tool_limits 가 정한다.
 """
 
+import re
+import sys
 import time
 
 from mcp.server.mcpserver import MCPServer
@@ -29,13 +29,38 @@ quiet_loggers("primp", "ddgs", "httpx")
 mcp = MCPServer("web")
 
 
-def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
-    """(엔진, 지역)을 차례로 시도해 처음으로 결과가 나온 목록을 돌려준다. 주소를 열 수 없는 결과는 버린다.
-    돌려주는 값: (결과 목록, 시도 횟수).  time_budget 안에 못 받으면 빈 목록."""
+def _failure(error: Exception) -> str:
+    """검색이 실패한 까닭을 한 줄로 적는다.
+
+    주소에는 검색어가 들어 있어 뺀다 (기록에 남지 않게).
+
+    Args:
+        error: 검색 라이브러리가 낸 오류.
+
+    Returns:
+        실패한 까닭. '결과 없음'이면 빈 글.
+    """
+    if "No results found" in str(error):
+        return ""
+    return re.sub(r"https?://\S+", "…", f"{type(error).__name__}: {error}")[:200]
+
+
+def _search_with_retry(query: str, n: int) -> tuple[list[dict], int, list[str]]:
+    """(엔진, 지역)을 차례로 시도해 처음으로 결과가 나온 목록을 돌려준다.
+
+    주소를 열 수 없는 결과는 버린다.
+
+    Args:
+        query: 검색어.
+        n: 받을 결과 수.
+
+    Returns:
+        (결과 목록, 시도 횟수, 오류로 실패한 까닭들). time_budget 안에 못 받으면 빈 목록.
+    """
     from ddgs import DDGS                    # pip install "ddgs>=9.16"
 
     started = time.monotonic()
-    tried = 0
+    tried, failures = 0, []
     kept: dict[str, dict] = {}               # 주소 → 결과 (여러 엔진에서 모을 때 같은 페이지는 한 번만)
     more = MORE_TRIES                        # 결과가 모자랄 때 더 해 볼 횟수
     for backend, region in WEB.attempts:
@@ -45,8 +70,10 @@ def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
         try:
             kwargs = {"region": region} if region else {}
             results = DDGS(timeout=WEB.request_timeout).text(query, max_results=n, backend=backend, **kwargs)
-        except Exception:                    # 'No results found' 등 → 다음 조합으로
+        except Exception as e:               # 'No results found' 등 → 다음 조합으로
             results = []
+            if why := _failure(e):
+                failures.append(f"{backend} {why}")
         usable = [r for r in results if (r.get("href") or "").startswith(("http://", "https://"))]
         for r in usable:
             kept.setdefault(r["href"], r)
@@ -58,11 +85,22 @@ def _search_with_retry(query: str, n: int) -> tuple[list[dict], int]:
             if more < 0:
                 break
         time.sleep(WEB.retry_pause)
-    return list(kept.values()), tried
+    if failures:
+        print(f"[웹 검색] {tried}번 가운데 {len(failures)}번 오류. 마지막: {failures[-1]}", file=sys.stderr)
+    return list(kept.values()), tried, failures
 
 
 def _format_results(query: str, results: list[dict], bodies: dict[str, str] | None = None) -> str:
-    """모델이 출처 번호([1], [2] …)로 인용하기 쉬운 글로 만든다.  bodies: {주소: 본문에서 고른 글}"""
+    """검색 결과를 모델이 출처 번호([1], [2] …)로 인용하기 쉬운 글로 만든다.
+
+    Args:
+        query: 검색어.
+        results: 검색 결과들.
+        bodies: {주소: 본문에서 고른 글}.
+
+    Returns:
+        모델에 넘길 글.
+    """
     lines = [f"웹 검색 '{query}' 상위 {len(results)}개 결과 "
              "(이 결과로 쓴 문장 끝에는 아래 번호를 그대로 [번호] 로 다세요)"]
     for i, r in enumerate(results, 1):
@@ -78,10 +116,18 @@ def _format_results(query: str, results: list[dict], bodies: dict[str, str] | No
 @mcp.tool()
 def search(query: str, max_results: int = 10) -> str:
     """웹 전체를 검색해 상위 결과의 제목 · 주소 · 요약을 돌려준다.
+
     대화 · 첨부 문서 · 이전 대화 기록에 근거가 없거나 최신 정보가 필요할 때 사용한다.
-    query 는 핵심 단어 위주로 짧게 쓴다 (예: '2026 노벨 물리학상 수상자')."""
+
+    Args:
+        query: 핵심 단어 위주로 짧게 쓴다 (예: '2026 노벨 물리학상 수상자').
+        max_results: 받을 결과 수.
+    """
     n = max(1, min(int(max_results), WEB.max_results))
-    results, tried = _search_with_retry(query, n)
+    results, tried, failures = _search_with_retry(query, n)
+    if failures and len(failures) == tried:           # 한 번도 제대로 찾아보지 못했다 → 검색어를 바꿔도 소용없다
+        raise ToolError(f"검색 서비스에 연결하지 못해 찾아보지 못했습니다 ({tried}번 시도). 검색어 문제가 아닙니다. "
+                        "'결과가 없다'고 하지 말고, 지금 웹 검색이 되지 않는다고 사용자에게 알리세요.")
     if not results:
         raise ToolError(f"'{query}' 웹 검색 결과를 받지 못했습니다 ({tried}번 시도). "
                         "검색어를 더 짧게 바꾸거나 영어로 다시 검색해 보세요.")
@@ -97,8 +143,14 @@ def search(query: str, max_results: int = 10) -> str:
 @mcp.tool()
 def read_page(url: str, offset: int = 0) -> str:
     """웹 페이지 하나를 열어 본문 글을 돌려준다.
+
     사용자가 주소(URL)를 주고 그 내용을 묻거나, 검색 결과의 요약만으로 부족해 본문을 확인할 때 쓴다.
-    긴 페이지는 일정 길이씩 나뉜다. 결과 끝에 '다음 offset' 이 있으면 같은 url 에 그 offset 을 넣어 이어 읽는다."""
+    긴 페이지는 일정 길이씩 나뉜다. 결과 끝에 '다음 offset' 이 있으면 같은 url 에 그 offset 을 넣어 이어 읽는다.
+
+    Args:
+        url: 페이지 주소.
+        offset: 읽기 시작할 자리.
+    """
     final, title, text = webpage.read(url)
     if not text:
         raise ToolError("읽을 수 있는 글이 없습니다 (화면에서 만들어지는 페이지이거나 로그인이 필요할 수 있습니다).")

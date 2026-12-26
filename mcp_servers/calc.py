@@ -1,6 +1,4 @@
-"""
-MCP 서버 'calc' : 파이썬 코드로 계산
-=====================================
+"""MCP 서버 'calc' : 파이썬 코드로 계산.
 
 도구
   run_python(code)   짧은 파이썬 코드를 격리된 프로세스에서 실행하고, 출력과 마지막 줄의 값을 돌려준다
@@ -83,7 +81,16 @@ _libc = ctypes.CDLL(None)
 
 
 def memory_of(pid: int) -> int:
-    """프로세스가 지금 쓰는 메모리 (바이트). 이미 끝났으면 0.  (macOS 는 RLIMIT_AS 로 메모리를 제한할 수 없어 밖에서 지켜본다)"""
+    """프로세스가 지금 쓰는 메모리를 잰다. 이미 끝났으면 0.
+
+    macOS 는 RLIMIT_AS 로 메모리를 제한할 수 없어 밖에서 지켜본다.
+
+    Args:
+        pid: 프로세스 번호.
+
+    Returns:
+        메모리 (바이트).
+    """
     usage = _Usage()
     return usage.footprint if _libc.proc_pid_rusage(pid, 0, ctypes.byref(usage)) == 0 else 0
 
@@ -96,7 +103,14 @@ async def stop_when_too_big(process: asyncio.subprocess.Process) -> None:
 
 
 async def execute(code: str) -> tuple[bool, str]:
-    """코드를 격리해서 실행한다 → (제대로 끝났는지, 출력)."""
+    """코드를 격리해서 실행한다.
+
+    Args:
+        code: 파이썬 코드.
+
+    Returns:
+        (제대로 끝났는지, 출력).
+    """
     process = await asyncio.create_subprocess_exec(
         SANDBOX, "-p", PROFILE, str(PYTHON), "-I", "-S", "-B", "-c", BOOT, env={}, cwd="/", start_new_session=True,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
@@ -128,11 +142,17 @@ async def execute(code: str) -> tuple[bool, str]:
 
 @mcp.tool()
 async def run_python(code: str) -> str:
-    """파이썬 코드를 실행해 정확한 계산 결과를 얻는다. 확률 · 경우의 수 · 개수 세기 · 합계 · 비율 · 이자 · 날짜 차이처럼 계산이 필요할 때 쓴다.
+    """파이썬 코드를 실행해 정확한 계산 결과를 얻는다.
+
+    확률 · 경우의 수 · 개수 세기 · 합계 · 비율 · 이자 · 날짜 차이처럼 계산이 필요할 때 쓴다.
     표준 라이브러리만 쓸 수 있다 (math, itertools, fractions, decimal, statistics, datetime 등). 파일과 인터넷은 쓸 수 없다.
-    마지막 줄에 식을 쓰거나 print 로 결과를 출력한다. 부를 때마다 새로 시작하므로 필요한 값은 코드 안에 모두 쓴다.
-    예: from itertools import combinations
-        sum(sum(c) % 4 == 0 for c in combinations(range(1, 21), 3))"""
+
+    Args:
+        code: 실행할 코드. 마지막 줄에 식을 쓰거나 print 로 결과를 출력한다.
+            부를 때마다 새로 시작하므로 필요한 값은 코드 안에 모두 쓴다.
+            예: from itertools import combinations
+                sum(sum(c) % 4 == 0 for c in combinations(range(1, 21), 3))
+    """
     code = code.strip().removeprefix("```python").removeprefix("```").removesuffix("```")
     if not code.strip():
         raise ToolError("실행할 코드가 없습니다.")

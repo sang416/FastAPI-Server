@@ -1,5 +1,4 @@
-"""
-인포그래픽의 그래프 : 함수 그래프(plot) · 막대 · 선 · 원 차트(chart) → SVG / HTML
+"""인포그래픽의 그래프 : 함수 그래프(plot) · 막대 · 선 · 원 차트(chart) → SVG / HTML.
 
 함수 식은 모델이 글로 보낸다 (예: "y = x^2 - 1", "y^2 = x^3 - x"). 파이썬 코드로 실행하지 않고,
 숫자 · 사칙연산 · 정해진 함수만 아는 작은 계산기(evaluate)로 값을 구한다.
@@ -9,6 +8,7 @@ import ast
 import html
 import math
 import re
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -27,12 +27,15 @@ HELP = "식은 'y = x^2 - 1' 이나 'x^2 + y^2 = 1' 처럼 쓰고, 함수는 " +
 
 
 def number(v: float) -> str:
-    """1234.50 → '1,234.5'"""
+    """숫자를 읽기 좋게 적는다. 예) 1234.50 → '1,234.5'."""
     return f"{v:,.2f}".rstrip("0").rstrip(".") if abs(v) >= 0.01 or v == 0 else f"{v:.3g}"
 
 
 def formula_text(curve: str) -> str:
-    """범례에 쓸 식 : x^3 - 3*x → x³ - 3x.  LaTeX 로 쓴 식은 수식으로 그린다."""
+    """범례에 쓸 식을 만든다. 예) x^3 - 3*x → x³ - 3x.
+
+    LaTeX 로 쓴 식은 수식으로 그린다.
+    """
     if "\\" in curve or "{" in curve:
         return f'<span class="math">{html.escape(curve.strip().strip("$"))}</span>'
     text = re.sub(r"(?:\^|\*\*)(-?[0-9.]+|[a-z]|\([^()]*\))", r"<sup>\1</sup>", html.escape(curve))
@@ -44,7 +47,10 @@ NAMES = "|".join(sorted(FUNCS, key=len, reverse=True))
 
 
 def _plain(text: str) -> str:
-    r"""LaTeX 나 손글씨처럼 쓴 식을 계산기가 아는 모양으로 :  \frac{1}{x} → ((1)/(x)),  \log_2 x → log2(x),  |x| → abs(x)"""
+    r"""LaTeX 나 손글씨처럼 쓴 식을 계산기가 아는 모양으로 바꾼다.
+
+    예) \frac{1}{x} → ((1)/(x)), \log_2 x → log2(x), |x| → abs(x)
+    """
     s = re.sub(r"\\(left|right|displaystyle|,|;|!|:| )", " ", text.replace("$", ""))
     s = s.replace("\\cdot", "*").replace("\\times", "*").replace("\\pi", "(pi)").replace("\\lvert", "|").replace("\\rvert", "|")
     s = re.sub(r"log_\{?(2|10)\}?", r"log\1 ", s)
@@ -63,7 +69,10 @@ def _plain(text: str) -> str:
 
 
 def _parse(text: str) -> ast.expr:
-    """식 글 → 구문 나무.  2x · 3(x+1) · (x+1)(x-1) 처럼 생략한 곱셈을 채운다."""
+    """식 글을 구문 나무로 바꾼다.
+
+    2x · 3(x+1) · (x+1)(x-1) 처럼 생략한 곱셈을 채운다.
+    """
     s = re.sub(r"\s+", "", _plain(text)).replace("^", "**").replace("−", "-").replace("·", "*").replace("×", "*").replace("π", "pi")
     s = re.sub(r"(?<![A-Za-z\d.])(\d+\.?\d*)(?=[A-Za-z(])", r"\1*", s)
     s = re.sub(r"\)(?=[A-Za-z\d(])", ")*", s)
@@ -73,8 +82,19 @@ def _parse(text: str) -> ast.expr:
     return ast.parse(s, mode="eval").body
 
 
-def evaluate(node: ast.expr, env: dict):
-    """구문 나무를 계산한다. 모르는 것이 있으면 ValueError."""
+def evaluate(node: ast.expr, env: dict) -> float | np.ndarray:
+    """구문 나무를 계산한다.
+
+    Args:
+        node: 계산할 가지.
+        env: 이름마다의 값 (x · y · pi · e).
+
+    Returns:
+        계산한 값. env 에 배열이 있으면 배열.
+
+    Raises:
+        ValueError: 모르는 것이 있을 때.
+    """
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
         return np.float64(node.value)            # 파이썬 정수면 9^9^9 같은 식이 끝나지 않는다
     if isinstance(node, ast.Name) and node.id in env:
@@ -90,7 +110,7 @@ def evaluate(node: ast.expr, env: dict):
     raise ValueError("모르는 기호가 있습니다")
 
 
-def compute(text: str, **variables):
+def compute(text: str, **variables: float | np.ndarray) -> float | np.ndarray:
     try:
         with np.errstate(all="ignore"):
             return evaluate(_parse(text), {"pi": np.pi, "e": np.e, **variables})
@@ -99,7 +119,16 @@ def compute(text: str, **variables):
 
 
 def split_curve(curve: str) -> tuple[str | None, str]:
-    """'y = f(x)' → (None, 'f(x)'),  'f(x,y) = g(x,y)' → ('f(x,y)', 'g(x,y)'),  'f(x)' 만 쓴 것도 y = f(x) 로 본다."""
+    """식을 등호의 왼쪽과 오른쪽으로 나눈다.
+
+    예) 'y = f(x)' → (None, 'f(x)'), 'f(x,y) = g(x,y)' → ('f(x,y)', 'g(x,y)')
+
+    Args:
+        curve: 모델이 보낸 식. 'f(x)' 만 쓴 것도 y = f(x) 로 본다.
+
+    Returns:
+        (왼쪽, 오른쪽). y = f(x) 꼴이면 왼쪽은 None.
+    """
     left, sep, right = curve.partition("=")
     if not sep:
         return None, left
@@ -116,8 +145,11 @@ def _ticks(low: float, high: float, count: int = 6) -> list[float]:
     return [round(k * step, 10) for k in range(math.ceil(low / step), math.floor(high / step) + 1)]
 
 
-def _pieces(xs, ys, low: float, high: float) -> list:
-    """이어 그릴 조각들. 값이 없는 곳(√ 음수 등)과 튀는 곳(tan 의 끊긴 자리)에서 나눈다."""
+def _pieces(xs: np.ndarray, ys: np.ndarray, low: float, high: float) -> list:
+    """곡선을 이어 그릴 조각들로 나눈다.
+
+    값이 없는 곳(√ 음수 등)과 튀는 곳(tan 의 끊긴 자리)에서 나눈다.
+    """
     span = high - low
     keep = np.isfinite(ys) & (ys > low - span) & (ys < high + span)
     pieces, now = [], []
@@ -132,7 +164,7 @@ def _pieces(xs, ys, low: float, high: float) -> list:
 
 def plot_svg(curves: list[str], x: tuple[float, float], y: tuple[float, float] | None,
              points: list[tuple[float, float, str]]) -> str:
-    """식들의 그래프. 식을 실제로 계산해서 그린다."""
+    """식들을 실제로 계산해 그래프를 그린다."""
     sides = [split_curve(c) for c in curves]
     (x0, x1), implicit = x, any(left is not None for left, _ in sides)
     xs = np.linspace(x0, x1, 1201)
@@ -155,10 +187,14 @@ def plot_svg(curves: list[str], x: tuple[float, float], y: tuple[float, float] |
         more_x, more_y = (W - 2 * PAD) / scale - (x1 - x0), (height - 2 * PAD) / scale - (y1 - y0)
         x0, x1, y0, y1 = x0 - more_x / 2, x1 + more_x / 2, y0 - more_y / 2, y1 + more_y / 2
 
-    def sx(v): return PAD + (v - x0) / (x1 - x0) * (W - 2 * PAD)
-    def sy(v): return height - PAD - (v - y0) / (y1 - y0) * (height - 2 * PAD)
+    def sx(v: float) -> float:
+        return PAD + (v - x0) / (x1 - x0) * (W - 2 * PAD)
 
-    def path(piece): return "M" + "L".join(f"{sx(a):.1f} {sy(b):.1f}" for a, b in piece)
+    def sy(v: float) -> float:
+        return height - PAD - (v - y0) / (y1 - y0) * (height - 2 * PAD)
+
+    def path(piece: Iterable[tuple[float, float]]) -> str:
+        return "M" + "L".join(f"{sx(a):.1f} {sy(b):.1f}" for a, b in piece)
 
     clip = f"c{abs(hash((*curves, x, y)))}"       # 한 그림에 그래프가 여럿이어도 겹치지 않는 이름
     out = [f'<svg class="plot" viewBox="0 0 {W} {height:.0f}"><defs><clipPath id="{clip}">'
@@ -195,7 +231,7 @@ def plot_svg(curves: list[str], x: tuple[float, float], y: tuple[float, float] |
 
 
 def _implicit(left: str, right: str, xr: tuple, yr: tuple) -> list:
-    """f(x,y) = g(x,y) 를 만족하는 곡선 (f - g = 0 인 등고선)."""
+    """f(x,y) = g(x,y) 를 만족하는 곡선을 구한다 (f - g = 0 인 등고선)."""
     from contourpy import contour_generator      # pip install contourpy
     xs, ys = np.linspace(*xr, 500), np.linspace(*yr, 500)
     gx, gy = np.meshgrid(xs, ys)
@@ -211,7 +247,7 @@ def chart_html(kind: str, labels: list[str], series: list[tuple[str, list[float]
     return draw(labels, series, html.escape(unit)) + (f'<div class="legend">{legend}</div>' if legend else "")
 
 
-def _bars(labels, series, unit) -> str:
+def _bars(labels: list[str], series: list[tuple[str, list[float]]], unit: str) -> str:
     top = max((abs(v) for _, values in series for v in values), default=0) or 1
     rows = []
     for i, label in enumerate(labels):
@@ -223,7 +259,10 @@ def _bars(labels, series, unit) -> str:
 
 
 def _places(labels: list[str]) -> list[float]:
-    """선 차트의 가로 자리. 이름이 모두 연도 · 숫자면 그 간격대로 (1970 · 2010 · 2011 을 같은 간격으로 두면 모양이 달라 보인다)."""
+    """선 차트의 가로 자리를 정한다.
+
+    이름이 모두 연도 · 숫자면 그 간격대로 놓는다 (1970 · 2010 · 2011 을 같은 간격으로 두면 모양이 달라 보인다).
+    """
     numbers = [re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*년?\s*", label) for label in labels]
     if len(labels) > 1 and all(numbers):
         values = [float(m[1]) for m in numbers]
@@ -232,16 +271,18 @@ def _places(labels: list[str]) -> list[float]:
     return [i / max(len(labels) - 1, 1) for i in range(len(labels))]
 
 
-def _lines(labels, series, unit) -> str:
+def _lines(labels: list[str], series: list[tuple[str, list[float]]], unit: str) -> str:
     values = [v for _, vs in series for v in vs]
     low, high = min(*values, 0), max(*values, 0)
     high = high if high > low else low + 1
     height, left = 280, 56
     at = _places(labels)                         # 이름마다 가로 자리 (0 ~ 1)
 
-    def sx(i): return left + at[i] * (W - left - 24)
+    def sx(i: int) -> float:
+        return left + at[i] * (W - left - 24)
 
-    def sy(v): return height - 40 - (v - low) / (high - low) * (height - 70)
+    def sy(v: float) -> float:
+        return height - 40 - (v - low) / (high - low) * (height - 70)
 
     out = [f'<svg class="plot" viewBox="0 0 {W} {height}">']
     for v in _ticks(low, high, 4):
@@ -261,7 +302,7 @@ def _lines(labels, series, unit) -> str:
     return "".join(out) + "</svg>"
 
 
-def _pie(labels, series, unit) -> str:
+def _pie(labels: list[str], series: list[tuple[str, list[float]]], unit: str) -> str:
     values = series[0][1]
     total, turn, r = sum(values), 0.0, 70
     around = 2 * math.pi * r

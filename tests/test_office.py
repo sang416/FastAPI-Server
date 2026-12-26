@@ -4,6 +4,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import openpyxl
 from openpyxl.chart import BarChart, Reference
@@ -14,6 +15,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 
+from mcp_servers import docs
 from mcp_servers.office import pptx_content, to_model_image, xlsx_content
 
 
@@ -53,6 +55,15 @@ class OfficeTest(unittest.TestCase):
                      "[그림 1]", "그림 1번과 같은 그림", "[발표자 노트] 메모입니다"):
             self.assertIn(part, text)
         self.assertEqual(len(pictures), 1)
+
+    def test_broken_picture_is_reported(self):
+        with patch("sys.stderr", io.StringIO()) as log:
+            note, images = docs._images([png("red").getvalue(), b"broken"], [1, 2])
+        self.assertEqual(len(images), 1)
+        self.assertIn("순서대로 그림 1번", note)
+        self.assertIn("그림 2번은 읽을 수 없어", note)
+        self.assertIn("그림 2번", log.getvalue())
+        self.assertNotIn("읽을 수 없어", docs._images([png("red").getvalue()], [1])[0])
 
     def test_xlsx(self):
         book = openpyxl.Workbook()

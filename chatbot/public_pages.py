@@ -1,5 +1,4 @@
-"""
-로그인 없이 보는 화면 : 소개(/) · 개인정보처리방침(/privacy) · 서비스 약관(/terms) · 로고(/logo.png)
+"""로그인 없이 보는 화면 : 소개(/) · 개인정보처리방침(/privacy) · 서비스 약관(/terms) · 로고(/logo.png).
 
 Google 의 브랜딩 인증이 이 화면들을 확인한다 → 로그인 없이 열려야 하고(auth.py 의 OPEN_PATHS),
 앱 이름 · 로고 · 하는 일이 Google Cloud 에 등록한 것과 같아야 한다.
@@ -35,12 +34,18 @@ def read_page(file: str) -> str:
 
 
 def static_version() -> str:
-    """static/ 파일 중 가장 최근 수정 시각. 파일을 고치면 주소의 ?v= 가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다."""
+    """static/ 파일 중 가장 최근 수정 시각을 돌려준다.
+
+    파일을 고치면 주소의 ?v= 가 바뀌어 브라우저가 옛 캐시를 쓰지 않는다.
+    """
     return str(int(max(f.stat().st_mtime for f in STATIC_DIR.rglob("*") if f.is_file())))
 
 
 def logo_url() -> str:
-    """Cloudflare 가 로고를 4시간 저장하게 한다 → 파일을 바꾸면 ?v= 가 달라져 새 로고가 바로 보인다."""
+    """로고 주소를 만든다.
+
+    Cloudflare 가 로고를 4시간 저장하게 한다 → 파일을 바꾸면 ?v= 가 달라져 새 로고가 바로 보인다.
+    """
     return f"/logo.png?v={int(LOGO_FILE.stat().st_mtime)}"
 
 
@@ -62,7 +67,7 @@ def fill(page: str, title: str, **values: str) -> HTMLResponse:
 
 
 def home_page(login_url: str) -> HTMLResponse:
-    """로그인하지 않은 사람에게 보여 줄 첫 화면 (agent_main.py 의 / 가 부른다)."""
+    """로그인하지 않은 사람에게 보여 줄 첫 화면을 만든다 (agent_main.py 의 / 가 부른다)."""
     return fill(read_page("home.html"), APP_NAME, LOGIN_URL=login_url, GOOGLE_ICON=GOOGLE_ICON)
 
 
@@ -71,15 +76,15 @@ def legal_page(title: str, file: str) -> HTMLResponse:
 
 
 @router.get("/privacy", response_class=HTMLResponse)
-async def privacy():
+async def privacy() -> HTMLResponse:
     return legal_page("개인정보처리방침", "privacy.html")
 
 
 @router.get("/terms", response_class=HTMLResponse)
-async def terms():
+async def terms() -> HTMLResponse:
     return legal_page("서비스 약관", "terms.html")
 
 
 @router.get("/logo.png")
-async def logo():
+async def logo() -> FileResponse:
     return FileResponse(LOGO_FILE, headers={"Cache-Control": "no-cache"})

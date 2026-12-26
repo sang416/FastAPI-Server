@@ -1,10 +1,11 @@
-"""
-첨부 문서 → (글, 그림 목록).  확장자별로 어떤 함수가 읽는지는 맨 아래 READERS 에 있다.
+"""첨부 문서 → (글, 그림 목록). 확장자별로 어떤 함수가 읽는지는 맨 아래 READERS 에 있다.
+
 pptx · xlsx 는 office.py 가 읽는다. 그림이 없는 형식은 빈 목록을 돌려준다.
 pypdf · python-docx 는 함수 안에서 import 한다 (없어도 서버는 켜지고, 그 형식만 오류).
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from mcp_servers.office import pptx_content, xlsx_content
@@ -44,7 +45,10 @@ def _docx_text(p: Path) -> str:
 
 
 def _plain_text(p: Path) -> str:
-    """UTF-8 → cp949(윈도우 한글) 순서로 읽어 본다. 둘 다 아니면 깨진 글자를 � 로 바꿔 읽는다."""
+    """글 파일을 UTF-8 → cp949(윈도우 한글) 순서로 읽어 본다.
+
+    둘 다 아니면 깨진 글자를 � 로 바꿔 읽는다.
+    """
     raw = p.read_bytes()
     for encoding in ("utf-8-sig", "cp949"):
         try:
@@ -55,7 +59,7 @@ def _plain_text(p: Path) -> str:
 
 
 def _json_text(p: Path) -> str:
-    """보기 좋게 들여쓰기한다. JSON 이 깨져 있으면 원문 그대로."""
+    """JSON 을 보기 좋게 들여쓰기한다. 깨져 있으면 원문 그대로."""
     text = _plain_text(p)
     try:
         return json.dumps(json.loads(text), ensure_ascii=False, indent=2)
@@ -63,7 +67,7 @@ def _json_text(p: Path) -> str:
         return text
 
 
-def _text_only(reader):
+def _text_only(reader: Callable[[Path], str]) -> Callable[[Path], tuple[str, list[bytes]]]:
     """글만 읽는 함수를 (글, 그림 없음) 모양으로 맞춘다."""
     return lambda p: (reader(p), [])
 

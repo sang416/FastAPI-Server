@@ -1,6 +1,4 @@
-"""
-MCP 서버 'lunar' : 양력 ↔ 음력 변환 (한국 음력)
-===============================================
+"""MCP 서버 'lunar' : 양력 ↔ 음력 변환 (한국 음력).
 
 도구
   solar_to_lunar(year, month, day)              양력 → 음력 날짜 · 윤달 여부 · 간지
@@ -29,26 +27,37 @@ LUNAR_RANGE = "음력 1000-01-01 ~ 2050-11-18"
 
 
 def solar_text(y: int, m: int, d: int) -> str:
-    """양력 날짜 + 요일. 예) '2026-12-07 (월요일)'"""
+    """양력 날짜와 요일을 적는다. 예) '2026-12-07 (월요일)'."""
     return f"{y:04d}-{m:02d}-{d:02d} ({WEEKDAYS[date(y, m, d).weekday()]}요일)"
 
 
 def lunar_text(cal: KoreanLunarCalendar) -> str:
-    """cal 에 설정된 음력 날짜. 예) '2025-윤06-01' 대신 읽기 쉬운 '2025년 윤6월 1일'"""
+    """cal 에 설정된 음력 날짜를 적는다.
+
+    예) '2025-윤06-01' 대신 읽기 쉬운 '2025년 윤6월 1일'
+    """
     leap = "윤" if cal.isIntercalation else ""
     return f"{cal.lunarYear}년 {leap}{cal.lunarMonth}월 {cal.lunarDay}일"
 
 
 def to_lunar(y: int, m: int, d: int) -> KoreanLunarCalendar | None:
-    """양력 → 음력. 범위 밖이면 None."""
+    """양력을 음력으로 바꾼다. 범위 밖이면 None."""
     cal = KoreanLunarCalendar()
     return cal if cal.setSolarDate(y, m, d) else None
 
 
 @mcp.tool()
 def solar_to_lunar(year: int, month: int, day: int) -> str:
-    """양력 날짜를 한국 음력으로 바꾼다. 예: 양력 2026년 12월 7일 → year=2026, month=12, day=7.
-    결과에 음력 날짜, 윤달 여부, 간지(예: 병오년 기해월 을묘일)가 들어 있다."""
+    """양력 날짜를 한국 음력으로 바꾼다.
+
+    예: 양력 2026년 12월 7일 → year=2026, month=12, day=7.
+    결과에 음력 날짜, 윤달 여부, 간지(예: 병오년 기해월 을묘일)가 들어 있다.
+
+    Args:
+        year: 양력 연도.
+        month: 양력 월.
+        day: 양력 일.
+    """
     y, m, d = year, month, day
     try:
         date(y, m, d)                                    # 2월 30일 같은 없는 날짜를 거른다
@@ -66,9 +75,16 @@ def solar_to_lunar(year: int, month: int, day: int) -> str:
 
 @mcp.tool()
 def lunar_to_solar(year: int, month: int, day: int, leap_month: bool = False) -> str:
-    """한국 음력 날짜를 양력으로 바꾼다. 예: 음력 2027년 1월 1일(설날) → year=2027, month=1, day=1.
-    year 는 반드시 넣는다 ('올해' · '내년'이면 지금 연도에서 계산한 숫자).
-    윤달의 날짜면 leap_month 를 true 로 준다 (예: 2025년 윤6월 1일 → year=2025, month=6, day=1, leap_month=true)."""
+    """한국 음력 날짜를 양력으로 바꾼다.
+
+    예: 음력 2027년 1월 1일(설날) → year=2027, month=1, day=1.
+
+    Args:
+        year: 음력 연도. 반드시 넣는다 ('올해' · '내년'이면 지금 연도에서 계산한 숫자).
+        month: 음력 월.
+        day: 음력 일.
+        leap_month: 윤달의 날짜면 true 로 준다 (예: 2025년 윤6월 1일 → year=2025, month=6, day=1, leap_month=true).
+    """
     y, m, d = year, month, day
     if not (1 <= m <= 12 and 1 <= d <= 30):
         raise ToolError(f"음력 {y}년 {m}월 {d}일은 없는 날짜입니다 (월 1~12, 일 1~30).")

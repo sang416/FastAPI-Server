@@ -1,5 +1,4 @@
-"""
-접속 기록 : 누가 · 언제 · 어디서 무엇을 요청했는지 한 줄씩 터미널과 logs/access.log 에 남긴다.
+"""접속 기록 : 누가 · 언제 · 어디서 무엇을 요청했는지 한 줄씩 터미널과 logs/access.log 에 남긴다.
 
   시각 | 구분 | IP | 위치 | Google 아이디 | 방식 경로 → 결과
 
@@ -17,6 +16,7 @@ from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
 from starlette.requests import Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from chatbot.log import LOG_TIME_FMT
 from config import BASE_DIR
@@ -33,15 +33,24 @@ logger.propagate = False
 class DailyFile(TimedRotatingFileHandler):
     """자정마다 access.log → access.log.2026-12-20 으로 넘긴다."""
 
-    def getFilesToDelete(self) -> list[str]:
-        """파일 개수가 아니라 날짜로 지운다 (접속이 없던 날이 있어도 KEEP_DAYS 일을 넘기지 않게)."""
+    def getFilesToDelete(self) -> list[str]:  # noqa: N802  (표준 라이브러리가 부르는 이름이라 바꿀 수 없다)
+        """지울 파일을 개수가 아니라 날짜로 고른다.
+
+        접속이 없던 날이 있어도 KEEP_DAYS 일을 넘기지 않게 한다.
+
+        Returns:
+            지울 파일의 경로들.
+        """
         path = Path(self.baseFilename)
         oldest = f"{path.name}.{date.today() - timedelta(days=KEEP_DAYS):%Y-%m-%d}"
         return [str(f) for f in path.parent.glob(f"{path.name}.*") if f.name < oldest]
 
 
 def open_log() -> None:
-    """서버가 켜질 때 한 번. 부르기 전에는 아무것도 남기지 않는다 (자동 시험이 기록을 만들지 않게)."""
+    """접속 기록을 시작한다. 서버가 켜질 때 한 번 부른다.
+
+    부르기 전에는 아무것도 남기지 않는다 (자동 시험이 기록을 만들지 않게).
+    """
     close_log()
     LOG_FILE.parent.mkdir(mode=0o700, exist_ok=True)
     formatter = logging.Formatter("%(asctime)s | %(message)s", LOG_TIME_FMT)
@@ -58,7 +67,10 @@ def close_log() -> None:
 
 
 def clean(text: str, limit: int = 200) -> str:
-    """밖에서 온 글 : 줄바꿈 · 제어 문자로 가짜 기록을 만들지 못하게 지우고 길이를 줄인다."""
+    """밖에서 온 글을 기록에 남겨도 안전하게 다듬는다.
+
+    줄바꿈 · 제어 문자로 가짜 기록을 만들지 못하게 지우고 길이를 줄인다.
+    """
     return "".join(c if c.isprintable() and c != "|" else " " for c in text)[:limit] or "-"
 
 
@@ -85,15 +97,15 @@ def line(request: Request, status: int) -> str:
 class AccessLog:
     """가장 바깥에 두는 미들웨어. 로그인 검사에서 막힌 요청도 남는다."""
 
-    def __init__(self, app):
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         scope.setdefault("state", {})
 
-        async def send_and_log(message):
+        async def send_and_log(message: Message) -> None:
             if message["type"] == "http.response.start":     # 답을 내보내기 시작할 때 (긴 답변도 바로 남는다)
                 path, status = scope["path"], message["status"]
                 if logger.handlers and (status >= 400 or not path.startswith(QUIET_PATHS)):
