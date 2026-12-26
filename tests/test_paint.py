@@ -36,18 +36,42 @@ class PaintTest(unittest.IsolatedAsyncioTestCase):
 
     async def draw(self, user=OWNER_ID, **args):
         async with Client(paint.mcp) as client:
-            return await client.call_tool("draw_picture", {"prompt": "a cat", "title": "../고양이", **args}, meta={USER_META_KEY: user})
+            return await client.call_tool("draw_picture", {"kind": "picture", "prompt": "a cat", "title": "../고양이", **args}, meta={USER_META_KEY: user})
 
     async def test_picture_is_a_plain_jpg_of_its_user(self):
         with patch.object(paint, "paint", AsyncMock(return_value=png())) as painted:
             result = await self.draw(shape="wide")
         self.assertFalse(result.is_error)
-        painted.assert_awaited_once_with("a cat", paint.SIZES["wide"])
+        painted.assert_awaited_once_with("a cat", paint.SIZES["wide"], False)
         name = result.content[1].name
         saved = Image.open(self.base / name)
         self.assertEqual((saved.format, saved.size), ("JPEG", (200, 100)))
         self.assertEqual(len(saved.getcolors()), 1)                                  # 그림 위에 아무것도 덧그리지 않는다
         self.assertTrue(name.endswith(".jpg"))
+
+    async def test_pictures_with_letters_use_the_other_model(self):
+        for prompt, texts, expected in (("a poster", ["겨울 축제"], True), ('a sign that says "OPEN"', [], True), ("a sign, 닭갈비", [], True),
+                                        ("a cat's bed and the dog's bowl", [], False), ("a cat", [" "], False)):
+            with self.subTest(prompt), patch.object(paint, "paint", AsyncMock(return_value=png())) as painted:
+                self.assertFalse((await self.draw(prompt=prompt, texts=texts)).is_error)
+                sent, _, text = painted.await_args.args
+                self.assertEqual(text, expected)
+                self.assertTrue(all(t.strip() in sent for t in texts))                # 그릴 글자가 모델에게 전해진다
+        self.assertEqual(paint.with_texts('a poster "겨울 축제"', ["겨울 축제"]), 'a poster "겨울 축제"')   # 두 번 적지 않는다
+
+    async def test_diagrams_are_sent_to_the_infographic(self):
+        with patch.object(paint, "paint", AsyncMock(return_value=png())) as painted:
+            result = await self.draw(kind="diagram")
+        painted.assert_not_awaited()
+        self.assertIn("/info", result.content[0].text)
+        self.assertEqual((len(result.content), list(self.base.iterdir())), (1, []))
+
+    def test_without_the_letter_model_the_usual_one_draws(self):
+        with patch.object(paint.PAINT, "text_command", "/bin/sh"), patch.object(paint.PAINT, "text_model", "letters"):
+            self.assertIn("letters", paint.painter(True))
+            self.assertIn(paint.PAINT.model, paint.painter(False))
+            with patch.object(paint.PAINT, "text_command", "/no/such"):
+                self.assertIn(paint.PAINT.model, paint.painter(True))
 
     async def test_only_the_owner_draws(self):
         with patch.object(paint, "paint", AsyncMock(return_value=png())) as painted:

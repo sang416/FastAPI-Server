@@ -154,6 +154,7 @@
       "_설명": [
         "이미지 생성 모델로 그림 그리기 (mcp_servers/paint.py). 파일은 tools.files.dir 에 저장한다",
         "command : mflux 명령 / model · model_dir : 모델 이름과 받아 둔 폴더. 이 자리에 없으면 이 도구만 꺼진다 (설치는 README.md)",
+        "text_command · text_model · text_steps · text_args : 그림에 글자가 들어갈 때 쓰는, 한글을 잘 쓰는 모델 (Ideogram 4.6, 비상업용 라이선스). 한 장에 70초쯤 걸린다. 비우거나 그 자리에 없으면 위의 모델로 그린다",
         "timeout_sec : 한 장을 그리는 최대 시간",
         "words : 대화에 이 말이 있을 때만 모델에게 도구를 준다 (다른 답변이 느려지지 않게). mode_prompt : 그때 시스템 프롬프트에 붙일 말. others_prompt : 소유자가 아닌 사용자에게 대신 붙일 말 (그림은 소유자만 그린다)"
       ],
@@ -161,11 +162,16 @@
       "model": "filipstrand/Z-Image-Turbo-mflux-4bit",
       "model_dir": "/Volumes/AIStore/mflux/hf",
       "steps": 9,
+      "text_command": "/Volumes/AIStore/mflux/venv/bin/mflux-generate-ideogram4.6",
+      "text_model": "/Volumes/AIStore/mflux/ideogram-4.6-dev-mflux-4bit",
+      "text_steps": 12,
+      "text_args": ["--base-model", "ideogram-4.6-dev", "--low-ram"],
       "max_chars": 2000,
       "timeout_sec": 150,
       "words": ["그림", "그려", "이미지", "사진", "일러스트", "포스터", "draw", "paint", "picture", "image", "illustration"],
       "mode_prompt": [
-        "[그림 그리기] 사용자가 그림 · 사진 · 이미지를 새로 그려 달라고 하면 {tool:draw_picture} 를 부르세요. 도구를 부르지 않고 그렸다고 말하거나, 글자로 그림을 흉내 내지 마세요.",
+        "[그림 그리기] 사용자가 그림 · 사진 · 이미지 · 그래프 · 도식을 새로 그려 달라고 하면 무엇이든 먼저 {tool:draw_picture} 를 부르세요. kind 에 그림의 종류를 바르게 고르면, 그릴 수 없는 종류일 때는 도구가 대신 할 일을 알려 줍니다.",
+        "도구를 부르지 않고 그렸다고 말하거나, 글자나 계산 도구로 그림을 흉내 내지 마세요.",
         "그리지 못했으면 도구가 알려 준 까닭을 그대로 전하세요. 첨부한 이미지에 대해 묻는 질문에는 그리지 말고 답만 하세요."
       ],
       "others_prompt": [

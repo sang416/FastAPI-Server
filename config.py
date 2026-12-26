@@ -188,6 +188,10 @@ class PaintToolConfig(_Strict):
     model: str = "filipstrand/Z-Image-Turbo-mflux-4bit"
     model_dir: str = ""                           # 모델을 받아 둔 폴더 (HF_HOME)
     steps: int = Field(9, gt=0)
+    text_command: str = ""                        # 그림에 글자가 들어갈 때 쓸 mflux 명령. 비었거나 없으면 위의 모델로 그린다
+    text_model: str = ""                          # 그때 쓸 모델 (이름 또는 받아 둔 폴더)
+    text_steps: int = Field(12, gt=0)
+    text_args: list[str] = []                     # 그 명령에 더 붙일 옵션
     max_chars: int = Field(2000, gt=0)            # 그릴 내용(prompt)의 최대 글자 수
     timeout_sec: float = Field(150, gt=0)         # 한 장을 그리는 데 기다리는 최대 시간
     words: list[str] = ["그림", "그려"]            # 대화에 이 말이 있을 때만 모델에게 도구를 준다 (chatbot/agent.py)

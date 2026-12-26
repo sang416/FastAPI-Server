@@ -18,7 +18,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - **대화 공유**: 링크를 아는 사람은 로그인 없이 그 대화를 읽을 수 있습니다. 공유를 누른 때까지의 대화만 보이며, 같은 대화에서 공유를 다시 누르면 나오는 '공유 취소'로 링크를 없앱니다.
 - **성경 검색**: 질문을 `/bible`로 시작하면 개역한글 성경에서 먼저 찾아, 찾은 구절을 장절과 함께 인용해 답합니다. 장절(`요 3:16`), 낱말, 뜻으로 찾습니다.
 - **인포그래픽**: 옵션에서 인포그래픽을 켜거나 질문을 `/info`로 시작하면, 답변과 함께 내용을 정리한 PNG 그림을 한 장 그려 줍니다. 연대표, 흐름도, 비교, 표, 차트, 함수 그래프, 수식, 코드 등을 주제에 맞게 섞으므로 분야를 가리지 않습니다. `/info`만 쓰면 지금까지의 대화를 그립니다.
-- **그림 그리기** (소유자 전용): "수채화로 고양이를 그려 줘"처럼 부탁하면 이미지 생성 모델(Z-Image Turbo)이 이 컴퓨터에서 JPG 그림을 한 장 그립니다. 그림을 다 그리는 데 1분쯤 걸리고, 한 번에 한 장씩 그립니다. 그림 속 한글은 자주 틀립니다. 다른 사용자가 부탁하면 쓸 수 없다고 안내합니다.
+- **그림 그리기** (소유자 전용): "수채화로 고양이를 그려 줘"처럼 부탁하면 이미지 생성 모델(Z-Image Turbo)이 이 컴퓨터에서 JPG 그림을 한 장 그립니다. 포스터나 간판처럼 그림에 글자가 들어가면 한글을 잘 쓰는 모델(Ideogram 4.6)로 바꿔 그립니다. 1분 안팎(글자가 있으면 1분 30초쯤) 걸리고, 한 번에 한 장씩 그립니다. 수학 도식이나 그래프처럼 내용이 정확해야 하는 그림은 `/info`로 물으라고 안내합니다. 다른 사용자가 부탁하면 쓸 수 없다고 안내합니다.
 - **답변 점검**: 답을 내기 전에 질문, 도구 결과, 앞에서 부탁한 조건과 맞는지, 계산이 맞는지 모델이 추론을 켜고 한 번 더 확인합니다(선택). 틀렸거나 빠진 것이 있을 때만 다시 씁니다. `config.json`의 `agent.auto_check`를 `true`로 하면 꺼 두어도 계산, 첨부 문서, 출처 없는 웹 검색 답은 자동으로 확인합니다(처음 값은 `false`).
 - **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
 - **모델 고르기**: Ollama에 설치된 모델 가운데 하나를 메뉴에서 골라 대화합니다. 기본값은 `config.json`의 `ollama.model`입니다.
@@ -166,15 +166,16 @@ https://<내 도메인>/auth/google/callback
 
 ### 그림 그리기 준비
 
-mflux는 챗봇과 다른 가상환경에 설치합니다. 모델은 약 5.5GB이고, 그리는 동안 메모리를 6GB쯤 씁니다.
+mflux는 챗봇과 다른 가상환경에 설치합니다. 모델은 약 5.5GB이고, 그리는 동안 메모리를 6GB쯤 씁니다. 글자가 들어가는 그림에 쓰는 Ideogram 4.6은 약 11GB이고 메모리를 12GB쯤 씁니다. 이 모델은 비상업용 라이선스입니다. 받지 않으면 글자가 있는 그림도 Z-Image Turbo로 그립니다.
 
 ```bash
 python3.12 -m venv ~/mflux/venv
 ~/mflux/venv/bin/pip install mflux
 HF_HOME=~/mflux/hf ~/mflux/venv/bin/hf download filipstrand/Z-Image-Turbo-mflux-4bit
+~/mflux/venv/bin/hf download OsaurusAI/Ideogram-4.6-dev-mflux-4bit --local-dir ~/mflux/ideogram-4.6-dev-mflux-4bit   # 선택
 ```
 
-`config.json`의 `tools.paint`에서 `command`를 `mflux-generate-z-image-turbo`의 전체 경로로, `model_dir`을 위의 `hf` 폴더의 전체 경로로 바꾸고 서버를 다시 켭니다. 끄려면 `mcp_servers.json`의 `paint`에 `"enabled": false`를 넣습니다.
+`config.json`의 `tools.paint`에서 `command`를 `mflux-generate-z-image-turbo`의 전체 경로로, `model_dir`을 위의 `hf` 폴더의 전체 경로로 바꿉니다. Ideogram을 받았으면 `text_command`를 `mflux-generate-ideogram4.6`의 전체 경로로, `text_model`을 받은 폴더의 전체 경로로 바꿉니다. 그런 다음 서버를 다시 켭니다. 끄려면 `mcp_servers.json`의 `paint`에 `"enabled": false`를 넣습니다.
 
 ### 성경 검색 준비
 
