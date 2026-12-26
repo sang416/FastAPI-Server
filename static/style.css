@@ -11,7 +11,7 @@
      6. 마크다운 답변
      7. 추론 과정 상자
      8. 도구 사용 상자
-     9. 입력 폼            : + 버튼 · 입력창 · 전송 버튼
+     9. 입력 폼            : + 버튼 · 입력창 · 마이크 · 전송 버튼
     10. 첨부               : 미리보기 썸네일 · 문서 칩 · 말풍선 속 첨부
     11. 공유된 대화 화면
    ========================================================================== */
@@ -108,6 +108,9 @@ header {
 #menu .section { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 6px 12px 14px 24px;
                  font-size: 14px; color: var(--text-strong); }
 #menu .section label { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
+#menu #speedRow { align-items: center; white-space: nowrap; }
+#menu #speedRow input { flex: 1 1 0; min-width: 0; margin: 0; }
+#speedText { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
 #menu .section input { flex: none; margin-top: 3px; accent-color: var(--primary); }
 .switches { display: flex; flex-direction: column; gap: 12px; }
 #thermalValues span { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-sub); }
@@ -294,11 +297,12 @@ details.tool.fail         { background: #fef2f2; border-color: #fecaca; }   /* �
 details.tool.fail summary { color: var(--error); }
 
 
-/* ===== 9. 입력 폼 : + 버튼 · 입력창 · 전송 버튼 ===== */
+/* ===== 9. 입력 폼 : + 버튼 · 입력창 · 마이크 · 전송 버튼 ===== */
 form { padding: 8px 20px 20px; }
 form .wrap { display: flex; gap: 8px; }
 textarea {
   flex: 1;
+  min-width: 0;
   height: 52px;
   padding: 12px;
   resize: none;
@@ -312,15 +316,34 @@ textarea {
 }
 textarea:focus { outline: 2px solid var(--primary-light); border-color: transparent; }
 
-#send, #attach {                             /* 두 버튼 공통 */
+#send, #attach, #mic {                       /* 버튼 공통 */
   border: none;
   border-radius: var(--radius);
   cursor: pointer;
 }
 #send   { padding: 0 22px; font: inherit; font-size: 15px; font-weight: 600; background: var(--primary-grad); color: #fff; }
 #attach { width: 52px; font-size: 26px; line-height: 1; background: #fff; color: var(--primary); border: 1px solid var(--border-strong); }
+#send.stop { background: var(--text-strong); }   /* 답변을 만드는 동안 : 중지 */
 #attach:hover { border-color: var(--primary-light); }
-#send:disabled, #attach:disabled { opacity: .45; cursor: default; }   /* 응답 중 */
+#send:disabled, #attach:disabled, #mic:disabled { opacity: .45; cursor: default; }
+
+/* 마이크 : 평소 = 마이크, 녹음 중 = 빨간 네모, 받아쓰는 중 = 흐리게, 읽는 중 = 남보라 네모 (js/voice.js 의 setMic) */
+#mic { flex: none; display: grid; place-items: center; width: 52px; background: #fff; color: var(--primary); border: 1px solid var(--border-strong); }
+#mic:hover { border-color: var(--primary-light); }
+#mic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#mic .stop-icon { display: none; fill: currentColor; }
+#mic:is([data-state=recording], [data-state=speaking]) .mic-icon { display: none; }
+#mic:is([data-state=recording], [data-state=speaking]) .stop-icon { display: block; }
+#mic[data-state=speaking]  { background: var(--primary-soft); }
+#mic[data-state=recording] { color: #fff; background: #dc2626; border-color: #dc2626; animation: mic-pulse 1.4s ease-out infinite; }
+@keyframes mic-pulse { from { box-shadow: 0 0 0 0 rgba(220, 38, 38, .45); } to { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); } }
+@media (prefers-reduced-motion: reduce) { #mic { animation: none !important; } }
+@media (max-width: 760px) {                  /* 휴대폰 : 버튼이 셋이라 입력창이 좁아지지 않게 */
+  form { padding: 8px 12px 14px; }
+  form .wrap { gap: 6px; }
+  #attach, #mic { width: 44px; }
+  #send { padding: 0 14px; }
+}
 
 
 /* ===== 10. 첨부 : 미리보기(입력창 위) · 말풍선 속 이미지 · 문서 칩 ===== */

@@ -129,6 +129,27 @@ class DatabaseConfig(_Strict):
     command_timeout_sec: float = Field(10, gt=0)   # 질의 하나가 이 시간 안에 안 끝나면 실패로 본다 (DB 가 멈춰도 챗봇은 계속)
 
 
+class VoiceConfig(_Strict):
+    enabled: bool = True
+    stt_model: str = "mlx-community/whisper-large-v3-turbo-asr-fp16"
+    stt_language: str = "ko"                      # 받아쓸 언어 (모델마다 적는 법이 다르다 : config.json 의 설명)
+    tts_model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
+    tts_language: str = "Korean"
+    ref_audio: str = ""                           # 흉내 낼 목소리 (프로젝트 폴더의 WAV). 없으면 음성 기능만 꺼진다
+    ref_text: str = ""                            # 그 소리에서 말한 글을 적은 파일
+    temperature: float = Field(0.7, gt=0, le=2)
+    speed: float = Field(1.0, ge=0.7, le=1.5)     # 읽는 속도의 처음 값 (화면의 옵션에서 바꾼다)
+    max_record_sec: int = Field(120, gt=0)        # 한 번에 녹음하는 최대 시간
+    idle_min: float = Field(5, gt=0)              # 이만큼 안 쓰면 모델을 내린다
+    timeout_sec: float = Field(60, gt=0)          # 하나를 처리하는 데 기다리는 최대 시간 (모델을 올리는 시간 포함)
+
+    @property
+    def ref_words(self) -> str:
+        """목소리 파일에서 말한 글. 파일이 없으면 빈 글."""
+        path = BASE_DIR / self.ref_text
+        return " ".join(path.read_text(encoding="utf-8").split()) if path.is_file() else ""
+
+
 class NotesToolConfig(_Strict):
     dir: str
     ext: list[str]
@@ -235,6 +256,7 @@ class AppConfig(_Strict):
     upload: UploadConfig
     database: DatabaseConfig
     tools: ToolsConfig
+    voice: VoiceConfig = VoiceConfig()
     prompts: PromptsConfig
 
 

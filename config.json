@@ -69,6 +69,29 @@
     "command_timeout_sec": 10
   },
 
+  "voice": {
+    "_설명": [
+      "음성으로 묻고 듣기 (chatbot/voice.py). 소유자만 쓴다. 두 모델은 mlx-audio 로 이 컴퓨터에서 돌고 메모리를 5GB 쯤 쓴다",
+      "stt_model · stt_language : 받아쓰기 모델과 언어. Whisper 는 ko, Qwen3-ASR(mlx-community/Qwen3-ASR-1.7B-bf16) 은 Korean 으로 적는다",
+      "                           (실측: 둘 다 정확하다. Whisper 가 조금 더 빠르고 메모리를 2.5GB 덜 쓰며 숫자를 '59,800원'처럼 적는다)",
+      "tts_model · tts_language : 읽는 모델과 언어",
+      "ref_audio · ref_text : 흉내 낼 목소리(3~10초 WAV)와 그 소리에서 말한 글. 글이 소리와 다르면 엉뚱한 말이 섞인다 (실측). 없으면 음성 기능만 꺼진다",
+      "temperature : 낮을수록 고르게 읽는다 / speed : 읽는 속도의 처음 값 (0.7~1.5, 1 = 목소리 파일의 말투 그대로). 메뉴 › 옵션의 '읽는 속도'에서 바꾸면 그 브라우저에서는 바꾼 값을 쓴다 / max_record_sec : 한 번에 녹음하는 최대 시간 / idle_min : 이 시간(분) 동안 안 쓰면 모델을 내려 메모리를 돌려준다 / timeout_sec : 하나를 처리하는 최대 시간"
+    ],
+    "enabled": true,
+    "stt_model": "mlx-community/whisper-large-v3-turbo-asr-fp16",
+    "stt_language": "ko",
+    "tts_model": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+    "tts_language": "Korean",
+    "ref_audio": "cloned_000.wav",
+    "ref_text": "answer.txt",
+    "temperature": 0.7,
+    "speed": 1.2,
+    "max_record_sec": 300,
+    "idle_min": 5,
+    "timeout_sec": 60
+  },
+
   "tools": {
     "_설명": "mcp_servers/ 안의 도구 서버들이 쓰는 값",
     "notes": {

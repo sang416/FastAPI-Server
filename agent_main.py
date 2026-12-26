@@ -38,6 +38,7 @@
   POST /api/chat/{id}/cancel  답변 그만 만들기
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG · JPG) 내려받기
+  /api/voice/...       음성으로 묻고 듣기 (소유자만, chatbot/voice.py)
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
@@ -112,6 +113,7 @@ from chatbot.schema import ChatRequest
 from chatbot.stream import with_heartbeat
 from chatbot.thermal import thermal
 from chatbot.uploads import save_upload
+from chatbot.voice import router as voice_router, voice
 from config import BASE_DIR, CONFIG, TOOL_SEP, user_folder
 
 OLLAMA = CONFIG.ollama
@@ -136,6 +138,7 @@ async def lifespan(_app: FastAPI):
         yield                                        # ← 이 동안 서버가 요청을 받는다
         await jobs.shutdown(RELOAD_WAIT_SEC)         # 도구를 닫기 전에 답변 작업부터 정리
     await thermal.stop()
+    await voice.stop()
     hub.clear()
     await db.close()
     close_log()
@@ -148,6 +151,7 @@ app.add_middleware(AccessLog)                        # 접속 기록 (나중에 
 app.include_router(auth.router)                      # /login · /logout
 app.include_router(google_login.router)              # /auth/google/...
 app.include_router(history_router)                   # /api/history · /share/...
+app.include_router(voice_router)                     # /api/voice/...
 app.include_router(public_router)                    # /privacy · /terms · /logo.png
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style.css · js/
 
@@ -182,6 +186,7 @@ async def ui_config(user: User = Depends(current_user)):
             "reflect": CONFIG.agent.reflect,
             "user": {"email": user.email, "name": user.name, "is_owner": user.is_owner},
             "switches": hub.screen_switches(),
+            "voice": {"max_record_sec": CONFIG.voice.max_record_sec, "speed": CONFIG.voice.speed} if user.is_owner and voice.available() else None,
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 

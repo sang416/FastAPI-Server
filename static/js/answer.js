@@ -191,6 +191,18 @@ class AnswerView {
     addMeta(this.bubble, this.startedAt, done);
   }
 
+  /** 중지 단추를 눌렀다 : 그때까지 나온 글은 두고, 멈췄다고 알린다. */
+  showStopped() {
+    this.painter.flush();
+    if (!this.text) this.setStatus("");          // "생각 중..." 지우기
+    const running = this.toolBox?.querySelector("summary");
+    if (running) running.textContent = running.textContent.replace("실행 중", "중지됨");
+    const note = document.createElement("div");
+    note.className = "meta";
+    note.textContent = "중지했습니다 · 저장하지 않음";
+    this.bubble.appendChild(note);
+  }
+
   /** 요청이 끝난 뒤 (성공 · 오류 · 취소 모두) 기다리던 그리기와 시계를 멈춘다. */
   close() {
     this.work?.remove();

@@ -13,13 +13,14 @@
      menu.js         왼쪽 메뉴 (햄버거 단추) : 열고 닫기 · 항목 펼치기
      history.js      대화이력 : 지난 대화 목록 · 열기
      history_menu.js 대화이력의 추가 메뉴 : 고정 · 공유 · 삭제
+     voice.js        음성으로 묻고 듣기 (마이크 단추)
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
      thermal.js      컴퓨터 온도 · 팬 속도 · 소비전력 · 메모리 (1초마다 갱신)
 
    share.js 는 이 화면이 아니라 공유된 대화 화면(public/share.html)의 것이다.
 
    서버(agent_main.py)와 주고받는 것
-     GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, math_macros, switches[] }
+     GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, math_macros, switches[], voice }
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
                             { id, label, title, default, available }
      GET  /api/models     { models[이름] }  — 맨 앞이 기본 모델
@@ -27,8 +28,9 @@
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
                           이벤트의 모양은 agent_main.py 맨 위의 [/api/chat 가 보내는 NDJSON 이벤트] 에만 적는다
      GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)
-     POST /api/chat/{request_id}/cancel    답변 그만 만들기 (새 대화)
+     POST /api/chat/{request_id}/cancel    답변 그만 만들기 (중지 · 새 대화)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
+     POST /api/voice/ready · listen · speak   음성 (chatbot/voice.py)
      GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_total_gb }  — 1초마다, 소유자만
      GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
@@ -154,6 +156,7 @@ async function receiveAnswer(body, userSignal, show, isOver) {
     if (failures >= MAX_RETRIES) throw problem || new Error("답변이 끝나기 전에 연결이 끊겼습니다.");
     await whenVisible();
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    if (userSignal.aborted) throw new DOMException("취소", "AbortError");      // 쉬는 동안 중지를 눌렀다
   }
 }
 
@@ -189,7 +192,20 @@ async function errorText(res) {
   return (typeof detail === "string" ? detail : "서버가 요청을 처리하지 못했습니다") + " (HTTP " + res.status + ")";
 }
 
-async function send(text, images = [], docs = []) {
+/** 전송 단추 ↔ 중지 단추.  답변을 만드는 동안(controller 가 있는 동안) 중지가 된다. */
+const STOP = "stop";               // controller.abort 의 까닭 : 중지 단추 (다른 대화로 옮긴 것과 나눈다)
+const DOUBLE_CLICK_MS = 500;       // 전송을 두 번 누른 것이 중지가 되지 않게
+let sentAt = 0;
+function showSendButton() {
+  sendBtn.type = controller ? "button" : "submit";       // 중지일 때는 폼을 보내지 않는다
+  sendBtn.textContent = controller ? "중지" : "전송";
+  sendBtn.classList.toggle("stop", Boolean(controller));
+}
+sendBtn.addEventListener("click", () => {
+  if (controller && Date.now() - sentAt > DOUBLE_CLICK_MS) controller.abort(STOP);
+});
+
+async function send(text, images = [], docs = [], reader = null) {     // reader : 답변을 읽어 줄 AnswerReader (음성으로 물었을 때)
   // (1) 사용자 메시지를 기록하고 화면에 표시
   //     이미지는 Ollama 형식대로 메시지의 images 필드에 넣는다 → 모델이 글+이미지를 함께 본다.
   //     기록(chatHistory)에 남겨 두므로 다음 질문에서도 같은 이미지·문서를 계속 참고할 수 있다.
@@ -201,36 +217,42 @@ async function send(text, images = [], docs = []) {
 
   // (2) 모델의 말풍선을 만들고, 서버에 대화 전체를 보내 이벤트를 하나씩 그린다
   const view = new AnswerView();               // answer.js
-  sendBtn.disabled = true;
   controller = new AbortController();
+  sentAt = Date.now();
+  showSendButton();
 
   const body = chatRequestBody();
   const signal = controller.signal;
-  // "새 대화"로 취소하면 서버의 답변 작업도 멈춘다 (화면을 떠나는 것은 취소가 아니다)
+  // 중지 단추나 "새 대화"로 취소하면 서버의 답변 작업도 멈춘다 (화면을 떠나는 것은 취소가 아니다)
   signal.addEventListener("abort", () => {
     fetch(`/api/chat/${body.request_id}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
   });
 
   try {
-    await receiveAnswer(body, signal, (event) => view.show(event), () => view.finished || view.failed);
+    await receiveAnswer(body, signal, (event) => { view.show(event); reader?.hear(view); }, () => view.finished || view.failed);
 
     // (3) 답변을 끝까지 받았으면 기록에 남기고, 아니면 방금 질문을 기록에서 뺀다
     //     진행 과정(생각 · 도구 · 점검)은 서버가 한 질문 안에서만 쓰고, 기록에는 최종 답변 글만 남긴다
     if (view.text && !view.failed) history.push({ role: "assistant", content: view.text });
-    else history.pop();
+    else { history.pop(); reader?.stop(); }
     if (!historyView.hidden) loadHistory();      // 펼쳐 둔 대화이력에 방금 대화를 올린다
 
   } catch (e) {
-    // "새 대화" · 지난 대화 열기로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
+    // 중지 · "새 대화" · 지난 대화 열기로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
+    const stopped = signal.reason === STOP;
+    if (stopped) view.showStopped();
     view.close();
     if (e.name !== "AbortError") showError(view.answer, "요청 실패: " + e.message);
-    history.pop();
+    // 중지하기 전까지 나온 답이 있으면 기록에 남긴다 → "계속해 줘"처럼 이어서 물을 수 있다
+    if (stopped && view.text) history.push({ role: "assistant", content: view.text });
+    else history.pop();
+    reader?.stop();
 
   } finally {
     view.close();
-    sendBtn.disabled = false;
     controller = null;
-    if (!signal.aborted) input.focus();
+    showSendButton();
+    if (!signal.aborted || signal.reason === STOP) input.focus();
   }
 }
 
@@ -243,11 +265,13 @@ async function send(text, images = [], docs = []) {
 form.addEventListener("submit", (e) => {
   e.preventDefault();                            // 페이지 새로고침 막기
   if (!CFG) return;                              // 설정을 아직 못 받았으면 무시
+  const spoken = askedByVoice;                   // 음성으로 물었는지 (voice.js)
+  askedByVoice = false;
   const text = input.value.trim();
   const images = pendingImages;
   const docs = pendingDocs;
   if (uploading) { alert("문서 업로드가 끝난 뒤 전송하세요."); return; }
-  if ((!text && !images.length && !docs.length) || sendBtn.disabled) return;   // 보낼 것이 없거나 응답 중이면 무시
+  if ((!text && !images.length && !docs.length) || controller) return;   // 보낼 것이 없거나 응답 중이면 무시
 
   openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
   leaveMenu();                                   // menu.js
@@ -259,7 +283,8 @@ form.addEventListener("submit", (e) => {
   // 글 없이 첨부만 보낸 경우의 기본 질문
   const defaultQ = docs.length ? "첨부한 문서를 읽고 핵심 내용을 정리해 주세요."
                                : "이 이미지를 설명해 주세요.";
-  send(text || defaultQ, images, docs);
+  stopVoice();                                   // 앞 답변을 읽고 있었으면 멈춘다
+  send(text || defaultQ, images, docs, spoken ? readAnswer() : null);
 });
 
 // Enter = 전송, Shift+Enter = 줄바꿈
@@ -294,6 +319,7 @@ input.addEventListener("paste", (e) => {
 /** 대화를 바꾼다 : 진행 중인 요청을 취소하고 기록 · 첨부를 비운다. 화면은 부른 쪽이 그린다. */
 function switchConversation(id, history) {
   openTurn++;
+  stopVoice();                                   // voice.js
   controller?.abort();
   chatHistory = history;
   pendingImages = [];
@@ -367,6 +393,8 @@ async function init() {
   fileInput.accept = fileAccept();
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
+  showSpeed();                                   // voice.js
+  micBtn.hidden = !CFG.voice;                    // 음성은 소유자에게만, 모델과 목소리 파일이 있을 때
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
   renderSwitches();
   loadModels();
