@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import re
 import sys
 import unittest
 import wave
@@ -16,6 +17,7 @@ from chatbot.auth import OWNER, User, current_user
 from chatbot.speech_text import speakable
 from chatbot.voice import Voice, VoiceError, make_wav
 from chatbot.voice_worker import change_speed, longest, only_hints, only_speech
+from config import BASE_DIR, VoiceConfig
 
 # 모델 대신 답하는 가짜 자식 프로세스
 FAKE = """import json, sys, time
@@ -174,6 +176,26 @@ class AddressTest(unittest.TestCase):
             self.assertEqual(owner.post("/api/voice/speak", json={"text": "안녕", "speed": 9}).status_code, 422)
             with wave.open(io.BytesIO(owner.post("/api/voice/speak", json={"text": "안녕"}).content)) as w:
                 self.assertEqual((w.getframerate(), w.getnframes()), (24000, 240))
+
+
+class ScreenOptionTest(unittest.TestCase):
+    """메뉴 › 옵션의 읽는 속도 · 볼륨 막대."""
+
+    def test_first_values_are_sent(self):
+        import agent_main
+        with patch.object(Voice, "available", lambda _: True):
+            sent = asyncio.run(agent_main.ui_config(OWNER))["voice"]
+            self.assertEqual(sent, {"max_record_sec": module.VOICE.max_record_sec, "speed": module.VOICE.speed, "volume": module.VOICE.volume})
+            self.assertIsNone(asyncio.run(agent_main.ui_config(User("g-1")))["voice"])
+
+    def test_bars_have_the_same_range_as_the_config(self):
+        page = (BASE_DIR / "static/index.html").read_text(encoding="utf-8")
+        script = (BASE_DIR / "static/js/voice.js").read_text(encoding="utf-8")
+        for name in ("speed", "volume"):
+            low, high = re.search(rf'id="{name}" min="([\d.]+)" max="([\d.]+)"', page).groups()
+            limits = VoiceConfig.model_fields[name].metadata
+            self.assertEqual([float(low), float(high)], [limits[0].ge, limits[1].le])
+        self.assertEqual(float(re.search(r"MAX_VOLUME = ([\d.]+)", script)[1]), float(high))
 
 
 if __name__ == "__main__":

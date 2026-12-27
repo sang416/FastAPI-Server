@@ -78,7 +78,7 @@
       "words : 자주 말하는데 잘못 받아쓰는 낱말 (지명 · 이름 · 전문용어). 적어 두면 모델이 그 낱말로 알아듣는다. 많으면 없는 말까지 그 낱말로 들으니 꼭 필요한 것만 적는다",
       "tts_model · tts_language : 읽는 모델과 언어",
       "ref_audio · ref_text : 흉내 낼 목소리(3~10초 WAV)와 그 소리에서 말한 글. 글이 소리와 다르면 엉뚱한 말이 섞인다 (실측). 없으면 음성 기능만 꺼진다",
-      "temperature : 낮을수록 고르게 읽는다 / speed : 읽는 속도의 처음 값 (0.7~1.5, 1 = 목소리 파일의 말투 그대로). 메뉴 › 옵션의 '읽는 속도'에서 바꾸면 그 브라우저에서는 바꾼 값을 쓴다 / max_record_sec : 한 번에 녹음하는 최대 시간 / idle_min : 이 시간(분) 동안 안 쓰면 모델을 내려 메모리를 돌려준다 / timeout_sec : 하나를 처리하는 최대 시간"
+      "temperature : 낮을수록 고르게 읽는다 / speed : 읽는 속도의 처음 값 (0.7~1.5, 1 = 목소리 파일의 말투 그대로). 메뉴 › 옵션의 '읽는 속도'에서 바꾸면 그 브라우저에서는 바꾼 값을 쓴다 / volume : 읽는 소리의 크기의 처음 값 (1~3, 1 = 만든 소리 그대로). '읽는 볼륨'에서 바꾸며 기억하는 법은 속도와 같다 / max_record_sec : 한 번에 녹음하는 최대 시간 / idle_min : 이 시간(분) 동안 안 쓰면 모델을 내려 메모리를 돌려준다 / timeout_sec : 하나를 처리하는 최대 시간"
     ],
     "enabled": true,
     "stt_model": "mlx-community/Qwen3-ASR-1.7B-bf16",
@@ -90,6 +90,7 @@
     "ref_text": "answer.txt",
     "temperature": 0.7,
     "speed": 1.2,
+    "volume": 2.0,
     "max_record_sec": 300,
     "idle_min": 5,
     "timeout_sec": 60

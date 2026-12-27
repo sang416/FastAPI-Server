@@ -61,6 +61,7 @@
         <label title="모든 답을 내기 전에 한 번 더 확인합니다 (보통 5~20초 더 걸림)"><input type="checkbox" id="reflect"> 답변 점검</label>
         <label><input type="checkbox" id="think"> 추론 과정 보기</label>
         <label id="speedRow" title="음성으로 물었을 때 답변을 읽는 속도 (다음 문장부터 바뀝니다)" hidden>읽는 속도 <input type="range" id="speed" min="0.7" max="1.5" step="0.05"> <output id="speedText" for="speed"></output></label>
+        <label id="volumeRow" title="음성으로 물었을 때 답변을 읽는 소리의 크기 (읽는 중에도 바로 바뀝니다)" hidden>읽는 볼륨 <input type="range" id="volume" min="1" max="3" step="0.1"> <output id="volumeText" for="volume"></output></label>
       </div>
 
       <button id="modelToggle" class="item" type="button" aria-expanded="false" aria-controls="modelList">모델<small id="modelName">__MODEL__</small></button>

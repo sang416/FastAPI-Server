@@ -108,9 +108,9 @@ header {
 #menu .section { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 6px 12px 14px 24px;
                  font-size: 14px; color: var(--text-strong); }
 #menu .section label { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
-#menu #speedRow { align-items: center; white-space: nowrap; }
-#menu #speedRow input { flex: 1 1 0; min-width: 0; margin: 0; }
-#speedText { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+#menu :is(#speedRow, #volumeRow) { align-items: center; white-space: nowrap; }
+#menu :is(#speedRow, #volumeRow) input { flex: 1 1 0; min-width: 0; margin: 0; }
+#speedText, #volumeText { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
 #menu .section input { flex: none; margin-top: 3px; accent-color: var(--primary); }
 .switches { display: flex; flex-direction: column; gap: 12px; }
 #thermalValues span { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-sub); }

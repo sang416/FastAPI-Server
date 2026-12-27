@@ -394,7 +394,7 @@ async function init() {
   fileInput.accept = fileAccept();
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
-  showSpeed();                                   // voice.js
+  showVoiceOptions();                            // voice.js
   micBtn.hidden = !CFG.voice;                    // 음성은 소유자에게만, 모델과 목소리 파일이 있을 때
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
   renderSwitches();

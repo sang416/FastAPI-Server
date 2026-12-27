@@ -147,6 +147,7 @@ class VoiceConfig(_Strict):
     ref_text: str = ""                            # 그 소리에서 말한 글을 적은 파일
     temperature: float = Field(0.7, gt=0, le=2)
     speed: float = Field(1.0, ge=0.7, le=1.5)     # 읽는 속도의 처음 값 (화면의 옵션에서 바꾼다)
+    volume: float = Field(1.0, ge=1, le=3)        # 읽는 소리 크기의 처음 값 (소리는 화면에서 키운다 : static/js/voice.js)
     max_record_sec: int = Field(120, gt=0)        # 한 번에 녹음하는 최대 시간
     idle_min: float = Field(5, gt=0)              # 이만큼 안 쓰면 모델을 내린다
     timeout_sec: float = Field(60, gt=0)          # 하나를 처리하는 데 기다리는 최대 시간 (모델을 올리는 시간 포함)

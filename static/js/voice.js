@@ -11,12 +11,15 @@ const READ_AHEAD = 12;             // 이만큼(초) 미리 만들어 뒀으면 
 const MIC_WAIT = 1500;             // 마이크에서 소리가 들어오기를 기다리는 최대 시간 (ms)
 const MIC_SETTLE = 250;            // 소리가 들어온 뒤 안정될 때까지 (ms)
 const PAUSE = 0.18;                // 문장 사이의 쉼 (초)
+const MAX_VOLUME = 3;              // 가장 크게 읽는 배수 (화면의 막대 · config.py 와 같게)
+const CLEAN = 0.7;                 // 이보다 큰 소리는 눌러서, 키워도 찌그러지지 않게 한다 (1 = 낼 수 있는 가장 큰 소리)
 const PLACEHOLDER = input.placeholder;
 
 let askedByVoice = false;          // 다음 전송이 음성으로 물은 것인지 (app.js 의 submit 이 읽는다)
 let recording = null;              // 녹음 중이면 { stop(), cancel() }
 let reader = null;                 // 답변을 읽는 중이면 AnswerReader
 let audio = null;                  // AudioContext 하나를 계속 쓴다
+let volume = null;                 // 읽는 소리의 크기를 바꾸는 GainNode
 
 /** 마이크 단추의 모양 : idle | preparing(마이크를 켜는 중) | recording | hearing(받아쓰는 중) | speaking(답변을 읽는 중) */
 function setMic(state) {
@@ -32,29 +35,54 @@ setMic("idle");
 /** 소리를 낼 준비.  아이폰은 단추를 누른 바로 그때 깨워 둬야 나중에 소리가 난다. */
 function wakeAudio(kind) {
   if (navigator.audioSession) navigator.audioSession.type = kind;      // 아이폰 : playback 이면 무음 스위치가 켜져 있어도 들린다
-  audio ??= new AudioContext();
+  if (!audio) {
+    audio = new AudioContext();
+    volume = louder(audio);
+  }
   if (audio.state !== "running") audio.resume().catch(() => {});
   return audio;
 }
 
 
-/* ----- 읽는 속도 (메뉴 › 옵션) ----- */
+/* ----- 읽는 속도 · 볼륨 (메뉴 › 옵션) ----- */
 const speedBox = document.getElementById("speed");
+const volumeBox = document.getElementById("volume");
+const SAVED_AS = { speed: "voiceSpeed", volume: "voiceVolume" };                 // 막대의 id → 브라우저에 기억하는 이름
 
-/** 처음 값은 config.json 의 voice.speed.  막대로 바꾸면 이 브라우저가 기억한다. */
-function showSpeed() {
+/** 처음 값은 config.json 의 voice.speed · voice.volume.  막대로 바꾸면 이 브라우저가 기억한다. */
+function showVoiceOptions() {
   if (!CFG.voice) return;
-  document.getElementById("speedRow").hidden = false;
-  speedBox.value = localStorage.getItem("voiceSpeed") || CFG.voice.speed;
-  showSpeedText();
+  for (const box of [speedBox, volumeBox]) {
+    document.getElementById(box.id + "Row").hidden = false;
+    box.value = localStorage.getItem(SAVED_AS[box.id]) || CFG.voice[box.id];
+    showValue(box);
+  }
 }
-function showSpeedText() {
-  document.getElementById("speedText").textContent = Number(speedBox.value).toFixed(2) + "배";
+function showValue(box) {
+  document.getElementById(box.id + "Text").textContent = Number(box.value).toFixed(2) + "배";
 }
-speedBox.addEventListener("input", () => {
-  localStorage.setItem("voiceSpeed", speedBox.value);
-  showSpeedText();
+for (const box of [speedBox, volumeBox]) {
+  box.addEventListener("input", () => {
+    localStorage.setItem(SAVED_AS[box.id], box.value);
+    showValue(box);
+  });
+}
+volumeBox.addEventListener("input", () => {                                      // 읽는 중이면 바로 바뀐다
+  if (audio) volume.gain.setTargetAtTime(volumeBox.value / MAX_VOLUME, audio.currentTime, 0.03);
 });
+
+/** 소리를 키우는 길을 만든다 : 돌려준 GainNode → 큰 소리만 누르기 → context 의 출력.
+ *  누르는 노드(WaveShaper)는 -1~1 만 받는다 → 볼륨 / MAX_VOLUME 으로 줄여 넣고, 곡선에서 MAX_VOLUME 배로 되돌린다. */
+function louder(context) {
+  const gain = context.createGain(), limiter = context.createWaveShaper();
+  gain.gain.value = volumeBox.value / MAX_VOLUME;
+  limiter.curve = Float32Array.from({ length: 6001 }, (_, i) => {
+    const sound = (i / 3000 - 1) * MAX_VOLUME, size = Math.abs(sound);
+    return size <= CLEAN ? sound : Math.sign(sound) * (CLEAN + (1 - CLEAN) * Math.tanh((size - CLEAN) / (1 - CLEAN)));
+  });
+  gain.connect(limiter).connect(context.destination);
+  return gain;
+}
 
 
 /* ----- 녹음 → 받아쓰기 → 전송 ----- */
@@ -98,10 +126,10 @@ async function micAwake(stream) {
 /** 이제 말해도 된다고 알린다 : 떨림. 떨림이 없는 기기(아이폰)는 짧은 소리. */
 function signalReady() {
   if (navigator.vibrate) return navigator.vibrate(60);
-  const tone = audio.createOscillator(), volume = audio.createGain();
+  const tone = audio.createOscillator(), quiet = audio.createGain();
   tone.frequency.value = 880;
-  volume.gain.value = 0.1;
-  tone.connect(volume).connect(audio.destination);
+  quiet.gain.value = 0.1;
+  tone.connect(quiet).connect(audio.destination);
   tone.start();
   tone.stop(audio.currentTime + 0.08);
 }
@@ -263,7 +291,7 @@ class AnswerReader {
     wakeAudio("playback");
     const source = audio.createBufferSource();
     source.buffer = sound;
-    source.connect(audio.destination);
+    source.connect(volume);
     const at = Math.max(audio.currentTime + 0.02, this.playUntil);
     this.playUntil = at + sound.duration + PAUSE;
     this.sources.add(source);

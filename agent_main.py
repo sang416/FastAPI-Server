@@ -202,7 +202,7 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
             "reflect": CONFIG.agent.reflect,
             "user": {"email": user.email, "name": user.name, "is_owner": user.is_owner},
             "switches": hub.screen_switches(),
-            "voice": {"max_record_sec": CONFIG.voice.max_record_sec, "speed": CONFIG.voice.speed} if user.is_owner and voice.available() else None,
+            "voice": CONFIG.voice.model_dump(include={"max_record_sec", "speed", "volume"}) if user.is_owner and voice.available() else None,
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 
