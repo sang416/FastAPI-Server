@@ -2,7 +2,8 @@
    음성으로 묻고 듣기 (전송 버튼 왼쪽의 마이크)
    ---------------------------------------------------------------------
    누르면 마이크를 준비해 녹음 → 다시 누르면 받아써서 바로 묻고, 답변이 나오는 대로 문장마다 소리로 바꿔 읽는다.
-   읽는 동안 누르면 읽기를 멈춘다 (글 답변은 계속 나온다). 글로 물은 답변은 읽지 않는다.
+   읽는 동안 누르면 읽기를 멈춘다 (글 답변은 계속 나온다).
+   글로 물은 답변은 메뉴 › 옵션의 '음성 출력'을 켰을 때만 읽는다.
    서버 쪽은 chatbot/voice.py. 마이크는 https 나 localhost 에서만 쓸 수 있다 (브라우저의 규칙).
    ===================================================================== */
 const micBtn = document.getElementById("mic");
@@ -44,7 +45,8 @@ function wakeAudio(kind) {
 }
 
 
-/* ----- 읽는 속도 · 볼륨 (메뉴 › 옵션) ----- */
+/* ----- 음성 출력 · 읽는 속도 · 볼륨 (메뉴 › 옵션) ----- */
+const readAloudBox = document.getElementById("readAloud");
 const speedBox = document.getElementById("speed");
 const volumeBox = document.getElementById("volume");
 const SAVED_AS = { speed: "voiceSpeed", volume: "voiceVolume" };                 // 막대의 id → 브라우저에 기억하는 이름
@@ -52,12 +54,15 @@ const SAVED_AS = { speed: "voiceSpeed", volume: "voiceVolume" };                
 /** 처음 값은 config.json 의 voice.speed · voice.volume.  막대로 바꾸면 이 브라우저가 기억한다. */
 function showVoiceOptions() {
   if (!CFG.voice) return;
+  document.getElementById("readAloudRow").hidden = false;
+  readAloudBox.checked = localStorage.getItem("readAloud") === "on";
   for (const box of [speedBox, volumeBox]) {
     document.getElementById(box.id + "Row").hidden = false;
     box.value = localStorage.getItem(SAVED_AS[box.id]) || CFG.voice[box.id];
     showValue(box);
   }
 }
+readAloudBox.addEventListener("change", () => localStorage.setItem("readAloud", readAloudBox.checked ? "on" : "off"));
 function showValue(box) {
   document.getElementById(box.id + "Text").textContent = Number(box.value).toFixed(2) + "배";
 }
@@ -149,7 +154,7 @@ async function startRecording() {
   }
   const release = () => stream.getTracks().forEach((track) => track.stop());     // 마이크 표시등을 끈다
   if (turn !== openTurn) { release(); return setMic("idle"); }
-  fetch("/api/voice/ready", { method: "POST" }).catch(() => {});                 // 말하는 동안 모델을 올려 둔다
+  fetch("/api/voice/ready?listen=true", { method: "POST" }).catch(() => {});     // 말하는 동안 모델을 올려 둔다
 
   const recorder = new MediaRecorder(stream);
   const pieces = [];
@@ -314,7 +319,10 @@ class AnswerReader {
   }
 }
 
+/** 전송을 누른 바로 그때 부른다 (아이폰은 그래야 소리가 난다). 답을 만드는 동안 음성 모델을 올려 둔다. */
 function readAnswer() {
+  wakeAudio("playback");
+  fetch("/api/voice/ready", { method: "POST" }).catch(() => {});
   return (reader = new AnswerReader());
 }
 

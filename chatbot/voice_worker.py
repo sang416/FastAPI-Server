@@ -4,7 +4,7 @@
 코드를 고쳐 서버가 다시 떠도 모델 때문에 늦어지지 않는다.
 
 주고받는 모양 (표준 입출력) : [머리말 길이 4바이트][소리 길이 4바이트][머리말 JSON][소리 PCM16 모노]
-  {"op": "load"}                    두 모델을 미리 올린다
+  {"op": "load", "listen"}          모델을 미리 올린다 (listen 이 false 면 읽는 모델만)
   {"op": "listen"} + 16kHz 소리     → {"text"}   말소리가 없으면 빈 글
   {"op": "speak", "text", "speed"}  → {"rate"} + 소리
   실패하면                          → {"error"}
@@ -133,8 +133,9 @@ class Models:
             self.tts = load_model(VOICE.tts_model)
         return self.tts
 
-    def load(self) -> tuple[dict, bytes]:
-        self.listener()
+    def load(self, listen: bool) -> tuple[dict, bytes]:
+        if listen:
+            self.listener()
         self.speaker()
         return {}, b""
 
@@ -170,7 +171,7 @@ def main() -> None:
         ask = json.loads(sys.stdin.buffer.read(header_size))
         sound = sys.stdin.buffer.read(sound_size)
         try:
-            reply = {"load": models.load, "listen": lambda: models.listen(sound),
+            reply = {"load": lambda: models.load(ask["listen"]), "listen": lambda: models.listen(sound),
                      "speak": lambda: models.speak(ask["text"], ask["speed"])}[ask["op"]]()
         except Exception as e:
             reply = {"error": f"{type(e).__name__}: {e}"[:300]}, b""

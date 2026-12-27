@@ -12,4 +12,5 @@ logs/
 evals/results/
 # 목소리와 그 글 (chatbot/voice.py)
 *.wav
-/answer.txt
+/answer*.txt
+/voice_*.txt

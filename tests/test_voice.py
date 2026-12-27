@@ -1,4 +1,4 @@
-"""음성으로 묻고 듣기 : 읽을 글 만들기 · 말소리 검사 · 자식 프로세스 · 소유자만 (모델은 쓰지 않는다)."""
+"""음성으로 묻고 듣기 : 읽을 글 만들기 · 말소리 검사 · 자식 프로세스 · 누가 쓸 수 있는지 (모델은 쓰지 않는다)."""
 
 import asyncio
 import io
@@ -42,6 +42,7 @@ class SpeakableTest(unittest.TestCase):
             "- `pip` 로 [설치 안내](https://a.b/c) 를 보세요": "pip 로 설치 안내 를 보세요",
             "좋아요! 😊": "좋아요!",
             "| 서울 | 3°C |": "서울, 3도",
+            "기온은 3°C이고 물은 100 °C 에서": "기온은 3도이고 물은 100 도 에서",
             "snake_case 와 2 * 3": "snake_case 와 2 3",
             "10~20명 · 서울 → 부산": "10에서 20명, 서울, 부산",
             r"값은 $\frac{1}{2}$ 이고 $x^2 = 4$ 입니다": "값은 2분의 1 이고 x 제곱 는 4 입니다",
@@ -145,6 +146,19 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         task.cancel()                                                            # 화면이 연결을 끊었다
         self.assertEqual(await self.say("다음"), "다음")
 
+    async def test_one_user_cannot_fill_the_queue(self):
+        def ask(user_id):
+            return self.voice.ask({"op": "speak", "text": "늦기"}, user_id=user_id)
+
+        many = [asyncio.create_task(ask("g-1")) for _ in range(module.MAX_WAITING)]
+        await asyncio.sleep(0)
+        many[0].cancel()                                                         # 화면이 떠나도 맡긴 일은 남아 있다
+        with self.assertRaises(module.TooManyError):
+            await ask("g-1")
+        await ask("g-2")                                                         # 다른 사용자는 쓸 수 있다
+        await asyncio.gather(*many[1:])
+        await ask("g-1")
+
     async def test_recovers_from_errors(self):
         for bad in ("오류", "죽기"):
             with self.assertRaises(VoiceError):
@@ -169,10 +183,35 @@ class AddressTest(unittest.TestCase):
         app.dependency_overrides[current_user] = lambda: user
         return TestClient(app)
 
-    def test_only_the_owner(self):
-        with patch.object(Voice, "available", lambda _: True):
-            for path in ("ready", "listen", "speak"):
-                self.assertEqual(self.client(User("g-1")).post(f"/api/voice/{path}", json={"text": "가"}).status_code, 403)
+    def test_others_only_when_opened(self):
+        asked = []
+
+        async def ask(_, header, sound=b"", user_id=""):
+            asked.append((header["op"], user_id))
+            return {"text": "말", "rate": 24000}, b"\0\0"
+
+        def status(user):
+            client = self.client(user)
+            return [client.post("/api/voice/ready?listen=true").status_code, client.post("/api/voice/speak", json={"text": "가"}).status_code,
+                    client.post("/api/voice/listen", content=make_wav(b"\0\0" * 100, 16000)).status_code]
+
+        with patch.object(Voice, "available", lambda _: True), patch.object(Voice, "ask", ask), patch.object(Voice, "start") as start:
+            with patch.object(module.VOICE, "open_to_all", False):
+                self.assertEqual((status(User("g-1")), status(OWNER)), ([403] * 3, [200] * 3))
+            with patch.object(module.VOICE, "open_to_all", True):
+                self.assertEqual(status(User("g-1")), [200] * 3)
+                self.client(OWNER).post("/api/voice/ready")
+        self.assertEqual(asked, [("speak", "owner"), ("listen", "owner"), ("speak", "g-1"), ("listen", "g-1")])
+        self.assertEqual([c.args[0]["listen"] for c in start.call_args_list], [True, True, False])      # 읽기만 할 때는 받아쓰기 모델을 올리지 않는다
+
+    def test_too_many_requests(self):
+        async def ask(*_, **__):
+            raise module.TooManyError("g-1")
+
+        with patch.object(Voice, "available", lambda _: True), patch.object(Voice, "ask", ask):
+            owner = self.client(OWNER)
+            self.assertEqual(owner.post("/api/voice/speak", json={"text": "가"}).status_code, 429)
+            self.assertEqual(owner.post("/api/voice/listen", content=make_wav(b"\0\0" * 100, 16000)).status_code, 429)
 
     def test_off_without_voice_file(self):
         with patch.object(module.VOICE, "ref_audio", "no-such.wav"):
@@ -180,7 +219,7 @@ class AddressTest(unittest.TestCase):
             self.assertEqual(self.client(OWNER).post("/api/voice/speak", json={"text": "가"}).status_code, 503)
 
     def test_listen_and_speak(self):
-        async def ask(_, header, sound=b""):
+        async def ask(_, header, sound=b"", user_id=""):
             return {"text": str(len(sound)), "rate": 24000}, b"\0\0" * 240
 
         with patch.object(Voice, "available", lambda _: True), patch.object(Voice, "ask", ask):
@@ -203,7 +242,9 @@ class ScreenOptionTest(unittest.TestCase):
         with patch.object(Voice, "available", lambda _: True):
             sent = asyncio.run(agent_main.ui_config(OWNER))["voice"]
             self.assertEqual(sent, {"max_record_sec": module.VOICE.max_record_sec, "speed": module.VOICE.speed, "volume": module.VOICE.volume})
-            self.assertIsNone(asyncio.run(agent_main.ui_config(User("g-1")))["voice"])
+            for opened, expected in ((True, sent), (False, None)):
+                with patch.object(module.VOICE, "open_to_all", opened):
+                    self.assertEqual(asyncio.run(agent_main.ui_config(User("g-1")))["voice"], expected)
 
     def test_bars_have_the_same_range_as_the_config(self):
         page = (BASE_DIR / "static/index.html").read_text(encoding="utf-8")

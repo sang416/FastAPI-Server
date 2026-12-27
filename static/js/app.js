@@ -205,7 +205,7 @@ sendBtn.addEventListener("click", () => {
   if (controller && Date.now() - sentAt > DOUBLE_CLICK_MS) controller.abort(STOP);
 });
 
-async function send(text, images = [], docs = [], reader = null) {     // reader : 답변을 읽어 줄 AnswerReader (음성으로 물었을 때)
+async function send(text, images = [], docs = [], reader = null) {     // reader : 답변을 읽어 줄 AnswerReader (없으면 읽지 않는다)
   // (1) 사용자 메시지를 기록하고 화면에 표시
   //     이미지는 Ollama 형식대로 메시지의 images 필드에 넣는다 → 모델이 글+이미지를 함께 본다.
   //     기록(chatHistory)에 남겨 두므로 다음 질문에서도 같은 이미지·문서를 계속 참고할 수 있다.
@@ -285,7 +285,8 @@ form.addEventListener("submit", (e) => {
   const defaultQ = docs.length ? "첨부한 문서를 읽고 핵심 내용을 정리해 주세요."
                                : "이 이미지를 설명해 주세요.";
   stopVoice();                                   // 앞 답변을 읽고 있었으면 멈춘다
-  send(text || defaultQ, images, docs, spoken ? readAnswer() : null);
+  const aloud = spoken || (CFG.voice && readAloudBox.checked);      // 음성으로 물었거나, 메뉴 › 옵션의 '음성 출력'을 켰다
+  send(text || defaultQ, images, docs, aloud ? readAnswer() : null);
 });
 
 // Enter = 전송, Shift+Enter = 줄바꿈
@@ -395,7 +396,7 @@ async function init() {
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
   showVoiceOptions();                            // voice.js
-  micBtn.hidden = !CFG.voice;                    // 음성은 소유자에게만, 모델과 목소리 파일이 있을 때
+  micBtn.hidden = !CFG.voice;                    // 음성을 쓸 수 있는 사용자에게만 (chatbot/voice.py 의 screen_options)
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
   renderSwitches();
   loadModels();

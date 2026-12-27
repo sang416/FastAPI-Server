@@ -144,6 +144,7 @@ class VoiceConfig(_Strict):
     tts_model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
     tts_language: str = "Korean"
     ref_audio: str = ""                           # 흉내 낼 목소리 (프로젝트 폴더의 WAV). 없으면 음성 기능만 꺼진다
+    open_to_all: bool = False                     # 소유자가 아닌 사용자도 쓸지 (목소리 파일이 실제 사람의 것이면 false)
     ref_text: str = ""                            # 그 소리에서 말한 글을 적은 파일
     temperature: float = Field(0.7, gt=0, le=2)
     speed: float = Field(1.0, ge=0.7, le=1.5)     # 읽는 속도의 처음 값 (화면의 옵션에서 바꾼다)
