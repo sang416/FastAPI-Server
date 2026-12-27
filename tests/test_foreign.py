@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from chatbot.foreign import _put, remove_foreign, stray_lines
+from chatbot.foreign import _put, fix_words, remove_foreign, stray_lines
 
 ASK = [{"role": "user", "content": "FastAPI 가 뭐야?"}]
 ANSWER = "2018년 공개后被 널리 쓰입니다.\n| 문서 | 코드를额外 만들 필요 없음 |\n방한(防寒) 용품\n```\n# 中文\n```"
@@ -49,6 +49,15 @@ class ForeignTest(unittest.IsolatedAsyncioTestCase):
     async def test_erases_only_what_cannot_be_replaced(self):
         fixed = await self.run_fix(lambda line: line, {"后被": "뒤에", "额外": "这样"})
         self.assertEqual(fixed, ANSWER.replace("后被", " 뒤에").replace("额外", ""))
+
+    async def test_words_in_a_picture_are_replaced_whole(self):
+        fixes = {"fixes": [{"word": "form", "korean": "양식"}, {"word": "phục", "korean": "종속"}]}
+        reply = httpx.Response(200, json={"message": {"content": json.dumps(fixes)}})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: reply)) as client:
+            fixed = await fix_words(client, "m", {
+                "title": "신청 form 작성", "a": "3년 phục종속", "b": "platform 설명 https://a.com/x?form 와 a.com/form", "c": "form only", "type": "form 표"})
+        self.assertEqual(fixed, {"title": "신청 양식 작성", "a": "3년 종속", "b": "platform 설명 https://a.com/x?form 와 a.com/form",
+                                 "c": "form only", "type": "form 표"})
 
     def test_spacing_and_particles_follow_the_new_word(self):
         for line, run, korean, expected in (

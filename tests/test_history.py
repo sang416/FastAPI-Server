@@ -13,6 +13,8 @@ from chatbot import auth, history
 from chatbot.auth import User
 from chatbot.database import ATTACH_MARK, Database, db
 from chatbot.jobs import Jobs
+from mcp_servers import history as history_tool
+from mcp_servers.common import ToolError
 
 ME = User("g-1", "me@example.com", "나")
 
@@ -126,6 +128,26 @@ class SharePage(unittest.TestCase):
     def test_unknown_link_is_404(self):
         with patch.object(db, "load_shared", AsyncMock(return_value=None)):
             self.assertEqual(self.client.get("/share/abc").status_code, 404)
+
+
+class SearchToolTest(unittest.IsolatedAsyncioTestCase):
+    """이전 대화 검색 도구 (mcp_servers/history.py)."""
+
+    async def search(self, query):
+        conn = AsyncMock()
+        conn.fetch.return_value = []
+        with patch("asyncpg.connect", AsyncMock(return_value=conn)), patch.object(history_tool, "caller_id", lambda _: ME.id):
+            await history_tool.search(query, None)
+        return conn.fetch.await_args.args
+
+    async def test_signs_are_searched_as_they_are(self):
+        sql, user, *words = await self.search("100% snake_case")
+        self.assertEqual((user, words), (ME.id, ["%100\\%%", "%snake\\_case%"]))
+        self.assertIn("s.user_id = $1", sql)
+
+    async def test_empty_query_does_not_match_everything(self):
+        with self.assertRaises(ToolError):
+            await self.search("  ")
 
 
 if __name__ == "__main__":

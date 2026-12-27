@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from mcp.server.mcpserver import Context, MCPServer
 
 from config import CONFIG
-from mcp_servers.common import KST, ToolError, caller_id
+from mcp_servers.common import KST, ToolError, caller_id, like
 
 if TYPE_CHECKING:
     import asyncpg
@@ -50,7 +50,9 @@ async def search(query: str, ctx: Context, limit: int = 10) -> str:
     #    단어 값은 $1, $2 … 자리표시자로 넘기므로 ($1 은 사용자 id) SQL 주입이 생기지 않는다.
     #    (SQL 문자열에 직접 들어가는 limit 은 int 로 바꾼 숫자라 안전하다)
     user_id = caller_id(ctx)
-    words = query.split()[:HIST.max_words] or [query]
+    words = query.split()[:HIST.max_words]
+    if not words:
+        raise ToolError("찾을 단어를 적어 주세요.")
     limit = max(1, min(int(limit), HIST.max_limit))
     where = " AND ".join(f"m.content ILIKE ${i}" for i in range(2, len(words) + 2))
     sql = f"""
@@ -67,7 +69,7 @@ async def search(query: str, ctx: Context, limit: int = 10) -> str:
     except Exception as e:
         raise ToolError(f"대화 기록 DB 에 연결할 수 없습니다: {e!r}")
     try:
-        rows = await conn.fetch(sql, user_id, *[f"%{w}%" for w in words])
+        rows = await conn.fetch(sql, user_id, *map(like, words))
     finally:
         await conn.close()
 

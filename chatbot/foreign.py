@@ -162,6 +162,7 @@ async def remove_foreign(client: httpx.AsyncClient, model: str, answer: str, fou
 # ── 그림에 들어갈 글 ───────────────────────────────────────────
 WORD = re.compile(r"(?<![A-Za-z0-9_$\\./@`{-])[a-zà-ɏḁ-ỿ]{4,}(?![A-Za-z0-9_/(`}-]|\.[a-z])"      # 소문자로만 쓴 4글자 이상의 외국어 낱말
                   r"|(?<=[가-힣])[A-Za-z]{3,}")                                               # 한글 바로 뒤에 붙은 영어 (성City)
+URL_OR_WORD = re.compile(r"https?://\S+|" + WORD.pattern)      # 주소를 통째로 찾아, 그 안의 낱말은 건드리지 않는다
 NOT_TEXT = {"type", "kind", "code", "language", "latex", "plot", "icon", "theme", "parent"}   # 글이 아닌 칸 (infographic_draw.py)
 WORDS_SCHEMA = {"type": "object", "required": ["fixes"], "properties": {"fixes": {"type": "array", "items": {
     "type": "object", "required": ["word", "korean"], "properties": {"word": {"type": "string"}, "korean": {"type": "string"}}}}}}
@@ -220,7 +221,10 @@ async def fix_words(client: httpx.AsyncClient, model: str, value: Any) -> Any:
         log(f"[한국어] 그림에 섞인 낱말을 고침: {fixes}")
 
     def swap(text: str) -> str:
-        for word, korean in fixes.items() if HANGUL.search(text) else ():
-            text = re.sub(re.escape(word) + f"(?:{korean})?", korean, text)      # '3년 phục종속' → '3년 종속' (종속종속 이 되지 않게)
-        return text
+        if not HANGUL.search(text):
+            return text
+        text = URL_OR_WORD.sub(lambda m: fixes[m[0]] + "\0" if m[0] in fixes else m[0], text)
+        for korean in set(fixes.values()):
+            text = text.replace(f"{korean}\0{korean}", korean)      # '3년 phục종속' → '3년 종속' (종속종속 이 되지 않게)
+        return text.replace("\0", "")
     return _change_texts(value, swap)

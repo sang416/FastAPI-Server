@@ -204,11 +204,11 @@ async def convert_result(client: Client, result: CallToolResult, user_id: str) -
     text = "\n".join(p for p in parts if p)
     if not text and result.structured_content is not None:
         text = json.dumps(result.structured_content, ensure_ascii=False)
-    if out.files:                              # 저장한 파일은 사용자 첨부와 같은 목록 모양으로 알려 준다
-        text += ("\n\n" if text else "") + UPLOAD.attach_mark + "\n" + "\n".join(
-            f"- {f['name']}  (원래 이름: {f['original']})" for f in out.files)
     if len(text) > AGENT.max_tool_chars:
         text = text[:AGENT.max_tool_chars] + f"\n…(이하 {len(text) - AGENT.max_tool_chars}자 생략)"
+    if out.files:                              # 저장한 파일은 사용자 첨부와 같은 목록 모양으로 알려 준다 (글을 자른 뒤에 붙여야 이름이 남는다)
+        text += ("\n\n" if text else "") + UPLOAD.attach_mark + "\n" + "\n".join(
+            f"- {f['name']}  (원래 이름: {f['original']})" for f in out.files)
     if not text:
         text = f"(이미지 {len(out.images)}장)" if out.images else "(결과 없음)"
     out.text = text

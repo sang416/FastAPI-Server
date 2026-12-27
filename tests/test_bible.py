@@ -3,7 +3,8 @@
 import unittest
 
 from chatbot.agent import prefixed_question
-from mcp_servers.bible import fuse, keywords, like
+from mcp_servers.bible import fuse, keywords
+from mcp_servers.common import like
 from mcp_servers.bible_text import BOOKS, find_refs, parse_ref
 
 

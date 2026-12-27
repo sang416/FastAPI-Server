@@ -3,10 +3,11 @@
 import json
 import re
 import unittest
+from unittest.mock import AsyncMock
 
 from evals.ask import FILES, load_questions
 from evals.checks import FORMS, contexts, foreign_letters, foreign_words, matches, unseen_links
-from evals.judge import JudgeError, _quoted, average_precision
+from evals.judge import Judge, JudgeError, _quoted, average_precision
 from evals.score import WEIGHTS, change, grade, speed, summary, verdict
 
 
@@ -168,6 +169,19 @@ class ScoreTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verdict(change(better, before, value)), "나빠짐")
         self.assertEqual(verdict(change(before, mixed, value)), "차이가 분명하지 않음")
         self.assertEqual(verdict(change(before, [], value)), "비교할 수 없음")
+
+
+class JudgeNumbersTest(unittest.IsolatedAsyncioTestCase):
+    async def test_every_number_must_be_answered(self):
+        for numbers, whole in (([1, 2], True), ([2, 1, 3], True), ([1], False), ([1, 3], False), ([], False)):
+            judge = Judge(None, "m")
+            judge._ask = AsyncMock(return_value={"results": [{"n": n, "why": "", "yes": n == 1} for n in numbers]})
+            with self.subTest(numbers):
+                if whole:
+                    self.assertEqual(await judge.has_points("질문", "답", ["가", "나"]), [True, False])
+                else:
+                    with self.assertRaises(JudgeError):
+                        await judge.has_points("질문", "답", ["가", "나"])
 
 
 if __name__ == "__main__":

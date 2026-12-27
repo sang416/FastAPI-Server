@@ -83,7 +83,7 @@ class Judge:
         reply = await self._ask(system + " 항목마다 why 에 까닭을 한 문장으로 짧게 쓰고 yes 에 판단을 적으세요. 모든 번호를 빠짐없이 판단하세요.",
                                 f"{user}\n\n[항목]\n{listed}", schema)
         found = {r["n"]: bool(r["yes"]) for r in reply["results"]}
-        if set(found) < set(range(1, len(items) + 1)):
+        if not set(range(1, len(items) + 1)) <= set(found):
             raise JudgeError("빠뜨린 항목이 있음")
         return [found[n] for n in range(1, len(items) + 1)]
 

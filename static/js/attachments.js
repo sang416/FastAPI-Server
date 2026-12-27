@@ -112,7 +112,12 @@ async function addFiles(files) {
   const jobs = files.map(async (file) => {
     try {
       if (file.type.startsWith("image/")) {
-        pendingImages.push(await fileToBase64(file));
+        uploading++;                             // 다 읽기 전에 전송하면 이미지가 빠지고 다음 질문에 붙는다
+        try {
+          pendingImages.push(await fileToBase64(file));
+        } finally {
+          uploading--;
+        }
       } else if (isDoc(file)) {
         const slot = { name: "", original: file.name, loading: true };   // 업로드 중 자리부터 표시
         pendingDocs.push(slot);

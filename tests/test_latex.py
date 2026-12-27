@@ -45,6 +45,20 @@ class FindTest(unittest.TestCase):
         self.assertNotIn("mathF", latex.KNOWN)
 
 
+class MathRuleTest(unittest.TestCase):
+    def found(self, text):
+        return [next(g for g in m.groups() if g is not None) for m in latex.MATH.finditer(text)]
+
+    def test_money_is_not_math(self):
+        for text in ("가격은 $5~$10 입니다", "월 $20, 연 $200", "$20(약 2만 원)에서 $30(약 3만 원)", "$5/$10/$15"):
+            self.assertEqual(self.found(text), [], text)
+        self.assertEqual(self.found("$5~$10 이고 $x^2$ 와 $2$는 $$a$$ \\(b\\)"), ["x^2", "2", "a", "b"])
+
+    def test_screen_uses_the_same_rule(self):
+        script = (Path(__file__).resolve().parent.parent / "static/js/markdown.js").read_text(encoding="utf-8")
+        self.assertIn(f"/{latex.MATH.pattern}/g", script)
+
+
 class FixTest(unittest.IsolatedAsyncioTestCase):
     async def fix(self, answer, replies):
         ask = AsyncMock(side_effect=replies)

@@ -346,6 +346,17 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(events[-1]["done"])
         self.assertEqual(len(self.requests), 4)
 
+    async def test_first_answer_is_kept_when_answering_again_fails(self):
+        """거짓말 검사에 걸려 지운 답도, 다시 쓴 답이 안 나오면 알림과 함께 보여 주고 저장한다."""
+        for failures in ([httpx.ConnectError("꺼짐")], [say(""), say("")], [use(READ), httpx.ConnectError("꺼짐")]):
+            with self.subTest(failures=failures), patch.object(CONFIG.agent, "quick_check", True):
+                self.pool.saved.clear()
+                events = await self.ask(say("첫 답"), lies(unsourced=True), *failures)
+                self.assertFalse(any("error" in e for e in events))
+                self.assertEqual(events[-3:-1], [{"notice": f"{agent.DRAFT_SHOWN} {agent.NOT_CONFIRMED}"}, {"content": "첫 답"}])
+                self.assertEqual(self.pool.saved[-1][2], "첫 답")
+                self.assertTrue(events[-1]["saved"])
+
     async def test_honest_answer_is_checked_once_and_kept(self):
         with patch.object(CONFIG.agent, "quick_check", True):
             events = await self.ask(say("답"), lies())

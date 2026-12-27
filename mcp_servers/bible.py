@@ -24,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 
 from config import CONFIG
 from mcp_servers.bible_text import BIBLE, Ref, book_name, cite, embed, find_refs, parse_ref, vector_text
-from mcp_servers.common import ToolError, quiet_loggers
+from mcp_servers.common import ToolError, like, quiet_loggers
 
 DATABASE_URL = CONFIG.database.url
 RRF_K = 60                         # 순위 합치기 상수 (흔히 쓰는 값)
@@ -54,11 +54,6 @@ def keywords(text: str) -> list[str]:
         if len(w) >= 2 and w not in STOPWORDS and w not in words:
             words.append(w)
     return words[:8]
-
-
-def like(word: str) -> str:
-    """ILIKE 패턴을 만든다. 낱말 안의 %, _ 는 글자 그대로 찾게 한다."""
-    return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 def line(row: asyncpg.Record) -> str:

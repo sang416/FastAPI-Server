@@ -29,9 +29,10 @@ KNOWN = frozenset(line.strip() for line in Path(__file__).with_name("katex_comma
                   if line.strip() and not line.startswith("#"))
 MAX_FIXES = 6          # 모델에게 고쳐 달라고 할 최대 수식 수
 
-# 코드와 수식을 찾는 규칙. HTML 파일(mcp_servers/files.py)도 이것을 쓴다. 화면(static/js/markdown.js)에는 같은 규칙이 JS 로 따로 있다
+# 코드와 수식을 찾는 규칙. HTML 파일(mcp_servers/files.py)도 이것을 쓴다. 화면(static/js/markdown.js)에는 같은 규칙이 JS 로 따로 있다.
+# 닫는 $ 바로 뒤가 숫자면 수식이 아니라 금액이다 ($5~$10)
 CODE = re.compile(r"```[\s\S]*?(?:```|$)|`[^`\n]*`")
-MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$")
+MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)")
 COMMAND = re.compile(r"\\\\|\\([A-Za-z]+)")      # \\ (줄바꿈) 은 명령이 아니다
 PERCENT = re.compile(r"(?<!\\)((?:\\\\)*)%")    # \% 로 쓰지 않은 %  (\\% 는 줄바꿈 뒤의 %)
 DEFINED = re.compile(r"\\(?:re)?newcommand\*?\s*\{?\s*\\([A-Za-z]+)|\\(?:g?def|let)\s*\\([A-Za-z]+)")

@@ -33,7 +33,7 @@ let controller = null;     // 진행 중인 fetch 를 취소하기 위한 AbortC
 
 let pendingImages = [];    // 다음 전송에 함께 보낼 이미지 (base64, 접두어 없음)
 let pendingDocs = [];      // 다음 전송에 함께 보낼 문서 [{name: 서버 저장 이름, original, loading}]
-let uploading = 0;         // 업로드 진행 중인 문서 수 (끝나기 전에는 전송을 막는다)
+let uploading = 0;         // 준비 중인 첨부(문서 업로드 · 이미지 읽기) 수 (끝나기 전에는 전송을 막는다)
 
 /** 대화 id 만들기. crypto.randomUUID 는 https 나 localhost 에서만 있으므로 대신할 방법도 둔다. */
 function newSessionId() {

@@ -49,6 +49,23 @@ class SpeakableTest(unittest.TestCase):
             with self.subTest(source):
                 self.assertEqual(speakable(source), spoken)
 
+    def test_formulas(self):
+        for source, spoken in {
+            r"$1+2+\cdots+n$": "1 더하기 2 더하기 점점점 더하기 n",
+            r"$a \pmod{5}$": "a 모드 5",
+            r"$\left(x+1\right)$": "(x 더하기 1)",
+            r"$90^\circ$ 와 $45^{\circ}$ 와 30°": "90도 와 45도 와 30도",
+            r"$x \to \infty$": "x 에서 무한대",
+            r"$\frac{\sqrt{2}}{2}$": "2분의 루트 2",
+            r"$\sqrt{\frac{x^{2}}{y_{1}}}$": "루트 y 1 분의 x 제곱",
+            r"$\sin\theta \leq 1$": "사인 세타 이하 1",
+            r"$2\times3 - \pi$": "2 곱하기 3 빼기 파이",
+            r"$x^{10} \pm x^3$": "x의 10제곱 플러스 마이너스 x 세제곱",
+            "가격은 $5~$10, 많으면 $1,000 또는 $3만": "가격은 5달러에서 10달러, 많으면 1,000달러 또는 3만달러",
+        }.items():
+            with self.subTest(source):
+                self.assertEqual(speakable(source), spoken)
+
     def test_nothing_to_read(self):
         for source in ("", "---", "|---|:--:|", "```python\nprint(1)\n```", "https://a.b/c", "🎉", "***"):
             with self.subTest(source):

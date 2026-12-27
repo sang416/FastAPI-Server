@@ -74,6 +74,7 @@ HTML_TOOL = tool_full_name("files", "create_html")
 PAINT_RETRIES = 2                 # 그리지 않고 그렸다고 답했을 때 다시 시키는 횟수
 ASK_BACK_CHARS = 200              # 물음표로 끝나도 이보다 길면 되묻는 답으로 보지 않는다
 NOT_DRAWN = "그림을 그리지 못했습니다. 이번 답변에서 새로 만들어진 그림이 없습니다. 그릴 내용을 적어 다시 부탁해 주세요."
+DRAFT_SHOWN = "고친 답변을 받지 못해 처음 답변을 보여 줍니다."
 NOT_CONFIRMED = "이 답변에는 도구로 확인하지 않은 내용이 있을 수 있습니다. 중요한 내용은 직접 확인해 주세요."
 DRAW_TRIES = 3                    # 모델이 그림 도구를 부를 수 있는 횟수 (넘으면 draw_answer 가 이어받는다)
 BAD_REPLIES = 2                   # Ollama 가 모델의 답을 처리하지 못했을 때 한 질문에서 다시 부르는 횟수
@@ -186,7 +187,8 @@ class AgentTurn:
         self.lies: list[list[str]] = []             # 거짓말 검사에서 걸린 것 (검사할 때마다 하나씩. 빈 목록이면 통과)
         self.check: dict | None = None              # 점검 결과 {"status", "issues"} (안 했으면 None)
         self.check_why = ""                         # 자동으로 점검한 까닭 (사용자가 점검을 켰으면 빈 글)
-        self.draft = ""                             # 점검에서 고치라고 한 처음 답변 (고친 답이 안 나오면 쓴다)
+        self.draft = ""                             # 다시 쓰라고 한 처음 답변 (고친 답이 안 나오면 쓴다)
+        self.draft_notice = DRAFT_SHOWN             # 그 답변을 보여 줄 때 함께 알릴 말
 
     @property
     def is_last_step(self) -> bool:
@@ -254,6 +256,8 @@ class AgentTurn:
                     if len(self.lies) == 1:
                         log(f"[chat] 거짓말 검사에 걸려 다시 답하게 합니다: {', '.join(lies)}")
                         yield {"replace": ""}
+                        self.draft = self.reply.content + self.sources.missing_list(self.reply.content)
+                        self.draft_notice = f"{DRAFT_SHOWN} {NOT_CONFIRMED}"
                         self.conversation.append({"role": "assistant", "content": self.reply.content})
                         self.add_user_note(PROMPTS.quick_retry.replace("{issues}", " ".join(QUICK_ISSUES[name] for name in lies)))
                         continue
@@ -652,7 +656,7 @@ class AgentTurn:
         self.check = await check_answer(self.client, self.req, self.conversation, self.turn_start, self.reply.content) | why
         yield {"check": self.check}
         if self.check["status"] == "revise":
-            self.draft = self.reply.content
+            self.draft, self.draft_notice = self.reply.content, DRAFT_SHOWN
             self.conversation.append({"role": "assistant", "content": self.draft})
             self.add_user_note(PROMPTS.check_retry.replace("{issues}", self.check["issues"]))
 
@@ -667,7 +671,7 @@ class AgentTurn:
     async def finish(self) -> AsyncIterator[dict]:
         """답변을 저장하고 마지막 이벤트를 보낸다.
 
-        답이 비었으면 점검 전 초안을, 그것도 없으면 오류를 보낸다.
+        답이 비었으면 다시 쓰기 전의 초안을, 그것도 없으면 오류를 보낸다.
 
         Yields:
             화면에 보낼 이벤트.
@@ -675,7 +679,7 @@ class AgentTurn:
         answer = self.reply.content
         if not answer.strip() and self.draft:
             answer = self.draft
-            yield {"notice": "고친 답변을 받지 못해 처음 답변을 보여 줍니다."}
+            yield {"notice": self.draft_notice}
             yield {"content": answer}
         fixed = answer
         if found := stray_lines(fixed, self.conversation):       # 한국어 답에 섞인 중국어 · 일본어

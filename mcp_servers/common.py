@@ -64,6 +64,11 @@ def list_files(folder: Path, newest_first: bool = False) -> str:
     return "\n".join(f"{f.name} ({f.stat().st_size} bytes)" for f in files)
 
 
+def like(word: str) -> str:
+    """ILIKE 패턴을 만든다. 낱말 안의 %, _ 는 글자 그대로 찾게 한다."""
+    return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 def quiet_loggers(*names: str) -> None:
     """라이브러리가 요청마다 남기는 INFO 로그가 서버 콘솔을 덮지 않게 WARNING 이상만 남긴다."""
     for name in names:

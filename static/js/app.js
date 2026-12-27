@@ -271,7 +271,7 @@ form.addEventListener("submit", (e) => {
   const text = input.value.trim();
   const images = pendingImages;
   const docs = pendingDocs;
-  if (uploading) { alert("문서 업로드가 끝난 뒤 전송하세요."); return; }
+  if (uploading) { alert("첨부 준비가 끝난 뒤 전송하세요."); return; }
   if ((!text && !images.length && !docs.length) || controller) return;   // 보낼 것이 없거나 응답 중이면 무시
 
   openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
