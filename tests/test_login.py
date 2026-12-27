@@ -84,6 +84,8 @@ class Password(LoginTest):
             self.assertIn(text, r.text)
         self.assertNotIn("__", r.text)
         self.assertEqual(home.get("/logo.png").headers["content-type"], "image/png")
+        robots = home.get("/robots.txt")
+        self.assertEqual((robots.status_code, robots.text), (200, "User-agent: *\nDisallow: /api/\nDisallow: /auth/\n"))
         self.assertEqual(home.get("/static/index.html").status_code, 401)
         home.post("/login", data={"password": "pw"})
         chat = home.get("/").text                              # 로그인하면 채팅 화면

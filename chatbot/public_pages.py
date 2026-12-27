@@ -1,4 +1,4 @@
-"""로그인 없이 보는 화면 : 소개(/) · 개인정보처리방침(/privacy) · 서비스 약관(/terms) · 로고(/logo.png).
+"""로그인 없이 보는 화면 : 소개(/) · 개인정보처리방침(/privacy) · 서비스 약관(/terms) · 로고(/logo.png) · 검색 로봇 안내(/robots.txt).
 
 Google 의 브랜딩 인증이 이 화면들을 확인한다 → 로그인 없이 열려야 하고(auth.py 의 OPEN_PATHS),
 앱 이름 · 로고 · 하는 일이 Google Cloud 에 등록한 것과 같아야 한다.
@@ -88,3 +88,9 @@ async def terms() -> HTMLResponse:
 @router.get("/logo.png")
 async def logo() -> FileResponse:
     return FileResponse(LOGO_FILE, headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/robots.txt")
+async def robots() -> FileResponse:
+    """검색 로봇이 읽는 안내. /share/ 는 막지 않는다 : 로봇이 그 화면을 읽어야 noindex 를 보고 검색에서 뺀다."""
+    return FileResponse(PAGES_DIR / "robots.txt", headers={"Cache-Control": "no-cache"})

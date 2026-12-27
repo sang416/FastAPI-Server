@@ -44,7 +44,7 @@ SIGN_KEY = hashlib.sha256(f"chatbot-session-v2\n{GOOGLE_CLIENT_SECRET}\n{APP_PAS
 AUTH_COOKIE = "chat_session"
 AUTH_MAX_AGE = 30 * 24 * 3600
 OPEN_PATHS = {"/login", "/logout", "/auth/google/login", "/auth/google/callback",
-              "/", "/privacy", "/terms", "/logo.png",   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
+              "/", "/privacy", "/terms", "/logo.png", "/robots.txt",   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
               "/static/style.css", "/static/public/theme.css", "/static/js/markdown.js", "/static/js/share.js"}   # 공유 화면이 쓰는 파일
 OPEN_PREFIX = "/share/"                      # 공유한 대화 (chatbot/history.py)
 OWNER_PATHS = {"/api/health", "/api/tools", "/api/thermal",       # 소유자만 열 수 있는 주소 : 서버 상태 · API 문서
