@@ -25,7 +25,7 @@ MAX_ROWS = 2000                     # 시트 하나에서 읽는 행 수
 MAX_COLS = 100                      # 행 하나에서 읽는 열 수
 MAX_POINTS = 200                    # 차트 하나에서 보여 줄 항목 수
 MIN_PICTURE = 48                    # 가로 · 세로가 모두 이보다 작으면 아이콘으로 보고 뺀다
-MAX_SIDE = 1280                     # 모델에 넘길 그림의 긴 변 (화면 첨부와 같음)
+MAX_SIDE = 1280                     # 모델에 넘길 그림의 긴 변 (화면 첨부는 더 크다 : attachments.js)
 
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",

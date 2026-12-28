@@ -19,10 +19,11 @@ function fileAccept() {
   return ["image/*", ...CFG.doc_ext, ...mimes].join(",");
 }
 
-/** 이미지 파일을 읽어 (긴 변 최대 1280px 로 줄인 뒤) JPEG base64 문자열로 돌려준다.
- *  휴대폰 사진은 수 MB 라서 그대로 보내면 느리고, 모델도 어차피 작게 줄여 본다.
+/** 이미지 파일을 읽어 (긴 변 최대 2560px 로 줄인 뒤) JPEG base64 문자열로 돌려준다.
+ *  휴대폰 사진은 수 MB 라서 그대로 보내면 느리다. 1280px 로 줄이면 세로로 긴 캡처는
+ *  폭이 200px 도 안 남아 작은 글자를 틀리게 읽는다 (실측 : 20개 중 8~12개만 맞음, 2560px 는 모두 맞음).
  *  Ollama 는 'data:image/jpeg;base64,' 접두어 없는 순수 base64 를 받는다. */
-function fileToBase64(file, maxSide = 1280) {
+function fileToBase64(file, maxSide = 2560) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
