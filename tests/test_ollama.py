@@ -1,5 +1,7 @@
+import asyncio
 import json
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -33,3 +35,23 @@ class KeepAliveTest(unittest.IsolatedAsyncioTestCase):
                 pass
             await ollama.ask(client, "m", [])
         self.assertEqual([body["keep_alive"] for body in sent], [CONFIG.ollama.keep_alive_min * 60] * 2)
+
+
+class DefaultModelReady(unittest.IsolatedAsyncioTestCase):
+    async def test_loads_in_background_only_once(self):
+        started, finish = [], asyncio.Event()
+
+        async def load():
+            started.append(1)
+            await finish.wait()
+
+        with patch.object(ollama, "loaded_context", AsyncMock(side_effect=[None, None, 1000, httpx.ConnectError("꺼짐")])), \
+             patch.object(ollama, "load_default_model", load), patch.object(ollama, "log"):
+            self.assertFalse(await ollama.default_model_ready())
+            await asyncio.sleep(0)
+            self.assertFalse(await ollama.default_model_ready())               # 올리는 중이면 또 올리지 않는다
+            self.assertTrue(await ollama.default_model_ready())
+            finish.set()
+            await asyncio.gather(*ollama.loading)
+            self.assertFalse(await ollama.default_model_ready())               # Ollama 가 꺼져 있어도 답변을 막지 않는다
+        self.assertEqual(started, [1])

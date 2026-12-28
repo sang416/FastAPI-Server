@@ -2,13 +2,15 @@
 
 - 기본 모델은 config.json 의 ollama.model. 화면을 새로 열면 늘 기본 모델로 시작한다.
 - 고른 모델은 질문마다 요청(ChatRequest.model)에 실려 온다 → 사용자 · 기기마다 따로 고를 수 있다.
-- Ollama 의 클라우드 모델은 뺀다. 대화를 외부 AI 회사로 보내지 않는다고 안내하고 있기 때문이다.
+- Ollama 의 클라우드 모델은 뺀다. 이용자의 대화를 외부 AI 회사로 보내지 않는다고 안내하고 있기 때문이다.
+- 외부 모델(external.py)은 소유자에게만 맨 뒤에 보인다.
 """
 
 import time
 
 import httpx
 
+from chatbot import external
 from chatbot.log import log
 from config import CONFIG
 
@@ -38,14 +40,16 @@ async def installed() -> dict[str, list[str] | None]:
     return known
 
 
-async def choices() -> list[str]:
-    """메뉴에 보일 모델 이름들을 돌려준다. 기본 모델이 맨 앞이다."""
-    return [OLLAMA.model, *sorted(name for name in await installed() if name != OLLAMA.model)]
+async def choices(user_id: str) -> list[str]:
+    """이 사용자의 메뉴에 보일 모델 이름들을 돌려준다. 기본 모델이 맨 앞이다."""
+    outside = [external.EXTERNAL.model] if external.allowed(user_id) else []
+    home = sorted(name for name in await installed() if name != OLLAMA.model and not external.is_external(name))
+    return [OLLAMA.model, *home, *outside]
 
 
-async def is_usable(name: str) -> bool:
-    """화면이 보낸 모델 이름을 써도 되는지 확인한다 (목록에 없는 이름은 받지 않는다)."""
-    return name in await choices()
+async def is_usable(name: str, user_id: str) -> bool:
+    """화면이 보낸 모델 이름을 이 사용자가 써도 되는지 확인한다 (그의 목록에 없는 이름은 받지 않는다)."""
+    return name in await choices(user_id)
 
 
 contexts: dict[str, int] = {}                     # 모델 이름 → 실제로 쓰이는 컨텍스트 크기

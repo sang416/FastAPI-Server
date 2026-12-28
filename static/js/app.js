@@ -23,7 +23,7 @@
      GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, math_macros, switches[], voice }
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
                             { id, label, title, default, available }
-     GET  /api/models     { models[이름] }  — 맨 앞이 기본 모델
+     GET  /api/models     { models[이름], external }  — 맨 앞이 기본 모델. external 은 소유자의 외부 모델 정보 (없으면 null)
      POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
                           이벤트의 모양은 agent_main.py 맨 위의 [/api/chat 가 보내는 NDJSON 이벤트] 에만 적는다

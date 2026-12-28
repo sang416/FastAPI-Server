@@ -98,6 +98,22 @@ class OllamaConfig(_Strict):
         return self
 
 
+class ExternalConfig(_Strict):
+    enabled: bool = False
+    model: str = "gpt-6.1-terra"
+    label: str = "Terra"                          # 화면에 보일 이름
+    monthly_limit_usd: float = Field(10, ge=0)    # 한 달(1일~말일)에 쓸 최대 금액. 닿으면 집 모델이 답한다
+    usd_input: float = Field(1.0, ge=0)           # 100만 토큰의 값 (달러) : 입력 · 캐시된 입력 · 출력
+    usd_cached: float = Field(0.05, ge=0)
+    usd_output: float = Field(5.0, ge=0)
+    effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "none"           # 추론 강도
+    think_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "medium"   # '추론 과정 보기'를 켰을 때
+    context: int = Field(200_000, gt=0)           # 한 번에 보낼 최대 토큰
+    max_output_tokens: int = Field(16384, gt=0)
+    read_timeout_sec: float = Field(120, gt=0)    # 이 시간 동안 아무 조각도 안 오면 집 모델이 답한다
+    prompt: list[str] = []                        # 이 모델에게만 주는 안내 (시스템 프롬프트 끝)
+
+
 class AgentConfig(_Strict):
     max_steps: int = Field(gt=0)
     max_tool_chars: int = Field(gt=0)
@@ -265,6 +281,7 @@ class PromptsConfig(_Strict):
 
 class AppConfig(_Strict):
     ollama: OllamaConfig
+    external: ExternalConfig = ExternalConfig()
     agent: AgentConfig
     upload: UploadConfig
     database: DatabaseConfig

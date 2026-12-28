@@ -16,6 +16,7 @@
 끊겨도 답변 이어 만들기   jobs.py
 모델 호출 · 오류 · 시간   ollama.py
 고를 수 있는 모델        models.py (화면은 static/js/models.js)
+외부 모델 · 한 달 한도   external.py (집 모델로 바꾸는 일은 agent.py 의 use_home, 설정은 config.json 의 external)
 도구 켜기/끄기 · 실행    mcp_hub.py
 도구의 이미지 · 파일     tool_result.py · uploads.py
 대화가 길 때 줄이는 법   tokens.py

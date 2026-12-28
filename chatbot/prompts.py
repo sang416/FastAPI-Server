@@ -47,7 +47,7 @@ def render_prompt(lines: list[str], server: str | None = None) -> str:
     return text
 
 
-async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
+async def build_system_prompt(req: ChatRequest, user_id: str, outside: bool = False) -> str:
     """시스템 프롬프트를 만든다.
 
     기본 프롬프트 + 서버마다 (켜짐 → prompt / 꺼짐·연결 안 됨 → prompt_off) + 이전 대화 기록 + system_tail + (추론을 켰으면) think.
@@ -58,6 +58,7 @@ async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
     Args:
         req: 화면이 보낸 요청 (스위치 값이 들어 있다).
         user_id: 이전 대화를 읽어 올 사용자.
+        outside: 외부 모델에게 보낼 것인지. 그러면 다른 대화의 기록을 넣지 않고, 그 모델에게 줄 안내를 붙인다.
 
     Returns:
         시스템 프롬프트.
@@ -66,7 +67,7 @@ async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
     for sname, cfg in hub.servers.items():
         active = hub.active(sname, req)
         lines = cfg.prompt if active else (cfg.prompt_off if cfg.switch else [])
-        if not lines:
+        if not lines or (outside and cfg.inject_memory):
             continue
         part = render_prompt(lines, sname)
         if active and cfg.inject_memory:     # 최근 대화 기록을 안내 바로 뒤에
@@ -77,6 +78,8 @@ async def build_system_prompt(req: ChatRequest, user_id: str) -> str:
         parts.append(part)
     if CONFIG.prompts.system_tail:
         parts.append(render_prompt(CONFIG.prompts.system_tail))
-    if req.think and models.can(req.model, "thinking") and CONFIG.prompts.think:
+    if outside and CONFIG.external.prompt:
+        parts.append(render_prompt(CONFIG.external.prompt))
+    if req.think and not outside and models.can(req.model, "thinking") and CONFIG.prompts.think:
         parts.append(render_prompt(CONFIG.prompts.think))
     return "\n\n".join(parts)

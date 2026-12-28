@@ -1,7 +1,8 @@
 /* =====================================================================
    모델 고르기 : 메뉴의 "모델"
    ---------------------------------------------------------------------
-   GET /api/models → { models: [이름] }  (맨 앞이 기본 모델 = config.json 의 ollama.model)
+   GET /api/models → { models: [이름], external }  (맨 앞이 기본 모델 = config.json 의 ollama.model)
+     external = 외부 모델의 { model, label, spent, limit }. 소유자가 아니거나 쓸 수 없으면 null 이고, models 에도 없다
    고른 모델은 다음 질문부터 쓴다 (chatRequestBody 가 모델 이름을 함께 보낸다).
    스위치처럼 기억하지 않고, 페이지를 열 때마다 기본 모델로 시작한다.
    ===================================================================== */
@@ -13,7 +14,17 @@ function chooseModel(name) {
   document.getElementById("modelName").textContent = name;    // 메뉴의 "모델" 아래 작은 글씨
 }
 
-function setModelOptions(names) {
+/** 외부 모델 아래의 안내 : 무엇이 밖으로 나가는지와 이번 달에 쓴 금액. */
+function externalNote({ label, spent, limit }) {
+  const note = document.createElement("p");
+  note.className = "model-note";
+  const used = spent === null ? "확인할 수 없음" : `$${spent.toFixed(2)}`;
+  note.append(`${label}를 고르면 이 대화의 앞 내용과 첨부, 노트까지 OpenAI로 보냅니다.`,
+              document.createElement("br"), `이번 달 사용: ${used} / $${limit}`);
+  return note;
+}
+
+function setModelOptions(names, external = null) {
   if (!names.includes(chosenModel)) chooseModel(names[0]);
   modelList.replaceChildren(...names.map((name) => {
     const label = document.createElement("label");
@@ -22,17 +33,25 @@ function setModelOptions(names) {
     radio.name = "model";
     radio.checked = name === chosenModel;
     radio.addEventListener("change", () => chooseModel(name));
-    label.append(radio, name);
+    label.append(radio, name === external?.model ? `${name} (외부)` : name);
     return label;
   }));
+  if (external) modelList.append(externalNote(external));
 }
 
-async function loadModels() {
-  setModelOptions([CFG.model]);                  // 목록을 받기 전이나 받지 못했을 때는 기본 모델만
+async function refreshModels() {
   try {
     const res = await fetch("/api/models");
-    if (res.ok) setModelOptions((await res.json()).models);
+    if (!res.ok) return;
+    const { models, external } = await res.json();
+    setModelOptions(models, external);
   } catch (e) {
     console.warn("모델 목록을 받지 못했습니다:", e);
   }
+}
+
+function loadModels() {
+  setModelOptions([CFG.model]);                  // 목록을 받기 전이나 받지 못했을 때는 기본 모델만
+  document.getElementById("modelToggle").addEventListener("click", refreshModels);   // 펼칠 때마다 쓴 금액을 새로 받는다
+  return refreshModels();
 }

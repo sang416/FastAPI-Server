@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from chatbot import ollama
+from chatbot import external, ollama
 from chatbot.agent import INFO_TOOL, AgentTurn
 from chatbot.database import db
 from chatbot.mcp_hub import hub
@@ -130,6 +130,8 @@ async def ask_all(questions: list[dict], model: str, think: bool, reflect: bool,
         pictures: 그린 그림을 모아 둘 폴더.
         save: 질문 하나가 끝날 때마다 답을 받는 함수.
     """
+    if external.is_external(model):
+        external.USERS.add(USER)                              # 없으면 집 모델이 대신 답해 채점이 틀린다
     await db.connect()                                        # 성경 검색에 쓴다
     try:
         async with AsyncExitStack() as stack, httpx.AsyncClient(timeout=ollama.TIMEOUT) as client:

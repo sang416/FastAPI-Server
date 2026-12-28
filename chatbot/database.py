@@ -51,7 +51,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS chat_sessions_share_idx ON chat_sessions (shar
 CREATE INDEX IF NOT EXISTS chat_sessions_user_idx ON chat_sessions (user_id);
 CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages (session_id, id);
 CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_at DESC);
+-- 외부 모델에 쓴 돈 (chatbot/external.py). 대화 내용은 적지 않는다
+CREATE TABLE IF NOT EXISTS external_usage (
+    id            BIGSERIAL PRIMARY KEY,
+    model         TEXT NOT NULL,
+    usd           DOUBLE PRECISION NOT NULL,           -- 부르기 전에는 최대 요금, 끝나면 실제 요금
+    input_tokens  INTEGER,                             -- 끝까지 받지 못했으면 NULL
+    cached_tokens INTEGER,
+    output_tokens INTEGER,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
+
+MONTH_SPEND = "SELECT COALESCE(sum(usd), 0) FROM external_usage WHERE created_at >= date_trunc('month', now())"
 
 
 class Database:
@@ -308,6 +320,43 @@ class Database:
             log(f"[DB] 걸린 시간 읽기 실패: {e!r}")
             return []
         return [{"seconds": r["seconds"], "chars": r["chars"], "timing": json.loads(r["timing"])} for r in rows]
+
+    # ── 외부 모델 (chatbot/external.py) ────────────────────────
+    async def month_spend(self) -> float | None:
+        """이번 달에 외부 모델에 쓴 금액(달러)을 돌려준다. 알 수 없으면 None."""
+        try:
+            return await self.pool.fetchval(MONTH_SPEND)
+        except Exception as e:
+            log(f"[DB] 외부 모델 사용 금액 읽기 실패: {e!r}")
+            return None
+
+    async def reserve_spend(self, model: str, usd: float, limit: float) -> int | None:
+        """이번 달 합계가 한도를 넘지 않으면 usd 를 적는다.
+
+        두 질문이 동시에 확인하고 함께 넘기지 않게 한 번에 하나씩 한다 (advisory lock).
+
+        Args:
+            model: 모델 이름.
+            usd: 적을 금액.
+            limit: 한 달 한도.
+
+        Returns:
+            적은 줄의 번호. 한도를 넘게 되면 None.
+        """
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext('external_usage'))")
+            if await conn.fetchval(MONTH_SPEND) + usd > limit:
+                return None
+            return await conn.fetchval("INSERT INTO external_usage (model, usd) VALUES ($1, $2) RETURNING id", model, usd)
+
+    async def settle_spend(self, spend_id: int, usd: float, input_tokens: int = 0, cached_tokens: int = 0, output_tokens: int = 0) -> None:
+        """적어 둔 최대 요금을 실제 요금으로 고친다. 실패하면 최대 요금이 남는다."""
+        try:
+            await self.pool.execute(
+                """UPDATE external_usage SET usd = $2, input_tokens = $3, cached_tokens = $4, output_tokens = $5 WHERE id = $1""",
+                spend_id, usd, input_tokens, cached_tokens, output_tokens)
+        except Exception as e:
+            log(f"[DB] 외부 모델 요금 고치기 실패: {e!r}")
 
 
 db = Database()      # 앱 전체가 함께 쓰는 하나 (agent_main.py 의 lifespan 이 연결하고 닫는다)

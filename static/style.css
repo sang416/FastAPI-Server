@@ -111,6 +111,7 @@ header {
 #menu :is(#speedRow, #volumeRow) { align-items: center; white-space: nowrap; }
 #menu :is(#speedRow, #volumeRow) input { flex: 1 1 0; min-width: 0; margin: 0; }
 #speedText, #volumeText { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+#menu .model-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 #menu .section input { flex: none; margin-top: 3px; accent-color: var(--primary); }
 .switches { display: flex; flex-direction: column; gap: 12px; }
 #thermalValues span { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-sub); }

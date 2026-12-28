@@ -124,6 +124,36 @@ async def loaded_context() -> int | None:
     return None
 
 
+loading: set[asyncio.Task] = set()        # 뒤에서 모델을 올리는 작업 (참조를 들고 있어야 도중에 사라지지 않는다)
+
+
+async def load_default_model() -> None:
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            await client.post(f"{OLLAMA.url}/api/generate", json={
+                "model": OLLAMA.model, "keep_alive": KEEP_ALIVE, "options": {"num_ctx": OLLAMA.num_ctx}})
+    except httpx.HTTPError as e:
+        log(f"[Ollama] 기본 모델을 미리 올리지 못했습니다: {e!r}")
+
+
+async def default_model_ready() -> bool:
+    """기본 모델이 메모리에 올라가 있는지 본다. 아니면 기다리지 않고 뒤에서 올리기 시작한다.
+
+    외부 모델이 답할 때 쓴다. 짧은 검사를 할 집 모델이 없으면 답변마다 검사 시간 제한까지 헛되이 기다리게 된다 (실측).
+    """
+    try:
+        if await loaded_context():
+            return True
+    except httpx.HTTPError as e:
+        log(f"[Ollama] 모델이 올라가 있는지 확인하지 못했습니다: {e!r}")
+        return False
+    if not loading:
+        task = asyncio.create_task(load_default_model())
+        loading.add(task)
+        task.add_done_callback(loading.discard)
+    return False
+
+
 async def ensure_ollama_context() -> None:
     """기본 모델이 config 의 num_ctx 와 다른 크기로 올라가 있으면 내린다.
 

@@ -29,10 +29,10 @@ class ModelsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_choices(self):
         with self.ollama(lambda _: httpx.Response(200, json=TAGS)):
-            self.assertEqual(await models.choices(), [DEFAULT, "a-chat", "z-chat"])     # 임베딩 · 클라우드 모델은 뺀다
-            self.assertTrue(await models.is_usable("z-chat"))
+            self.assertEqual(await models.choices("g-1"), [DEFAULT, "a-chat", "z-chat"])     # 임베딩 · 클라우드 모델은 뺀다
+            self.assertTrue(await models.is_usable("z-chat", "g-1"))
             for name in ("cloud", "embed", "없는 모델", ""):
-                self.assertFalse(await models.is_usable(name), name)
+                self.assertFalse(await models.is_usable(name, "g-1"), name)
         self.assertFalse(models.can("z-chat", "tools"))
         self.assertTrue(models.can("a-chat", "thinking"))
         self.assertTrue(models.can("모름", "tools"))
@@ -41,7 +41,7 @@ class ModelsTest(unittest.IsolatedAsyncioTestCase):
         def down(request):
             raise httpx.ConnectError("꺼짐", request=request)
         with self.ollama(down), patch.object(models, "log"):
-            self.assertEqual(await models.choices(), [DEFAULT])
+            self.assertEqual(await models.choices("g-1"), [DEFAULT])
 
 
 class ContextTest(unittest.IsolatedAsyncioTestCase):

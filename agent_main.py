@@ -30,7 +30,7 @@
   GET  /               화면 (static/index.html). 로그인하지 않았으면 소개 화면 (static/public/home.html)
   GET  /static/...     style.css · js/
   GET  /api/config     화면이 쓸 설정 (스위치 목록 · 첨부 규칙 등)
-  GET  /api/models     고를 수 있는 모델 목록 (Ollama 에 설치된 대화 모델, 맨 앞이 기본)
+  GET  /api/models     고를 수 있는 모델 목록 (Ollama 에 설치된 대화 모델, 맨 앞이 기본. 소유자에게는 외부 모델도)
   POST /api/chat       대화 → NDJSON 스트림 (연결이 끊겨도 답변은 계속 만든다)
   GET  /api/chat/{id}  끊긴 답변 이어 받기 (?after=받은 이벤트 수)
   POST /api/chat/{id}/cancel  답변 그만 만들기
@@ -98,7 +98,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from chatbot import auth, google_login, models
+from chatbot import auth, external, google_login, models
 from chatbot.access_log import AccessLog, close_log, open_log
 from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
@@ -207,8 +207,10 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
 
 
 @app.get("/api/models")
-async def model_list() -> dict:
-    return {"models": await models.choices()}
+async def model_list(user: User = Depends(current_user)) -> dict:
+    """고를 수 있는 모델 목록. 외부 모델은 쓸 수 있는 사람(소유자)에게만 알린다."""
+    return {"models": await models.choices(user.id),
+            "external": await external.menu_info() if external.allowed(user.id) else None}
 
 
 # ──────────────────────────────────────────────────────────────
@@ -234,7 +236,7 @@ async def chat(req: ChatRequest, user: User = Depends(current_user)) -> Streamin
     Raises:
         HTTPException: 쓸 수 없는 모델이면 400, 이미 만드는 중인 답변이 많으면 429.
     """
-    if not await models.is_usable(req.model):
+    if not await models.is_usable(req.model, user.id):
         raise HTTPException(400, "지금 쓸 수 없는 모델입니다. 페이지를 새로고침한 뒤 다시 골라 주세요.")
     job = jobs.start(user.id, req.request_id or uuid4().hex, lambda: stream_agent(req, user.id), req.session_id)
     if job is None:

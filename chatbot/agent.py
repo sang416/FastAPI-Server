@@ -29,6 +29,11 @@
   ① 지난 답변에서 그림을 그렸으면 그때의 도구 요청도 대화에 되살려 보낸다 (with_pictures). 글만 보내면 모델이 '그렸습니다'라는 글만 따라 쓴다
   ② 그래도 그리지 않고 답하면 그 답을 지우고 다시 시킨다 (needs_drawing · retry_prompt). 끝내 그리지 않고 그렸다고 하면 그리지 못했다고 알린다
 
+외부 모델 (external.py) : 소유자가 골랐을 때만 self.model 이 외부 모델이 된다. 답변만 맡기고, 짧은 검사와 점검은 집 모델(self.req.model)이 한다.
+아래의 경우에는 집 모델로 바꾸고 화면에 알린다 (use_home). 바꾼 뒤에는 그 답변이 끝날 때까지 외부로 보내지 않는다.
+  ① 외부 모델이 지난 대화를 찾으려고 함 → 고르지 않은 다른 대화가 나가지 않게, 도구를 실행하기 전에 바꾼다
+  ② 연결되지 않음 · 오류 · 한 달 한도에 닿음
+
 생각을 억지로 글로 쓰게 하는 프롬프트는 넣지 않았다. gemma4 는 그러면 생각만 쓰고 도구를 안 부르는 일이 잦았다 (실측).
 화면으로 보내는 이벤트의 모양은 agent_main.py 맨 위에 정리되어 있다.
 """
@@ -42,7 +47,7 @@ from typing import Any
 
 import httpx
 
-from chatbot import models, ollama
+from chatbot import external, models, ollama
 from chatbot.database import db
 from chatbot.foreign import fix_words, remove_foreign, stray_lines
 from chatbot.latex import fix_math
@@ -161,7 +166,9 @@ class AgentTurn:
         self.req = req
         self.user_id = user_id                      # 누구의 대화 · 노트 · 첨부를 쓸지
         self.client = client
-        self.model = req.model                      # 화면에서 고른 모델
+        self.model = req.model                      # 답변을 쓸 모델 (화면에서 고른 것)
+        if self.outside:
+            self.req = req.model_copy(update={"model": CONFIG.ollama.model})   # req.model = 짧은 검사와 점검을 할 모델 (늘 집 모델)
         self.started = time.monotonic()             # 걸린 시간을 재는 시작점
         self.system = ""                            # 시스템 프롬프트
         self.conversation = [m.model_dump(exclude_none=True) for m in req.messages]
@@ -172,7 +179,7 @@ class AgentTurn:
         self.about_pictures = self.talks_about_pictures()
         self.can_paint = self.about_pictures and user_id == OWNER_ID   # 그림 그리기 도구를 줄지 (소유자만)
         self.restore_pictures()
-        self.timing = timing_conditions(self.req)   # 예상 시간을 어림할 때 쓰는 조건
+        self.timing = timing_conditions(self.req) | {"model": self.model}   # 예상 시간을 어림할 때 쓰는 조건
 
         self.step = 0                               # 몇 번째 모델 호출인지
         self.reply = ModelReply()                   # 가장 최근 모델 호출의 결과
@@ -189,6 +196,11 @@ class AgentTurn:
         self.check_why = ""                         # 자동으로 점검한 까닭 (사용자가 점검을 켰으면 빈 글)
         self.draft = ""                             # 다시 쓰라고 한 처음 답변 (고친 답이 안 나오면 쓴다)
         self.draft_notice = DRAFT_SHOWN             # 그 답변을 보여 줄 때 함께 알릴 말
+
+    @property
+    def outside(self) -> bool:
+        """지금 외부 모델이 답하고 있는지."""
+        return external.is_external(self.model)
 
     @property
     def is_last_step(self) -> bool:
@@ -217,6 +229,12 @@ class AgentTurn:
                 async with aclosing(self.call_model()) as events:    # aclosing : 브라우저가 끊으면 Ollama 호출도 바로 닫는다
                     async for event in events:
                         yield event
+            except external.ExternalError as e:
+                if self.reply.content:
+                    yield {"replace": ""}
+                yield self.use_home(str(e))
+                self.step -= 1
+                continue
             except OllamaError as e:
                 again = isinstance(e, BadReplyError) and self.bad_replies < BAD_REPLIES
                 if not again and not self.draft:
@@ -251,7 +269,7 @@ class AgentTurn:
                 self.reply.content = NOT_DRAWN
                 yield {"replace": NOT_DRAWN}
                 break
-            if self.needs_quick_check():
+            if self.needs_quick_check() and (not self.outside or await ollama.default_model_ready()):
                 if lies := await self.find_lies():
                     if len(self.lies) == 1:
                         log(f"[chat] 거짓말 검사에 걸려 다시 답하게 합니다: {', '.join(lies)}")
@@ -296,9 +314,13 @@ class AgentTurn:
         Yields:
             화면에 보낼 이벤트.
         """
+        if self.outside and not external.allowed(self.user_id):      # 웹 주소에서 이미 막는다 (models.is_usable). 여기서 한 번 더 막는다
+            yield self.use_home("외부 모델을 쓸 수 없어")
+        if self.outside:
+            await ollama.default_model_ready()               # 거짓말 검사와 오류 때 쓸 집 모델을 미리 올려 둔다
         if expected := expectation(await db.recent_timings(), self.timing):
             yield expected
-        self.system = await build_system_prompt(self.req, self.user_id)
+        self.system = await build_system_prompt(self.req, self.user_id, self.outside)
         if self.must_draw:
             if hub.active("infographic", self.req) and models.can(self.model, "tools"):
                 self.system += "\n\n" + render_prompt(INFO.mode_prompt, "infographic")
@@ -312,10 +334,37 @@ class AgentTurn:
         if calls := self.bible_first_calls():
             async for event in self.run_bible_first(calls):
                 yield event
-        if any(m.get("images") for m in self.conversation) and not await ollama.model_sees_images(self.client, self.model):
+        if any(m.get("images") for m in self.conversation) and not await self.sees_images():
             self.conversation = [ollama.strip_images(m, self.model) for m in self.conversation]
             yield {"notice": f"지금 모델({self.model})은 이미지를 볼 수 없어 이미지를 빼고 보냈습니다. "
                              "이미지를 보려면 이미지를 볼 수 있는 모델을 고르세요."}
+
+    # ── 외부 모델 ─────────────────────────────────────────────
+    def use_home(self, reason: str) -> dict:
+        """지금부터 집 모델이 답하게 한다.
+
+        Args:
+            reason: 바꾸는 까닭. '~해' · '~해서' 처럼 뒤에 '집 모델이…' 가 이어지는 글.
+
+        Returns:
+            화면에 보낼 안내 이벤트.
+        """
+        log(f"[외부 모델] {reason} 집 모델로 바꿉니다")
+        self.model = self.req.model
+        self.timing = {**self.timing, "model": self.model}
+        for m in self.conversation:                          # 외부 모델에게만 필요한 값(id · _reasoning)을 뗀다
+            if m.get("tool_calls"):
+                m["tool_calls"] = [{"function": call["function"]} for call in m["tool_calls"]]
+        return {"notice": f"{reason} 집 모델({self.model})이 답합니다."}
+
+    async def sees_images(self) -> bool:
+        return self.outside or await ollama.model_sees_images(self.client, self.model)
+
+    def stream_model(self, messages: list[dict], tools: list[dict], think: bool) -> AsyncIterator[dict]:
+        """지금 모델을 스트리밍으로 부른다 (ollama.chat_stream 의 조각 모양)."""
+        if self.outside:
+            return external.chat_stream(self.client, messages, tools, think)
+        return ollama.chat_stream(self.client, self.model, messages, tools, think)
 
     # ── ① 모델 호출 ───────────────────────────────────────────
     def choose_tools(self) -> list[dict]:
@@ -350,12 +399,13 @@ class AgentTurn:
         think = self.req.think and models.can(self.model, "thinking")     # 못 하는 모델에 시키면 Ollama 가 오류를 낸다
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
             self.add_user_note(PROMPTS.empty_retry)          # 도구 없이 지금까지의 결과로 답하라고 알린다
-        room = room_for_messages(self.system, tools, await models.context(self.client, self.model))
+        context = CONFIG.external.context if self.outside else await models.context(self.client, self.model)
+        room = room_for_messages(self.system, tools, context)
         messages, self.dropped = fit_messages(self.conversation, self.turn_start, room)
         messages = [{"role": "system", "content": self.system}, *messages]
 
         self.reply = reply = ModelReply()
-        async with aclosing(ollama.chat_stream(self.client, self.model, messages, tools, think)) as chunks:
+        async with aclosing(self.stream_model(messages, tools, think)) as chunks:
             async for chunk in chunks:
                 msg = chunk.get("message", {})
                 reply.thinking += msg.get("thinking") or ""
@@ -365,10 +415,11 @@ class AgentTurn:
                     reply.stats = chunk
                 if event := {k: msg[k] for k in ("thinking", "content") if msg.get(k)}:
                     yield event
-        if reply.stats.get("done_reason") == "length":       # ollama.num_predict 에 걸려 잘림 (같은 말 반복 등)
-            log(f"[chat] {self.step}단계 답변이 길이 상한({CONFIG.ollama.num_predict} 토큰)에 걸려 잘림")
-            yield {"notice": f"답변이 길이 상한({CONFIG.ollama.num_predict:,} 토큰)에 걸려 잘렸습니다. "
-                             "필요하면 config.json 의 ollama.num_predict 를 늘리세요."}
+        if reply.stats.get("done_reason") == "length":       # 길이 상한에 걸려 잘림 (같은 말 반복 등)
+            key, limit = (("external.max_output_tokens", CONFIG.external.max_output_tokens) if self.outside
+                          else ("ollama.num_predict", CONFIG.ollama.num_predict))
+            log(f"[chat] {self.step}단계 답변이 길이 상한({limit} 토큰)에 걸려 잘림")
+            yield {"notice": f"답변이 길이 상한({limit:,} 토큰)에 걸려 잘렸습니다. 필요하면 config.json 의 {key} 를 늘리세요."}
 
     # ── ② 도구 실행 ───────────────────────────────────────────
     async def run_tools(self) -> AsyncIterator[dict]:
@@ -380,6 +431,8 @@ class AgentTurn:
         # 모델의 '도구 요청'과 그때 쓴 글(생각)도 기록에 남겨야 다음 호출에서 맥락이 이어진다
         self.conversation.append({"role": "assistant", "content": self.reply.content,
                                   "thinking": self.reply.thinking, "tool_calls": self.reply.tool_calls})
+        if self.outside and any(c["function"]["name"] == external.HISTORY_TOOL for c in self.reply.tool_calls):
+            yield self.use_home("다른 대화를 찾아봐야 해서")
         for call in self.reply.tool_calls:
             fn = call.get("function", {})
             name, args = fn.get("name", ""), fn.get("arguments", {})
@@ -392,7 +445,7 @@ class AgentTurn:
             message = {"role": "tool", "tool_name": name, "content": result.text}
             if result.images:
                 message["images"] = [b64 for _, b64 in result.images]
-                if not await ollama.model_sees_images(self.client, self.model):
+                if not await self.sees_images():
                     message = ollama.strip_images(message, self.model)
             self.conversation.append(message)
 
@@ -483,9 +536,12 @@ class AgentTurn:
         for _ in range(DRAW_TRIES):
             calls = []
             try:
-                async with aclosing(ollama.chat_stream(self.client, self.model, messages, tools, False)) as chunks:
+                async with aclosing(self.stream_model(messages, tools, False)) as chunks:
                     async for chunk in chunks:
                         calls += chunk.get("message", {}).get("tool_calls") or []
+            except external.ExternalError as e:
+                yield self.use_home(str(e))
+                continue
             except OllamaError as e:                 # 그림 때문에 다 쓴 답변까지 잃지 않게
                 log(f"[chat] 그림을 그리다 오류: {e}")
                 continue
@@ -513,7 +569,7 @@ class AgentTurn:
         """
         args = parse_args(args) or {}
         args["sections"] = parse_sections(args.get("sections"))
-        args = await fix_words(self.client, self.model, await self.without_foreign(args))
+        args = await fix_words(self.client, self.req.model, await self.without_foreign(args))
         args["skip_broken"] = INFO_TOOL in self.used_tools
         return await self.call_tool(INFO_TOOL, args)
 
@@ -524,7 +580,7 @@ class AgentTurn:
         if isinstance(value, list):
             return [await self.without_foreign(v) for v in value]
         if isinstance(value, str) and (found := stray_lines(value, self.conversation)):
-            return await remove_foreign(self.client, self.model, value, found)
+            return await remove_foreign(self.client, self.req.model, value, found)
         return value
 
     # ── '/bible 질문' : 성경부터 찾기 ─────────────────────────
@@ -624,7 +680,7 @@ class AgentTurn:
                 and not self.is_last_step and not self.check and (not self.lies or (len(self.lies) == 1 and bool(self.lies[0]))))
 
     async def find_lies(self) -> list[str]:
-        lies = await quick_check(self.client, self.model, self.conversation, self.turn_start, self.reply.content)
+        lies = await quick_check(self.client, self.req.model, self.conversation, self.turn_start, self.reply.content)
         if self.must_draw:                # 그림은 답이 끝난 뒤에 그리기도 한다 (draw_answer) → 그렸다는 말이 거짓이 아니다
             lies = [name for name in lies if name != "undone"]
         self.lies.append(lies)
@@ -683,8 +739,8 @@ class AgentTurn:
             yield {"content": answer}
         fixed = answer
         if found := stray_lines(fixed, self.conversation):       # 한국어 답에 섞인 중국어 · 일본어
-            fixed = await remove_foreign(self.client, self.model, fixed, found)
-        fixed = await fix_math(self.client, self.model, fixed)    # KaTeX 가 모르는 명령을 쓴 수식
+            fixed = await remove_foreign(self.client, self.req.model, fixed, found)
+        fixed = await fix_math(self.client, self.req.model, fixed)    # KaTeX 가 모르는 명령을 쓴 수식
         if fixed != answer:
             answer = fixed
             yield {"replace": answer}
