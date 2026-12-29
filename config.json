@@ -41,7 +41,7 @@
     "_설명": [
       "외부 모델 (OpenAI · Claude). 소유자의 모델 메뉴에만 보이고, 직접 골랐을 때만 그 대화를 첨부 문서 · 이미지 · 노트까지 그 회사로 보낸다 (chatbot/external.py · claude.py)",
       "                      DB 와 .env 의 키가 있어야 한다 : provider 가 openai 면 OPENAI_API_KEY, anthropic 이면 ANTHROPIC_API_KEY. 키가 없는 회사의 모델은 메뉴에서 빠진다",
-      "monthly_limit_usd   : 한 달(1일부터 말일)에 모든 외부 모델을 합쳐 쓸 최대 금액(달러). 닿으면 집 모델(ollama.model)이 답한다. 쓴 금액은 DB 의 external_usage 에 남는다",
+      "monthly_limit_usd   : 회사마다 한 달(1일부터 말일)에 쓸 최대 금액(달러). 닿으면 집 모델(ollama.model)이 답한다. 회사 계정에 충전한 잔액과는 다르다. 쓴 금액은 DB 의 external_usage 에 남는다",
       "read_timeout_sec    : 이 시간(초) 동안 아무것도 오지 않으면 집 모델이 답한다",
       "models 의 값",
       "usd_*               : 100만 토큰의 값(달러) = 입력 · 캐시된 입력 · 캐시에 쓰는 입력(Claude 만) · 출력. 회사가 값을 바꾸면 여기도 고친다. 틀리면 한도도 틀린다",
@@ -51,7 +51,7 @@
       "prompt              : 이 모델에게만 주는 안내. Terra 는 설명이 짧고 가끔 반말로 답해서 넣었다 (실측)"
     ],
     "enabled": true,
-    "monthly_limit_usd": 10,
+    "monthly_limit_usd": { "openai": 10, "anthropic": 10 },
     "read_timeout_sec": 120,
     "models": [
       {
@@ -88,7 +88,7 @@
   },
   "local": {
     "_설명": [
-      "'/file' (보기) · '/remote-control' (고른 모델로 고치기). Google 계정으로 로그인한 소유자만 쓴다 (chatbot/remote.py)",
+      "'/file' (보기) · '/remote' (고른 모델로 고치기). Google 계정으로 로그인한 소유자만 쓴다 (chatbot/remote.py)",
       "root : 이 폴더 아래만 볼 수 있다. 숨김 파일(.env 등) · 키 파일 · 이용자 자료 폴더는 그 안에서도 막는다",
       "고친 내용은 화면에서 '적용'을 눌러야 저장하고, 고치기 전 파일은 backups/ 에 남긴다. enabled 를 false 로 하면 꺼진다"
     ],

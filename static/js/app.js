@@ -14,7 +14,7 @@
      history.js      대화이력 : 지난 대화 목록 · 열기
      history_menu.js 대화이력의 추가 메뉴 : 고정 · 공유 · 삭제
      voice.js        음성으로 묻고 듣기 (마이크 단추)
-     local.js        내 컴퓨터의 파일 : /file · /remote-control (소유자)
+     local.js        내 컴퓨터의 파일 : /file · /remote (소유자)
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
      thermal.js      컴퓨터 온도 · 팬 속도 · 소비전력 · 메모리 (1초마다 갱신)
 
@@ -30,7 +30,7 @@
                           이벤트의 모양은 agent_main.py 맨 위의 [/api/chat 가 보내는 NDJSON 이벤트] 에만 적는다
      GET  /api/chat/{request_id}?after=N   끊긴 답변 이어 받기 (N = 받은 이벤트 수)
      POST /api/chat/{request_id}/cancel    답변 그만 만들기 (중지 · 새 대화)
-     POST /api/local/...  /file · /remote-control (chatbot/remote.py, local.js)
+     POST /api/local/...  /file · /remote (chatbot/remote.py, local.js)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      POST /api/voice/ready · listen · speak   음성 (chatbot/voice.py)
      GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_total_gb }  — 1초마다, 소유자만
@@ -279,7 +279,7 @@ form.addEventListener("submit", (e) => {
 
   openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
   leaveMenu();                                   // menu.js
-  if (handleLocal(text, images, docs)) return;   // /file · /remote-control (local.js)
+  if (handleLocal(text, images, docs)) return;   // /file · /remote (local.js)
   input.value = "";
   pendingImages = [];
   pendingDocs = [];

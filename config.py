@@ -124,9 +124,15 @@ class ExternalModel(_Strict):
         return self
 
 
+class MonthlyLimit(_Strict):
+    """회사마다 한 달(1일~말일)에 쓸 최대 금액(달러). 닿으면 집 모델이 답한다."""
+    openai: float = Field(10, ge=0)
+    anthropic: float = Field(10, ge=0)
+
+
 class ExternalConfig(_Strict):
     enabled: bool = False
-    monthly_limit_usd: float = Field(10, ge=0)    # 한 달(1일~말일)에 모든 외부 모델에 쓸 최대 금액. 닿으면 집 모델이 답한다
+    monthly_limit_usd: MonthlyLimit = MonthlyLimit()
     read_timeout_sec: float = Field(120, gt=0)    # 이 시간 동안 아무 조각도 안 오면 집 모델이 답한다
     models: list[ExternalModel] = []
 
@@ -134,6 +140,8 @@ class ExternalConfig(_Strict):
     def _names_differ(self) -> Self:
         if len({m.model for m in self.models}) != len(self.models):
             raise ValueError("external.models 에 같은 모델이 두 번 있습니다")
+        if any((m.provider == "anthropic") != m.model.startswith("claude") for m in self.models):
+            raise ValueError("external.models 의 provider 와 모델 이름이 맞지 않습니다 (쓴 금액을 이름으로 가른다)")
         return self
 
 
@@ -304,7 +312,7 @@ class PromptsConfig(_Strict):
 
 class LocalConfig(_Strict):
     enabled: bool = False
-    root: str = "~/python"                        # /file · /remote-control 로 볼 수 있는 폴더 (이 아래만)
+    root: str = "~/python"                        # /file · /remote 로 볼 수 있는 폴더 (이 아래만)
     max_steps: int = Field(20, gt=0)              # 원격 제어 질문 하나에서 모델 호출 최대 횟수
     prompt: list[str] = []                        # 원격 제어 때의 시스템 프롬프트. {folder} = 작업 폴더
 

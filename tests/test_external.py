@@ -49,7 +49,8 @@ class FakeSpend:
     def __init__(self, spent=0.0):
         self.spent, self.rows = spent, []
 
-    async def reserve_spend(self, _model, usd, limit):
+    async def reserve_spend(self, model, usd, limit):
+        self.asked = (model, limit)
         if self.spent + sum(self.rows) + usd > limit:
             return None
         self.rows.append(usd)
@@ -66,7 +67,7 @@ class ExternalCase(unittest.IsolatedAsyncioTestCase):
         for target, name, value in (
                 (external, "read_env", lambda key: "test-key"), (db, "pool", pool), (db, "save_turn", AsyncMock(return_value=True)),
                 (db, "reserve_spend", self.spend.reserve_spend), (db, "settle_spend", self.spend.settle_spend),
-                (db, "month_spend", AsyncMock(return_value=1.5)), (db, "load_memory", AsyncMock(return_value="다른 대화의 비밀")),
+                (db, "month_spends", AsyncMock(return_value={TERRA: 1.5, SONNET: 0.25, "claude-sonnet-5-5": 0.5})), (db, "load_memory", AsyncMock(return_value="다른 대화의 비밀")),
                 (models, "installed", AsyncMock(return_value={HOME: None})), (models, "context", AsyncMock(return_value=CONFIG.ollama.num_ctx)),
                 (agent.ollama, "default_model_ready", AsyncMock(return_value=True)), (CONFIG.agent, "quick_check", False), (external, "log", lambda _: None), (agent, "log", lambda _: None)):
             patcher = patch.object(target, name, value)
@@ -78,9 +79,17 @@ class WhoCanUse(ExternalCase):
     async def test_only_owner_sees_it(self):
         mine, theirs = await agent_main.model_list(OWNER), await agent_main.model_list(GUEST)
         self.assertEqual(mine, {"models": [HOME, TERRA, SONNET], "external": {
-            "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI"},
-                       {"model": SONNET, "label": "Claude Sonnet 5.6", "company": "Anthropic"}], "spent": 1.5, "limit": 10}})
+            "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI", "limit": 10, "spent": 1.5, "left": 8.5},
+                       {"model": SONNET, "label": "Claude Sonnet 5.6", "company": "Anthropic", "limit": 10,
+                        "spent": 0.75, "left": 9.25}]}})                      # 이달에 바꾼 예전 모델의 것도 넣는다
         self.assertEqual(theirs, {"models": [HOME], "external": None})
+
+    async def test_spending_unknown_or_over(self):
+        for spends, spent, left in ((None, None, None), ({}, 0, 10), ({TERRA: 11.0}, 11, 0)):
+            with patch.object(db, "month_spends", AsyncMock(return_value=spends)):
+                info = await external.menu_info(OWNER_ID)
+                self.assertEqual((info["models"][0]["spent"], info["models"][0]["left"]), (spent, left))
+                self.assertEqual(info["models"][1]["left"], None if spends is None else 10)      # 다른 회사의 한도는 그대로
 
     async def test_guest_request_is_refused(self):
         for model in (TERRA, SONNET):
@@ -205,6 +214,7 @@ class AgentWithExternal(ExternalCase):
         events = await self.ask()
         self.assertEqual((self.shown(events), self.sent), ("집 답", []))
         self.assertTrue(any("한도 $10" in e.get("notice", "") for e in events))
+        self.assertEqual(self.spend.asked[1], 10)
         with patch.object(db, "reserve_spend", AsyncMock(side_effect=OSError("DB 끊김"))):
             self.assertEqual(self.shown(await self.ask()), "집 답")            # 쓴 금액을 모르면 부르지 않는다
         self.assertFalse(self.sent)

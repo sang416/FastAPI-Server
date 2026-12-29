@@ -1,5 +1,5 @@
 /* =====================================================================
-   내 컴퓨터의 파일 : /file (보기) · /remote-control (고른 모델로 고치기)
+   내 컴퓨터의 파일 : /file (보기) · /remote (고른 모델로 고치기)
    ---------------------------------------------------------------------
    Google 계정으로 로그인한 소유자만 쓴다 (CFG.local, 서버 chatbot/remote.py).
    여기서 주고받는 것은 대화 기록(chatHistory) · DB 에 남기지 않는다.
@@ -11,7 +11,7 @@ const remoteBanner = document.getElementById("remoteBanner");
 /** 전송한 글이 파일 명령이거나 원격 제어 중이면 여기서 처리하고 true. */
 function handleLocal(text, images, docs) {
   const file = text.match(/^\/file(?:\s+([\s\S]*))?$/);
-  const control = text.match(/^\/remote-control(?:\s+([\s\S]*))?$/);
+  const control = text.match(/^\/remote(?:-control)?(?:\s+([\s\S]*))?$/);      // 예전 이름 /remote-control 도 받는다
   if (!file && !control && !remote) return false;
   if (images.length || docs.length) { alert("파일 보기 · 원격 제어에서는 첨부를 쓸 수 없습니다. 첨부를 지우고 보내 주세요."); return true; }
   input.value = "";
@@ -106,7 +106,7 @@ async function showFile(path) {
   scrollDown();
 }
 
-/** /remote-control [폴더] : 켜기 · 폴더 바꾸기.  켜진 상태에서 그냥 치거나 off 를 붙이면 끝낸다. */
+/** /remote [폴더] : 켜기 · 폴더 바꾸기.  켜진 상태에서 그냥 치거나 off 를 붙이면 끝낸다. */
 async function switchRemote(arg) {
   if (arg === "off" || (!arg && remote)) {
     addLocalNote(remote ? "원격 제어를 끝냈습니다." : "원격 제어 중이 아닙니다.");
@@ -120,7 +120,7 @@ async function switchRemote(arg) {
     remoteBanner.hidden = false;
     addLocalNote("원격 제어를 시작합니다. 작업 폴더: " + full
       + "\n메뉴에서 고른 모델이 파일을 읽고 고칩니다. 고친 것은 '적용'을 눌러야 저장됩니다."
-      + "\n끝내려면 /remote-control off");
+      + "\n끝내려면 /remote off");
   } catch (e) {
     addLocalNote(e.message);
   }

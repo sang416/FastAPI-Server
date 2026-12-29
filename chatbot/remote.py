@@ -1,4 +1,4 @@
-"""'/file' 과 '/remote-control' : 소유자가 챗봇 화면에서 자기 컴퓨터의 파일을 보고 고친다.
+"""'/file' 과 '/remote' : 소유자가 챗봇 화면에서 자기 컴퓨터의 파일을 보고 고친다.
 
 - Google 계정으로 로그인한 소유자만 쓴다. 앱 비밀번호 로그인도 '소유자'지만 여기서는 받지 않는다.
 - agent.py 와 따로 돈다. 파일 도구와 검사(Ruff · 시험)만 주고 웹 · 노트 같은 다른 도구는 주지 않는다 (파일 내용이 밖으로 새지 않게).
@@ -81,7 +81,7 @@ def view_file(req: PathRequest) -> dict:
 
 @router.post("/folder")
 def choose_folder(req: PathRequest) -> dict:
-    """/remote-control 의 작업 폴더를 확인한다."""
+    """/remote 의 작업 폴더를 확인한다."""
     folder = answer_or_400(work_folder, req.path)
     return {"folder": local_files.show(folder), "full": str(folder)}
 

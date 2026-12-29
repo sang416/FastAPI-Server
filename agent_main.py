@@ -37,7 +37,7 @@
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG · JPG) 내려받기
   /api/voice/...       음성으로 묻고 듣기 (chatbot/voice.py)
-  /api/local/...       '/file' · '/remote-control' (chatbot/remote.py). Google 로그인한 소유자만
+  /api/local/...       '/file' · '/remote' (chatbot/remote.py). Google 로그인한 소유자만
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
@@ -205,7 +205,7 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
             "user": {"email": user.email, "name": user.name, "is_owner": user.is_owner},
             "switches": hub.screen_switches(),
             "voice": screen_options(user),              # 음성을 쓸 수 없으면 None (chatbot/voice.py)
-            "local": remote.allowed(user),              # /file · /remote-control 을 쓸 수 있는지 (chatbot/remote.py)
+            "local": remote.allowed(user),              # /file · /remote 를 쓸 수 있는지 (chatbot/remote.py)
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 

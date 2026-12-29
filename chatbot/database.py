@@ -63,7 +63,10 @@ CREATE TABLE IF NOT EXISTS external_usage (
 );
 """
 
-MONTH_SPEND = "SELECT COALESCE(sum(usd), 0) FROM external_usage WHERE created_at >= date_trunc('month', now())"
+MONTH_SPENDS = "SELECT model, sum(usd) AS usd FROM external_usage WHERE created_at >= date_trunc('month', now()) GROUP BY model"
+# 그 모델과 같은 회사의 합계. 회사는 이름으로 가른다 (external.company_of 와 같은 규칙) → 이달에 모델을 바꿔도 이어서 센다
+MONTH_SPEND = """SELECT COALESCE(sum(usd), 0) FROM external_usage
+                 WHERE created_at >= date_trunc('month', now()) AND (model LIKE 'claude%') = ($1::text LIKE 'claude%')"""
 
 
 class Database:
@@ -322,30 +325,30 @@ class Database:
         return [{"seconds": r["seconds"], "chars": r["chars"], "timing": json.loads(r["timing"])} for r in rows]
 
     # ── 외부 모델 (chatbot/external.py) ────────────────────────
-    async def month_spend(self) -> float | None:
-        """이번 달에 외부 모델에 쓴 금액(달러)을 돌려준다. 알 수 없으면 None."""
+    async def month_spends(self) -> dict[str, float] | None:
+        """이번 달에 쓴 금액(달러)을 외부 모델 이름마다 돌려준다. 알 수 없으면 None."""
         try:
-            return await self.pool.fetchval(MONTH_SPEND)
+            return {r["model"]: r["usd"] for r in await self.pool.fetch(MONTH_SPENDS)}
         except Exception as e:
             log(f"[DB] 외부 모델 사용 금액 읽기 실패: {e!r}")
             return None
 
     async def reserve_spend(self, model: str, usd: float, limit: float) -> int | None:
-        """이번 달 합계가 한도를 넘지 않으면 usd 를 적는다.
+        """그 모델의 회사에 이번 달에 쓴 합계가 한도를 넘지 않으면 usd 를 적는다.
 
         두 질문이 동시에 확인하고 함께 넘기지 않게 한 번에 하나씩 한다 (advisory lock).
 
         Args:
             model: 모델 이름.
             usd: 적을 금액.
-            limit: 한 달 한도.
+            limit: 그 회사의 한 달 한도.
 
         Returns:
             적은 줄의 번호. 한도를 넘게 되면 None.
         """
         async with self.pool.acquire() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext('external_usage'))")
-            if await conn.fetchval(MONTH_SPEND) + usd > limit:
+            if await conn.fetchval(MONTH_SPEND, model) + usd > limit:
                 return None
             return await conn.fetchval("INSERT INTO external_usage (model, usd) VALUES ($1, $2) RETURNING id", model, usd)
 

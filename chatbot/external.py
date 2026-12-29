@@ -2,7 +2,7 @@
 
 - 쓸 수 있는 사람은 USERS 뿐이다. 다른 사용자에게는 메뉴에도 보이지 않고, 이름을 알아내 보내도 받지 않는다 (models.is_usable).
 - 요금은 부르기 전에 '최대로 나올 수 있는 금액'을 DB 에 적고, 끝나면 실제 금액으로 고친다 → 도중에 끊겨도 한도를 넘지 않는다.
-  이번 달 합계(모든 외부 모델)가 monthly_limit_usd 를 넘게 되면 부르지 않는다. 합계를 알 수 없을 때(DB 꺼짐)도 부르지 않는다.
+  그 회사에 이번 달에 쓴 합계가 monthly_limit_usd 를 넘게 되면 부르지 않는다. 합계를 알 수 없을 때(DB 꺼짐)도 부르지 않는다.
 - 고른 대화의 내용은 첨부 문서 · 이미지 · 노트까지 모두 보낸다. 고르지 않은 다른 대화는 보내지 않는다
   → 이전 대화 기록을 시스템 프롬프트에 넣지 않고 (prompts.py), 지난 대화를 찾으려고 하면 집 모델이 이어받는다 (agent.py).
 - 쓰지 못할 때 집 모델로 바꾸는 일도 agent.py 가 한다 (use_home).
@@ -67,11 +67,26 @@ def allowed(user_id: str, model: str) -> bool:
 
 
 async def menu_info(user_id: str) -> dict | None:
-    """메뉴에 보일 정보. 고를 수 있는 외부 모델이 없으면 None. spent 는 이번 달에 쓴 금액이고, 알 수 없으면 None 이다."""
+    """메뉴에 보일 정보. 고를 수 있는 외부 모델이 없으면 None.
+
+    spent 는 이번 달에 그 모델의 회사에 쓴 금액, left 는 그 회사의 한도에서 남은 금액이다. 알 수 없으면 None 이다.
+    회사 계정에 충전한 잔액은 일반 API 키로 알 수 없어 보이지 않는다.
+    """
     if not (specs := usable(user_id)):
         return None
-    return {"models": [{"model": s.model, "label": s.label, "company": COMPANIES[s.provider][0]} for s in specs],
-            "spent": await db.month_spend(), "limit": EXTERNAL.monthly_limit_usd}
+    spends = await db.month_spends()
+    info = []
+    for s in specs:
+        limit = getattr(EXTERNAL.monthly_limit_usd, s.provider)
+        spent = None if spends is None else sum(usd for name, usd in spends.items() if company_of(name) == s.provider)
+        info.append({"model": s.model, "label": s.label, "company": COMPANIES[s.provider][0], "limit": limit,
+                     "spent": spent, "left": None if spent is None else max(limit - spent, 0)})
+    return {"models": info}
+
+
+def company_of(model: str) -> str:
+    """쓴 기록에 남은 모델 이름으로 회사를 안다 (지금 설정에 없는 예전 모델도 있다)."""
+    return "anthropic" if model.startswith("claude") else "openai"
 
 
 # ── OpenAI 요청 만들기 ───────────────────────────────────────────────
@@ -161,12 +176,13 @@ async def reserve(spec: ExternalModel, usd: float) -> int:
     Raises:
         ExternalError: 한도를 넘게 되거나, 쓴 금액을 확인할 수 없을 때.
     """
+    limit = getattr(EXTERNAL.monthly_limit_usd, spec.provider)
     try:
-        spend_id = await db.reserve_spend(spec.model, usd, EXTERNAL.monthly_limit_usd)
+        spend_id = await db.reserve_spend(spec.model, usd, limit)
     except Exception as e:
         raise ExternalError("이번 달 사용 금액을 확인할 수 없어") from e
     if spend_id is None:
-        raise ExternalError(f"외부 모델의 한 달 한도 ${EXTERNAL.monthly_limit_usd:g}에 닿아")
+        raise ExternalError(f"{COMPANIES[spec.provider][0]}의 한 달 한도 ${limit:g}에 닿아")
     return spend_id
 
 

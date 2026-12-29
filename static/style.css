@@ -112,6 +112,8 @@ header {
 #menu :is(#speedRow, #volumeRow) input { flex: 1 1 0; min-width: 0; margin: 0; }
 #speedText, #volumeText { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
 #menu .model-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+#menu .model-note span { display: flex; justify-content: space-between; gap: 8px; color: var(--text-sub); }
+#menu .model-note b { color: var(--text-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #menu .section input { flex: none; margin-top: 3px; accent-color: var(--primary); }
 .switches { display: flex; flex-direction: column; gap: 12px; }
 #thermalValues span { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-sub); }
@@ -412,7 +414,7 @@ textarea:focus { outline: 2px solid var(--primary-light); border-color: transpar
 .shared .foot  { padding: 12px 0 20px; font-size: 12px; text-align: center; color: var(--text-muted); }
 .shared .assistant .bubble { contain: paint; overflow-x: auto; }   /* 답변 속 HTML 이 말풍선 밖을 덮지 못하게. 넓은 표는 옆으로 민다 */
 
-/* ===== 내 컴퓨터의 파일 (js/local.js) : /file · /remote-control ===== */
+/* ===== 내 컴퓨터의 파일 (js/local.js) : /file · /remote ===== */
 .local-title { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; word-break: break-all; }
 .local-code  { margin: 0; max-height: 55vh; overflow: auto; padding: 10px; font-size: 12px; line-height: 1.5; white-space: pre;
                border: 1px solid var(--border-strong); border-radius: 8px; background: #fbfbfe; }
