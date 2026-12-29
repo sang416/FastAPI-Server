@@ -3,7 +3,7 @@
 - Google 계정으로 로그인한 소유자만 쓴다. 앱 비밀번호 로그인도 '소유자'지만 여기서는 받지 않는다.
 - agent.py 와 따로 돈다. 파일 도구와 검사(Ruff · 시험)만 주고 웹 · 노트 같은 다른 도구는 주지 않는다 (파일 내용이 밖으로 새지 않게).
 - 고친 내용은 화면에서 '적용'을 눌러야 저장한다 (local_files.py).
-- 대화 · 파일 내용은 DB 에 저장하지 않는다. 외부 모델(Terra)을 고르면 읽은 파일 내용이 OpenAI 로 간다.
+- 대화 · 파일 내용은 DB 에 저장하지 않는다. 외부 모델을 고르면 읽은 파일 내용이 그 회사(OpenAI · Anthropic)로 간다.
 """
 
 import asyncio
@@ -149,16 +149,16 @@ def model_reply(req: LocalChat, user: User, client: httpx.AsyncClient, messages:
                 tools: list[dict]) -> AsyncIterator[dict]:
     """고른 모델을 부른다."""
     if external.is_external(req.model):
-        if not external.allowed(user.id):
+        if not external.allowed(user.id, req.model):
             raise external.ExternalError("외부 모델을 쓸 수 없습니다.")
-        return external.chat_stream(client, messages, tools, req.think)
+        return external.chat_stream(client, req.model, messages, tools, req.think)
     think = req.think and models.can(req.model, "thinking")
     return ollama.chat_stream(client, req.model, messages, tools, think)
 
 
 async def context_size(model: str, client: httpx.AsyncClient) -> int:
     """이 모델에 한 번에 보낼 수 있는 토큰 수."""
-    return CONFIG.external.context if external.is_external(model) else await models.context(client, model)
+    return spec.context if (spec := external.find(model)) else await models.context(client, model)
 
 
 async def run(req: LocalChat, user: User, folder: Path, client: httpx.AsyncClient) -> AsyncIterator[dict]:

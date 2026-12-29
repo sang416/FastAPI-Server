@@ -2,6 +2,7 @@
 fastapi
 uvicorn
 httpx
+anthropic>=2.25,<3        # 외부 모델 Claude (chatbot/claude.py). httpx2 도 함께 설치된다
 python-multipart          # /api/upload 파일 업로드 (UploadFile)
 
 # MCP (chatbot/mcp_hub.py ↔ mcp_servers/*.py)

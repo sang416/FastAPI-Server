@@ -98,20 +98,43 @@ class OllamaConfig(_Strict):
         return self
 
 
-class ExternalConfig(_Strict):
-    enabled: bool = False
-    model: str = "gpt-6.1-terra"
-    label: str = "Terra"                          # 화면에 보일 이름
-    monthly_limit_usd: float = Field(10, ge=0)    # 한 달(1일~말일)에 쓸 최대 금액. 닿으면 집 모델이 답한다
-    usd_input: float = Field(1.0, ge=0)           # 100만 토큰의 값 (달러) : 입력 · 캐시된 입력 · 출력
-    usd_cached: float = Field(0.05, ge=0)
-    usd_output: float = Field(5.0, ge=0)
-    effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "none"           # 추론 강도
-    think_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "medium"   # '추론 과정 보기'를 켰을 때
+Effort = Literal["none", "low", "medium", "high", "xhigh", "max"]
+
+
+class ExternalModel(_Strict):
+    provider: Literal["openai", "anthropic"]
+    model: str
+    label: str                                    # 화면에 보일 이름
+    usd_input: float = Field(ge=0)                # 100만 토큰의 값 (달러) : 입력 · 캐시된 입력 · 캐시에 쓰는 입력(Claude 만) · 출력
+    usd_cached: float = Field(ge=0)
+    usd_cache_write: float = Field(0, ge=0)
+    usd_output: float = Field(ge=0)
+    effort: Effort = "low"                        # 추론 강도
+    think_effort: Effort = "medium"               # '추론 과정 보기'를 켰을 때
     context: int = Field(200_000, gt=0)           # 한 번에 보낼 최대 토큰
     max_output_tokens: int = Field(16384, gt=0)
-    read_timeout_sec: float = Field(120, gt=0)    # 이 시간 동안 아무 조각도 안 오면 집 모델이 답한다
     prompt: list[str] = []                        # 이 모델에게만 주는 안내 (시스템 프롬프트 끝)
+
+    @model_validator(mode="after")
+    def _claude_needs_more(self) -> Self:
+        if self.provider == "anthropic" and "none" in (self.effort, self.think_effort):
+            raise ValueError("Claude 의 effort 에는 none 을 쓸 수 없습니다 (가장 낮은 것은 low)")
+        if self.provider == "anthropic" and not self.usd_cache_write:
+            raise ValueError("Claude 에는 usd_cache_write 가 있어야 합니다 (없으면 쓴 금액이 적게 잡힙니다)")
+        return self
+
+
+class ExternalConfig(_Strict):
+    enabled: bool = False
+    monthly_limit_usd: float = Field(10, ge=0)    # 한 달(1일~말일)에 모든 외부 모델에 쓸 최대 금액. 닿으면 집 모델이 답한다
+    read_timeout_sec: float = Field(120, gt=0)    # 이 시간 동안 아무 조각도 안 오면 집 모델이 답한다
+    models: list[ExternalModel] = []
+
+    @model_validator(mode="after")
+    def _names_differ(self) -> Self:
+        if len({m.model for m in self.models}) != len(self.models):
+            raise ValueError("external.models 에 같은 모델이 두 번 있습니다")
+        return self
 
 
 class AgentConfig(_Strict):

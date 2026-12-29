@@ -314,13 +314,13 @@ class AgentTurn:
         Yields:
             화면에 보낼 이벤트.
         """
-        if self.outside and not external.allowed(self.user_id):      # 웹 주소에서 이미 막는다 (models.is_usable). 여기서 한 번 더 막는다
+        if self.outside and not external.allowed(self.user_id, self.model):      # 웹 주소에서 이미 막는다 (models.is_usable). 여기서 한 번 더 막는다
             yield self.use_home("외부 모델을 쓸 수 없어")
         if self.outside:
             await ollama.default_model_ready()               # 거짓말 검사와 오류 때 쓸 집 모델을 미리 올려 둔다
         if expected := expectation(await db.recent_timings(), self.timing):
             yield expected
-        self.system = await build_system_prompt(self.req, self.user_id, self.outside)
+        self.system = await build_system_prompt(self.req, self.user_id, external.find(self.model))
         if self.must_draw:
             if hub.active("infographic", self.req) and models.can(self.model, "tools"):
                 self.system += "\n\n" + render_prompt(INFO.mode_prompt, "infographic")
@@ -352,7 +352,7 @@ class AgentTurn:
         log(f"[외부 모델] {reason} 집 모델로 바꿉니다")
         self.model = self.req.model
         self.timing = {**self.timing, "model": self.model}
-        for m in self.conversation:                          # 외부 모델에게만 필요한 값(id · _reasoning)을 뗀다
+        for m in self.conversation:                          # 외부 모델에게만 필요한 값(id · _reasoning · _blocks)을 뗀다
             if m.get("tool_calls"):
                 m["tool_calls"] = [{"function": call["function"]} for call in m["tool_calls"]]
         return {"notice": f"{reason} 집 모델({self.model})이 답합니다."}
@@ -363,7 +363,7 @@ class AgentTurn:
     def stream_model(self, messages: list[dict], tools: list[dict], think: bool) -> AsyncIterator[dict]:
         """지금 모델을 스트리밍으로 부른다 (ollama.chat_stream 의 조각 모양)."""
         if self.outside:
-            return external.chat_stream(self.client, messages, tools, think)
+            return external.chat_stream(self.client, self.model, messages, tools, think)
         return ollama.chat_stream(self.client, self.model, messages, tools, think)
 
     # ── ① 모델 호출 ───────────────────────────────────────────
@@ -399,7 +399,8 @@ class AgentTurn:
         think = self.req.think and models.can(self.model, "thinking")     # 못 하는 모델에 시키면 Ollama 가 오류를 낸다
         if self.is_last_step and self.conversation and self.conversation[-1]["role"] == "tool":
             self.add_user_note(PROMPTS.empty_retry)          # 도구 없이 지금까지의 결과로 답하라고 알린다
-        context = CONFIG.external.context if self.outside else await models.context(self.client, self.model)
+        spec = external.find(self.model)
+        context = spec.context if spec else await models.context(self.client, self.model)
         room = room_for_messages(self.system, tools, context)
         messages, self.dropped = fit_messages(self.conversation, self.turn_start, room)
         messages = [{"role": "system", "content": self.system}, *messages]
@@ -416,7 +417,7 @@ class AgentTurn:
                 if event := {k: msg[k] for k in ("thinking", "content") if msg.get(k)}:
                     yield event
         if reply.stats.get("done_reason") == "length":       # 길이 상한에 걸려 잘림 (같은 말 반복 등)
-            key, limit = (("external.max_output_tokens", CONFIG.external.max_output_tokens) if self.outside
+            key, limit = (("external.models 의 max_output_tokens", spec.max_output_tokens) if spec
                           else ("ollama.num_predict", CONFIG.ollama.num_predict))
             log(f"[chat] {self.step}단계 답변이 길이 상한({limit} 토큰)에 걸려 잘림")
             yield {"notice": f"답변이 길이 상한({limit:,} 토큰)에 걸려 잘렸습니다. 필요하면 config.json 의 {key} 를 늘리세요."}

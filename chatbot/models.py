@@ -42,7 +42,7 @@ async def installed() -> dict[str, list[str] | None]:
 
 async def choices(user_id: str) -> list[str]:
     """이 사용자의 메뉴에 보일 모델 이름들을 돌려준다. 기본 모델이 맨 앞이다."""
-    outside = [external.EXTERNAL.model] if external.allowed(user_id) else []
+    outside = [spec.model for spec in external.usable(user_id)]
     home = sorted(name for name in await installed() if name != OLLAMA.model and not external.is_external(name))
     return [OLLAMA.model, *home, *outside]
 

@@ -213,7 +213,7 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
 async def model_list(user: User = Depends(current_user)) -> dict:
     """고를 수 있는 모델 목록. 외부 모델은 쓸 수 있는 사람(소유자)에게만 알린다."""
     return {"models": await models.choices(user.id),
-            "external": await external.menu_info() if external.allowed(user.id) else None}
+            "external": await external.menu_info(user.id)}
 
 
 # ──────────────────────────────────────────────────────────────

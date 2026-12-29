@@ -39,32 +39,53 @@
 
   "external": {
     "_설명": [
-      "외부 모델 (OpenAI). 소유자의 모델 메뉴에만 보이고, 직접 골랐을 때만 그 대화를 첨부 문서 · 이미지 · 노트까지 OpenAI 로 보낸다 (chatbot/external.py). .env 의 OPENAI_API_KEY 와 DB 가 있어야 한다",
-      "monthly_limit_usd   : 한 달(1일부터 말일)에 쓸 최대 금액(달러). 닿으면 집 모델(ollama.model)이 답한다. 쓴 금액은 DB 의 external_usage 에 남는다",
-      "usd_*               : 100만 토큰의 값(달러) = 입력 · 캐시된 입력 · 출력. OpenAI 가 값을 바꾸면 여기도 고친다. 틀리면 한도도 틀린다",
-      "effort              : 추론 강도 (none · low · medium · high · xhigh · max). think_effort 는 '추론 과정 보기'를 켰을 때. 높을수록 느리고 비싸다",
-      "context             : 한 번에 보낼 최대 토큰. 27만 토큰을 넘으면 더 비싼 요금이 붙어 그 아래로 둔다",
-      "max_output_tokens   : 답변 한 번의 최대 토큰 (추론 포함) / read_timeout_sec : 이 시간(초) 동안 아무것도 오지 않으면 집 모델이 답한다",
-      "prompt              : 이 모델에게만 주는 안내. 설명이 짧고 가끔 반말로 답해서 넣었다 (실측)"
+      "외부 모델 (OpenAI · Claude). 소유자의 모델 메뉴에만 보이고, 직접 골랐을 때만 그 대화를 첨부 문서 · 이미지 · 노트까지 그 회사로 보낸다 (chatbot/external.py · claude.py)",
+      "                      DB 와 .env 의 키가 있어야 한다 : provider 가 openai 면 OPENAI_API_KEY, anthropic 이면 ANTHROPIC_API_KEY. 키가 없는 회사의 모델은 메뉴에서 빠진다",
+      "monthly_limit_usd   : 한 달(1일부터 말일)에 모든 외부 모델을 합쳐 쓸 최대 금액(달러). 닿으면 집 모델(ollama.model)이 답한다. 쓴 금액은 DB 의 external_usage 에 남는다",
+      "read_timeout_sec    : 이 시간(초) 동안 아무것도 오지 않으면 집 모델이 답한다",
+      "models 의 값",
+      "usd_*               : 100만 토큰의 값(달러) = 입력 · 캐시된 입력 · 캐시에 쓰는 입력(Claude 만) · 출력. 회사가 값을 바꾸면 여기도 고친다. 틀리면 한도도 틀린다",
+      "effort              : 추론 강도 (none · low · medium · high · xhigh · max. Claude 는 none 을 쓸 수 없다). think_effort 는 '추론 과정 보기'를 켰을 때. 높을수록 느리고 비싸다",
+      "context             : 한 번에 보낼 최대 토큰. Terra 는 27만 토큰을 넘으면 더 비싼 요금이 붙어 그 아래로 둔다",
+      "max_output_tokens   : 답변 한 번의 최대 토큰 (추론 포함)",
+      "prompt              : 이 모델에게만 주는 안내. Terra 는 설명이 짧고 가끔 반말로 답해서 넣었다 (실측)"
     ],
     "enabled": true,
-    "model": "gpt-6.1-terra",
-    "label": "Terra",
     "monthly_limit_usd": 10,
-    "usd_input": 1.0,
-    "usd_cached": 0.05,
-    "usd_output": 5.0,
-    "effort": "none",
-    "think_effort": "medium",
-    "context": 200000,
-    "max_output_tokens": 16384,
     "read_timeout_sec": 120,
-    "prompt": [
-      "언제나 존댓말로 답하세요.",
-      "개념이나 원리를 묻는 질문에는 짧게 줄이지 말고, 뜻과 원리, 까닭, 쉬운 예까지 처음 듣는 사람도 이해할 수 있게 충분히 설명하세요. 간단한 질문에는 간단히 답하세요."
+    "models": [
+      {
+        "provider": "openai",
+        "model": "gpt-6.1-terra",
+        "label": "Terra",
+        "usd_input": 1.0,
+        "usd_cached": 0.05,
+        "usd_output": 5.0,
+        "effort": "none",
+        "think_effort": "medium",
+        "context": 200000,
+        "max_output_tokens": 16384,
+        "prompt": [
+          "언제나 존댓말로 답하세요.",
+          "개념이나 원리를 묻는 질문에는 짧게 줄이지 말고, 뜻과 원리, 까닭, 쉬운 예까지 처음 듣는 사람도 이해할 수 있게 충분히 설명하세요. 간단한 질문에는 간단히 답하세요."
+        ]
+      },
+      {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "label": "Claude Sonnet 5.5",
+        "usd_input": 2.0,
+        "usd_cached": 0.1,
+        "usd_cache_write": 2.5,
+        "usd_output": 10.0,
+        "effort": "low",
+        "think_effort": "medium",
+        "context": 200000,
+        "max_output_tokens": 32000,
+        "prompt": ["언제나 존댓말로 답하세요."]
+      }
     ]
   },
-
   "local": {
     "_설명": [
       "'/file' (보기) · '/remote-control' (고른 모델로 고치기). Google 계정으로 로그인한 소유자만 쓴다 (chatbot/remote.py)",

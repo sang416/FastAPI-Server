@@ -6,19 +6,22 @@ from contextlib import aclosing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import anthropic
 import httpx
+import httpx2
 from fastapi import HTTPException
 from mcp_types import TextContent
 
 import agent_main
-from chatbot import agent, external, models
+from chatbot import agent, claude, external, models
 from chatbot.auth import User
 from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
 from config import CONFIG, OWNER_ID
 
-HOME, TERRA = CONFIG.ollama.model, CONFIG.external.model
+HOME, (TERRA, SONNET) = CONFIG.ollama.model, [m.model for m in CONFIG.external.models]
+TERRA_SPEC, SONNET_SPEC = CONFIG.external.models
 READ, HISTORY = "docs__read_document", external.HISTORY_TOOL
 OWNER, GUEST = User(OWNER_ID, "", "주인"), User("g-1", "", "손님")
 USAGE = {"input_tokens": 1_000_000, "input_tokens_details": {"cached_tokens": 200_000}, "output_tokens": 100_000}
@@ -74,14 +77,22 @@ class ExternalCase(unittest.IsolatedAsyncioTestCase):
 class WhoCanUse(ExternalCase):
     async def test_only_owner_sees_it(self):
         mine, theirs = await agent_main.model_list(OWNER), await agent_main.model_list(GUEST)
-        self.assertEqual(mine, {"models": [HOME, TERRA], "external": {"model": TERRA, "label": "Terra", "spent": 1.5, "limit": 10}})
+        self.assertEqual(mine, {"models": [HOME, TERRA, SONNET], "external": {
+            "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI"},
+                       {"model": SONNET, "label": "Claude Sonnet 5.5", "company": "Anthropic"}], "spent": 1.5, "limit": 10}})
         self.assertEqual(theirs, {"models": [HOME], "external": None})
 
     async def test_guest_request_is_refused(self):
-        with patch.object(agent_main.jobs, "start") as start, self.assertRaises(HTTPException) as e:
-            await agent_main.chat(ChatRequest(messages=[], model=TERRA), GUEST)
-        self.assertEqual(e.exception.status_code, 400)
-        start.assert_not_called()
+        for model in (TERRA, SONNET):
+            with patch.object(agent_main.jobs, "start") as start, self.assertRaises(HTTPException) as e:
+                await agent_main.chat(ChatRequest(messages=[], model=model), GUEST)
+            self.assertEqual(e.exception.status_code, 400)
+            start.assert_not_called()
+
+    async def test_only_companies_with_a_key(self):
+        for key, model in (("OPENAI_API_KEY", TERRA), ("ANTHROPIC_API_KEY", SONNET)):
+            with patch.object(external, "read_env", lambda name, key=key: "k" if name == key else ""):
+                self.assertEqual(await models.choices(OWNER_ID), [HOME, model])
 
     async def test_hidden_when_not_ready(self):
         for target, name, value in ((external, "read_env", lambda key: ""), (db, "pool", None), (external.EXTERNAL, "enabled", False)):
@@ -105,9 +116,10 @@ class Convert(unittest.TestCase):
         self.assertTrue(items[5]["output"][1]["image_url"].startswith("data:image/png;"))
 
     def test_cost(self):
-        self.assertAlmostEqual(external.real_cost(USAGE)[0], 0.8 + 0.01 + 0.5)
+        self.assertAlmostEqual(external.real_cost(TERRA_SPEC, 1_000_000, 200_000, 0, 100_000), 0.8 + 0.01 + 0.5)
+        self.assertAlmostEqual(external.real_cost(SONNET_SPEC, 1_000_000, 200_000, 100_000, 100_000), 1.4 + 0.02 + 0.25 + 1)
         picture = [{"role": "user", "content": "", "images": ["x" * 5_000_000]}]
-        self.assertLess(external.worst_cost(picture, []), 0.2)                # 이미지는 글자 수로 세지 않는다
+        self.assertLess(external.worst_cost(TERRA_SPEC, picture, []), 0.2)                # 이미지는 글자 수로 세지 않는다
 
 
 class AgentWithExternal(ExternalCase):
@@ -121,7 +133,7 @@ class AgentWithExternal(ExternalCase):
             hub.tools.append({"type": "function", "function": {"name": name, "description": "", "parameters": {}}})
         self.addCleanup(hub.clear)
 
-    async def ask(self, *replies, user=OWNER_ID, home="집 답", messages=None, **request):
+    async def ask(self, *replies, user=OWNER_ID, home="집 답", messages=None, model=TERRA, **request):
         """질문 하나를 끝까지 돌린다. replies 는 OpenAI 가 차례로 낼 응답이고, Ollama 는 늘 home 이라고 답한다."""
         self.sent, self.home = [], []
 
@@ -138,7 +150,7 @@ class AgentWithExternal(ExternalCase):
 
         real = httpx.AsyncClient
         with patch.object(agent.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(server))):
-            req = ChatRequest(messages=messages or [{"role": "user", "content": "질문"}], model=TERRA, session_id="s", **request)
+            req = ChatRequest(messages=messages or [{"role": "user", "content": "질문"}], model=model, session_id="s", **request)
             return [json.loads(line) async for line in agent.stream_agent(req, user)]
 
     @staticmethod
@@ -155,8 +167,8 @@ class AgentWithExternal(ExternalCase):
         self.assertFalse(self.home)
         self.assertAlmostEqual(self.spend.rows[0], 1.31)                      # 최대 요금이 실제 요금으로 바뀐다
         body = self.sent[0]
-        self.assertEqual((body["store"], body["reasoning"]["effort"]), (False, CONFIG.external.effort))
-        self.assertIn(CONFIG.external.prompt[0], body["instructions"])
+        self.assertEqual((body["store"], body["reasoning"]["effort"]), (False, TERRA_SPEC.effort))
+        self.assertIn(TERRA_SPEC.prompt[0], body["instructions"])
         self.assertNotIn("다른 대화의 비밀", json.dumps(body, ensure_ascii=False))
         self.assertEqual(db.save_turn.await_args.args[3]["timing"]["model"], TERRA)
 
@@ -212,6 +224,141 @@ class AgentWithExternal(ExternalCase):
 
     async def test_stopping_keeps_worst_cost(self):
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: sse(text("가"), text("나"), END))) as client:
-            async with aclosing(external.chat_stream(client, [{"role": "user", "content": "질문"}], [], False)) as chunks:
+            async with aclosing(external.chat_stream(client, TERRA, [{"role": "user", "content": "질문"}], [], False)) as chunks:
                 await anext(chunks)
         self.assertGreater(self.spend.rows[0], 0.08)
+
+
+# ── Claude ───────────────────────────────────────────────────
+def message(*blocks, stop="end_turn", usage=None):
+    """Claude 가 스트리밍으로 보내는 답 하나. stop=None 이면 끝을 알리지 않고 끊긴다."""
+    used = {"input_tokens": 100_000, "cache_read_input_tokens": 200_000, "cache_creation_input_tokens": 100_000, "output_tokens": 1}
+    events = [{"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": SONNET, "content": [],
+                                                    "stop_reason": None, "stop_sequence": None, "usage": used}}]
+    for n, block in enumerate(blocks):
+        empty, deltas = {
+            "text": lambda b: ({"text": ""}, [{"type": "text_delta", "text": b["text"]}]),
+            "thinking": lambda b: ({"thinking": "", "signature": ""}, [{"type": "thinking_delta", "thinking": b["thinking"]},
+                                                                       {"type": "signature_delta", "signature": "서명"}]),
+            "tool_use": lambda b: ({"id": b["id"], "name": b["name"], "input": {}},
+                                   [{"type": "input_json_delta", "partial_json": json.dumps(b["input"])}])}[block["type"]](block)
+        events.append({"type": "content_block_start", "index": n, "content_block": {"type": block["type"], **empty}})
+        events += [{"type": "content_block_delta", "index": n, "delta": d} for d in deltas]
+        events.append({"type": "content_block_stop", "index": n})
+    if stop:
+        events += [{"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 100_000}},
+                   {"type": "message_stop"}]
+    return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                           text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events))
+
+
+def says(words):
+    return {"type": "text", "text": words}
+
+
+def uses(tool, call_id="toolu_1", **args):
+    return {"type": "tool_use", "id": call_id, "name": tool, "input": args}
+
+
+class AgentWithClaude(AgentWithExternal):
+    """같은 시험을 Claude 로도 한다 (OpenAI 의 모양을 보는 시험은 아래에서 바꾼다)."""
+
+    async def ask(self, *replies, **request):
+        asked = []
+
+        def server(request):
+            asked.append(json.loads(request.content))
+            self.headers = request.headers
+            reply = replies[len(asked) - 1]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        def client():
+            return anthropic.AsyncAnthropic(api_key="test-key", max_retries=0,
+                                            http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(server)))
+
+        with patch.object(claude, "make_client", client):
+            events = await super().ask(model=SONNET, **request)
+        self.assertFalse(self.sent)                                           # OpenAI 로는 아무것도 가지 않는다
+        self.sent = asked
+        return events
+
+    async def test_answer_and_cost(self):
+        events = await self.ask(message({"type": "thinking", "thinking": "속생각"}, says("클로드 답")), think=False)
+        self.assertEqual(self.shown(events), "클로드 답")
+        self.assertFalse(any("thinking" in e for e in events))
+        self.assertAlmostEqual(self.spend.rows[0], 0.2 + 0.02 + 0.25 + 1)
+        body = self.sent[0]
+        self.assertEqual((body["model"], body["output_config"]["effort"]), (SONNET, SONNET_SPEC.effort))
+        self.assertIn(SONNET_SPEC.prompt[0], body["system"])
+        self.assertNotIn("다른 대화의 비밀", json.dumps(body, ensure_ascii=False))
+        self.assertIn(claude.BETAS[0], self.headers["anthropic-beta"])
+        self.assertEqual(db.save_turn.await_args.args[3]["timing"]["model"], SONNET)
+
+    async def test_thinking_is_shown_when_asked(self):
+        events = await self.ask(message({"type": "thinking", "thinking": "속생각"}, says("답")), think=True)
+        self.assertEqual("".join(e.get("thinking", "") for e in events), "속생각")
+        self.assertEqual((self.sent[0]["thinking"]["display"], self.sent[0]["output_config"]["effort"]), ("summarized", SONNET_SPEC.think_effort))
+
+    async def test_attachment_is_read_by_external(self):
+        question = {"role": "user", "content": f"요약\n\n{CONFIG.upload.attach_mark}\n- a.pdf", "images": ["iVBORw0KGgoAAAAN"]}
+        first = message({"type": "thinking", "thinking": "속생각"}, says("볼게요"), uses(READ, "t1", name="a.pdf"), uses(READ, "t2", name="b.pdf"),
+                        stop="tool_use")
+        events = await self.ask(first, message(says("클로드 답")), messages=[question])
+        self.assertTrue(self.shown(events).endswith("클로드 답"))
+        self.assertFalse(self.home)
+        asked, answer, results = self.sent[1]["messages"]
+        self.assertEqual([b["type"] for b in asked["content"]], ["image", "text"])
+        self.assertEqual([b["type"] for b in answer["content"]], ["thinking", "text", "tool_use", "tool_use"])
+        self.assertEqual(answer["content"][0], {"type": "thinking", "thinking": "속생각", "signature": "서명"})    # 받은 그대로 돌려준다
+        self.assertEqual([b["tool_use_id"] for b in results["content"]], ["t1", "t2"])                          # 결과는 메시지 하나에 모은다
+
+    async def test_other_conversations_stay_home(self):
+        events = await self.ask(message({"type": "thinking", "thinking": "속생각"}, uses(HISTORY, query="예전"), stop="tool_use"))
+        self.assertEqual((self.shown(events), len(self.sent)), ("집 답", 1))
+        self.assertNotIn("_blocks", json.dumps(self.home))
+        self.assertTrue(any("집 모델" in e.get("notice", "") for e in events))
+
+    async def test_home_answers_when_external_fails(self):
+        refused = httpx2.Response(429, json={"type": "error", "error": {"type": "rate_limit_error", "message": "x"}})
+        broken = httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                                 text='event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"x"}}\n\n')
+        for name, reply, cost in (("거절", refused, 0), ("연결 실패", httpx2.ConnectError("끊김"), None), ("시간 초과", httpx2.ReadTimeout("늦음"), None),
+                                  ("도중에 끊김", message(says("앞부분"), stop=None), None), ("도중에 오류", broken, None),
+                                  ("안전 정책", message(says("앞"), stop="refusal"), 1.47)):
+            with self.subTest(name):
+                self.spend.rows.clear()
+                events = await self.ask(reply)
+                self.assertEqual(self.shown(events), "집 답")
+                self.assertEqual(sum("notice" in e for e in events), 1)
+                if cost is None:
+                    self.assertGreater(self.spend.rows[0], 0.3)               # 모르면 최대 요금을 남긴다
+                else:
+                    self.assertAlmostEqual(self.spend.rows[0], cost)
+
+    async def test_cut_tool_call_is_not_run(self):
+        events = await self.ask(message(says("앞부분"), uses(READ, name="a.pd"), stop="max_tokens"))
+        self.assertFalse(any("tool_call" in e for e in events))
+        self.assertTrue(any("길이 상한(32,000" in e.get("notice", "") for e in events))
+
+    async def test_quick_check_waits_for_no_one(self):
+        with patch.object(CONFIG.agent, "quick_check", True), patch.object(agent, "quick_check", AsyncMock(return_value=[])) as check:
+            self.assertEqual(self.shown(await self.ask(message(says("답")))), "답")
+        self.assertEqual(check.await_args.args[1], HOME)
+
+    test_stopping_keeps_worst_cost = None
+
+
+class ConvertForClaude(unittest.TestCase):
+    def test_calls_made_by_the_app_are_paired(self):
+        """앱이 대신 부른 도구에는 id 가 없고, 그림만 다시 시킬 때는 요청 중 하나만 남긴다."""
+        blocks = [uses("a", "t1"), uses("b", "t2")]
+        for calls in ([{"function": {"name": "a", "arguments": {"글": 1}}}, {"function": {"name": "b", "arguments": "{}"}}],
+                      [{"id": "t1", "_blocks": blocks, "function": {"name": "a", "arguments": {"글": 1}}}]):
+            system, items = claude.to_messages([
+                {"role": "system", "content": "안내"}, {"role": "user", "content": "질문"}, {"role": "assistant", "content": "", "tool_calls": calls},
+                *[{"role": "tool", "content": "결과"} for _ in calls], {"role": "user", "content": "이어서"}])
+            self.assertEqual((system, [m["role"] for m in items]), ("안내", ["user", "assistant", "user"]))
+            self.assertEqual([b["id"] for b in items[1]["content"]], [b["tool_use_id"] for b in items[2]["content"][:-1]])
+            self.assertEqual((items[1]["content"][0]["input"], items[2]["content"][-1]["text"]), ({"글": 1}, "이어서"))

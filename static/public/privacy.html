@@ -29,7 +29,7 @@
 <h2>3. 저장 위치와 보관 기간</h2>
 <ul>
 <li>대화, 문서, 노트와 계정 정보는 운영자가 관리하는 컴퓨터에 저장됩니다.</li>
-<li>AI 답변도 같은 컴퓨터에서 만들며, 이용자의 대화를 외부 AI 회사로 보내지 않습니다. 운영자는 자신의 대화에 한해 외부 AI(OpenAI)를 골라 쓸 수 있으며, 다른 이용자에게는 이 기능이 없습니다. 운영자는 또 Google 계정으로 로그인하면 자신의 컴퓨터에 있는 파일을 화면에서 보고 AI의 도움으로 고칠 수 있습니다. 이때의 대화와 파일 내용은 데이터베이스에 저장하지 않으며, 고치기 전 파일의 사본은 그 컴퓨터에 남습니다. 외부 AI를 고르면 읽은 파일 내용과 코드 검사·시험 결과가 OpenAI로 전달됩니다. 이 기능으로 다른 이용자의 첨부 문서, 노트, 접속 기록은 열 수 없으며, 다른 이용자에게는 이 기능이 없습니다.</li>
+<li>AI 답변도 같은 컴퓨터에서 만들며, 이용자의 대화를 외부 AI 회사로 보내지 않습니다. 운영자는 자신의 대화에 한해 외부 AI(OpenAI 또는 Anthropic)를 골라 쓸 수 있으며, 다른 이용자에게는 이 기능이 없습니다. 운영자는 또 Google 계정으로 로그인하면 자신의 컴퓨터에 있는 파일을 화면에서 보고 AI의 도움으로 고칠 수 있습니다. 이때의 대화와 파일 내용은 데이터베이스에 저장하지 않으며, 고치기 전 파일의 사본은 그 컴퓨터에 남습니다. 외부 AI를 고르면 읽은 파일 내용과 코드 검사·시험 결과가 고른 AI의 회사(OpenAI 또는 Anthropic)로 전달됩니다. 이 기능으로 다른 이용자의 첨부 문서, 노트, 접속 기록은 열 수 없으며, 다른 이용자에게는 이 기능이 없습니다.</li>
 <li>접속 기록은 90일 동안 보관합니다.</li>
 <li>대화이력에서 대화를 삭제하면 그 대화의 질문과 답변, 공유 링크를 바로 지웁니다. 첨부한 문서와 노트는 함께 지워지지 않습니다.</li>
 <li>그 밖의 저장된 정보는 이용자가 삭제를 요청하거나 서비스가 끝날 때까지 보관하고, 그 뒤에는 복구할 수 없게 지웁니다. 법령이 보관을 요구하는 정보는 그 기간 동안 보관합니다.</li>
@@ -43,7 +43,7 @@
 <tr><td>Google</td><td>로그인할 때의 접속 정보</td><td>본인 확인</td></tr>
 <tr><td>웹 검색 사이트 (DuckDuckGo, Yahoo, Brave, Startpage, Mojeek, Wikipedia 등)</td><td>챗봇이 질문을 바탕으로 만든 검색어. 검색은 운영자의 컴퓨터에서 요청하며 이용자의 계정 정보나 IP 주소는 보내지 않습니다.</td><td>웹 검색</td></tr>
 <tr><td>읽어 달라고 한 웹 페이지와, 검색 결과 앞쪽에 나온 웹 페이지의 운영자</td><td>해당 페이지 주소 요청. 운영자의 컴퓨터에서 접속하며 이용자의 계정 정보나 IP 주소는 보내지 않습니다.</td><td>웹 페이지 읽기, 검색 결과의 본문 확인(검색하면 자동으로 접속)</td></tr>
-<tr><td>OpenAI (운영자 본인의 대화만)</td><td>운영자가 외부 AI 모델을 골랐을 때 운영자 자신의 질문과 그 대화의 내용, 그 대화에서 쓴 운영자의 첨부 파일과 노트. 다른 이용자의 정보는 보내지 않습니다.</td><td>운영자의 질문에 대한 답변 생성</td></tr>
+<tr><td>OpenAI, Anthropic (운영자 본인의 대화만)</td><td>운영자가 그 회사의 외부 AI 모델을 골랐을 때 운영자 자신의 질문과 그 대화의 내용, 그 대화에서 쓴 운영자의 첨부 파일과 노트. 다른 이용자의 정보는 보내지 않습니다.</td><td>운영자의 질문에 대한 답변 생성</td></tr>
 <tr><td>jsDelivr</td><td>접속 IP 주소, 브라우저 정보</td><td>화면 표시용 프로그램과 글꼴 내려받기</td></tr>
 </table>
 <p>웹 검색과 웹 페이지 읽기는 채팅 화면의 "웹 검색" 스위치로 끌 수 있습니다. 법령에 따른 요구가 있는 경우를 빼고는 이 밖의 제3자에게 정보를 제공하지 않습니다.</p>
@@ -105,7 +105,7 @@
 <p>Our use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 
 <h2>3. Storage and retention</h2>
-<p>Conversations, documents, notes and account information are stored on a computer managed by the operator. AI answers are generated on the same computer, and users' conversations are not sent to outside AI companies. The operator can choose an outside AI model (OpenAI) for the operator's own conversations only; this option is not available to other users. Access logs are kept for 90 days. When you delete a conversation in the history menu, its questions, answers and share link are deleted immediately; uploaded documents and notes are not deleted with it. Other data is kept until you request deletion or the Service ends, unless the law requires longer retention. When signed in with Google, the operator can also view files on their own computer from the chat screen and edit them with the help of AI. These exchanges and file contents are not saved to the database; copies of files as they were before an edit stay on that computer. If the operator selects an outside model, the contents of files it reads and the results of code checks and tests are sent to OpenAI. This feature cannot open other users' documents, notes or access logs, and other users do not have it.</p>
+<p>Conversations, documents, notes and account information are stored on a computer managed by the operator. AI answers are generated on the same computer, and users' conversations are not sent to outside AI companies. The operator can choose an outside AI model (OpenAI or Anthropic) for the operator's own conversations only; this option is not available to other users. Access logs are kept for 90 days. When you delete a conversation in the history menu, its questions, answers and share link are deleted immediately; uploaded documents and notes are not deleted with it. Other data is kept until you request deletion or the Service ends, unless the law requires longer retention. When signed in with Google, the operator can also view files on their own computer from the chat screen and edit them with the help of AI. These exchanges and file contents are not saved to the database; copies of files as they were before an edit stay on that computer. If the operator selects an outside model, the contents of files it reads and the results of code checks and tests are sent to the company that provides it (OpenAI or Anthropic). This feature cannot open other users' documents, notes or access logs, and other users do not have it.</p>
 
 <h2>4. External services</h2>
 <ul>
@@ -113,7 +113,7 @@
 <li><b>Google:</b> receives connection information when you sign in.</li>
 <li><b>Web search sites (DuckDuckGo, Yahoo, Brave, Startpage, Mojeek, Wikipedia and others):</b> receive search terms the chatbot creates from your question, sent from the operator's computer without your account information or IP address. You can turn web search off in the chat screen.</li>
 <li><b>Operators of web pages you ask the chatbot to read, and of pages near the top of web search results (opened automatically when the chatbot searches):</b> receive a request for that page, sent from the operator's computer without your account information or IP address. Turning web search off also turns this off.</li>
-<li><b>OpenAI (the operator's own conversations only):</b> receives the operator's questions, the content of that conversation, and the operator's own attachments and notes used in it when the operator selects an outside AI model. No other user's information is sent.</li>
+<li><b>OpenAI and Anthropic (the operator's own conversations only):</b> each receives the operator's questions, the content of that conversation, and the operator's own attachments and notes used in it when the operator selects that company's AI model. No other user's information is sent.</li>
 <li><b>jsDelivr:</b> receives your IP address and browser information when a page loads display libraries or fonts.</li>
 </ul>
 <p>These services may process data outside your country. Other than this, we disclose information only when required by law.</p>

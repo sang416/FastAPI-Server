@@ -2,7 +2,7 @@
    모델 고르기 : 메뉴의 "모델"
    ---------------------------------------------------------------------
    GET /api/models → { models: [이름], external }  (맨 앞이 기본 모델 = config.json 의 ollama.model)
-     external = 외부 모델의 { model, label, spent, limit }. 소유자가 아니거나 쓸 수 없으면 null 이고, models 에도 없다
+     external = { models: [{ model, label, company }], spent, limit } : 외부 모델들과 이번 달에 쓴 금액. 소유자가 아니거나 쓸 수 없으면 null 이고, models 에도 없다
    고른 모델은 다음 질문부터 쓴다 (chatRequestBody 가 모델 이름을 함께 보낸다).
    스위치처럼 기억하지 않고, 페이지를 열 때마다 기본 모델로 시작한다.
    ===================================================================== */
@@ -15,11 +15,12 @@ function chooseModel(name) {
 }
 
 /** 외부 모델 아래의 안내 : 무엇이 밖으로 나가는지와 이번 달에 쓴 금액. */
-function externalNote({ label, spent, limit }) {
+function externalNote({ models, spent, limit }) {
   const note = document.createElement("p");
   note.className = "model-note";
   const used = spent === null ? "확인할 수 없음" : `$${spent.toFixed(2)}`;
-  note.append(`${label}를 고르면 이 대화의 앞 내용과 첨부, 노트까지 OpenAI로 보냅니다.`,
+  const companies = [...new Set(models.map((m) => m.company))].join(" 또는 ");
+  note.append(`외부 모델을 고르면 이 대화의 앞 내용과 첨부, 노트까지 그 모델의 회사(${companies})로 보냅니다.`,
               document.createElement("br"), `이번 달 사용: ${used} / $${limit}`);
   return note;
 }
@@ -33,7 +34,7 @@ function setModelOptions(names, external = null) {
     radio.name = "model";
     radio.checked = name === chosenModel;
     radio.addEventListener("change", () => chooseModel(name));
-    label.append(radio, name === external?.model ? `${name} (외부)` : name);
+    label.append(radio, external?.models.some((m) => m.model === name) ? `${name} (외부)` : name);
     return label;
   }));
   if (external) modelList.append(externalNote(external));
