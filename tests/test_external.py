@@ -79,7 +79,7 @@ class WhoCanUse(ExternalCase):
         mine, theirs = await agent_main.model_list(OWNER), await agent_main.model_list(GUEST)
         self.assertEqual(mine, {"models": [HOME, TERRA, SONNET], "external": {
             "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI"},
-                       {"model": SONNET, "label": "Claude Sonnet 5.5", "company": "Anthropic"}], "spent": 1.5, "limit": 10}})
+                       {"model": SONNET, "label": "Claude Sonnet 5.6", "company": "Anthropic"}], "spent": 1.5, "limit": 10}})
         self.assertEqual(theirs, {"models": [HOME], "external": None})
 
     async def test_guest_request_is_refused(self):

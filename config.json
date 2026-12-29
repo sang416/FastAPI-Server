@@ -72,8 +72,8 @@
       },
       {
         "provider": "anthropic",
-        "model": "claude-sonnet-5-5",
-        "label": "Claude Sonnet 5.5",
+        "model": "claude-sonnet-5-6",
+        "label": "Claude Sonnet 5.6",
         "usd_input": 2.0,
         "usd_cached": 0.1,
         "usd_cache_write": 2.5,
