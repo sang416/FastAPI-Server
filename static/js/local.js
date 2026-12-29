@@ -42,9 +42,9 @@ function element(tag, className, text) {
   return el;
 }
 
-/* /file 로 보는 코드의 색 : VS Code 의 Dark+.
+/* /file 화면과 /remote 의 수정 상자 색 : VS Code 의 Dark+. 바탕은 언제나 어둡고, 아래 종류의 파일은 글자에도 색을 입힌다.
    색칠 도구 Shiki 는 VS Code 와 같은 문법 파일을 쓴다. 코드 파일을 처음 열 때만 받는다. */
-const CODE_LANGS = { py: "python", html: "html", css: "css", js: "javascript" };      // 확장자 → Shiki 의 언어 이름
+const CODE_LANGS = { py: "python", html: "html", css: "css", js: "javascript", json: "json", md: "markdown" };      // 확장자 → Shiki 의 언어 이름
 const SHIKI = "https://cdn.jsdelivr.net/npm/@shikijs";
 let painter = null;
 
@@ -65,22 +65,34 @@ function loadPainter() {
   return painter;
 }
 
-/** pre 의 글에 색을 입힌다. before 는 보여 주는 부분 앞의 줄들 : 여러 줄 글 · 주석의 중간부터 봐도 색이 맞는다. */
+/** 파일 이름에 맞는 Shiki 의 언어 이름. 색을 입히지 않는 종류면 undefined. */
+function codeLang(path) {
+  return CODE_LANGS[path.match(/\.(\w+)$/)?.[1].toLowerCase()];
+}
+
+/** 글을 줄마다 색 조각의 목록으로 나눈다. before 는 text 앞의 줄들 : 여러 줄 글 · 주석의 중간부터 봐도 색이 맞는다. */
+async function codeTokens(text, lang, before) {
+  const shiki = await loadPainter();
+  return shiki.codeToTokensBase(text, { lang, theme: "dark-plus", grammarContextCode: before || undefined,
+                                        tokenizeMaxLineLength: 5000 });       // 아주 긴 줄은 색 없이
+}
+
+/** 한 줄의 색 조각을 화면에 넣을 span 들로 바꾼다. */
+function tokenSpans(line) {
+  return line.map((token) => {
+    const span = element("span", "", token.content);      // textContent : 파일 내용은 HTML 로 해석하지 않는다
+    span.style.color = token.color;
+    if (token.fontStyle & 1) span.style.fontStyle = "italic";      // Shiki 의 표시 : 1 기울임, 2 굵게 (마크다운의 제목 등)
+    if (token.fontStyle & 2) span.style.fontWeight = "bold";
+    return span;
+  });
+}
+
+/** pre 의 글에 색을 입힌다. */
 async function paintCode(pre, text, before, lang) {
   try {
-    const shiki = await loadPainter();
-    const lines = shiki.codeToTokensBase(text, { lang, theme: "dark-plus", grammarContextCode: before || undefined,
-                                                 tokenizeMaxLineLength: 5000 });       // 아주 긴 줄은 색 없이
-    const colored = document.createDocumentFragment();
-    lines.forEach((line, i) => {
-      if (i) colored.append("\n");
-      for (const token of line) {
-        const span = element("span", "", token.content);      // textContent : 파일 내용은 HTML 로 해석하지 않는다
-        span.style.color = token.color;
-        colored.appendChild(span);
-      }
-    });
-    pre.replaceChildren(colored);
+    const lines = await codeTokens(text, lang, before);
+    pre.replaceChildren(...lines.flatMap((line, i) => (i ? ["\n", ...tokenSpans(line)] : tokenSpans(line))));
   } catch (e) {
     console.warn("코드에 색을 입히지 못했습니다.", e);        // 색 없이 글은 그대로 보인다
   }
@@ -91,13 +103,10 @@ async function showFile(path) {
   const bubble = addLocalNote("");
   try {
     const data = await postJson("/api/local/file", { path });
-    const code = element("pre", "local-code", data.text);
+    const code = element("pre", "local-code dark", data.text);
     bubble.append(element("div", "local-title", data.title), code);
-    const lang = CODE_LANGS[data.title.match(/\.(py|html|css|js)$/i)?.[1].toLowerCase()];
-    if (lang) {
-      code.classList.add("dark");
-      paintCode(code, data.text, data.before, lang);
-    }
+    const lang = codeLang(data.title);
+    if (lang) paintCode(code, data.text, data.before, lang);
     if (data.note) bubble.appendChild(element("div", "meta", data.note));
     bubble.appendChild(makeCopyButton(data.text));
   } catch (e) {
@@ -174,16 +183,49 @@ async function askRemote(text) {
   }
 }
 
+/** 바뀌는 줄을 보여 주는 상자 : 지우는 줄은 빨강, 넣는 줄은 초록 바탕 (VS Code 의 비교 화면). */
+function diffBox(change) {
+  const box = element("pre", "local-code dark");
+  const list = box.appendChild(element("div", "diff"));
+  const rows = [];                                    // 코드 줄 : 몇 번째 줄인지 알아야 색을 찾는다
+  let oldLine = 0, newLine = 0;
+  change.diff.split("\n").forEach((line, i) => {
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (i < 2 || hunk) {                              // 맨 앞의 파일 이름 두 줄 · 줄 번호
+      if (hunk) [oldLine, newLine] = [Number(hunk[1]), Number(hunk[2])];
+      list.appendChild(element("div", "head", line));
+      return;
+    }
+    const mark = line[0], text = line.slice(1);
+    const row = list.appendChild(element("div", mark === "+" ? "add" : mark === "-" ? "del" : "", mark));
+    const code = row.appendChild(element("span", "", text));
+    rows.push({ code, text, old: mark === "-", at: (mark === "-" ? oldLine : newLine) - 1 });
+    if (mark !== "+") oldLine++;
+    if (mark !== "-") newLine++;
+  });
+  const lang = codeLang(change.path);
+  if (lang && (change.before || change.after)) paintDiff(rows, change, lang);
+  return box;
+}
+
+/** 고치기 전과 후의 파일 전체에 색을 정한 뒤, 상자에 보이는 줄만 칠한다. */
+async function paintDiff(rows, change, lang) {
+  try {
+    const [before, after] = await Promise.all([codeTokens(change.before, lang), codeTokens(change.after, lang)]);
+    for (const { code, text, old, at } of rows) {
+      const line = (old ? before : after)[at];
+      if (line?.map((token) => token.content).join("") === text) code.replaceChildren(...tokenSpans(line));      // 줄이 어긋나면 색 없이
+    }
+  } catch (e) {
+    console.warn("코드에 색을 입히지 못했습니다.", e);
+  }
+}
+
 /** 모델이 준비한 수정 : 바뀌는 줄을 보여 주고 '적용' · '취소'(적용한 뒤에는 '되돌리기'). */
 function showProposal(bubble, change, session) {
   const card = element("div", "proposal");
   card.appendChild(element("div", "local-title", (change.new ? "새 파일 · " : "수정 · ") + change.path));
   if (change.live) card.appendChild(element("div", "proposal-warn", "챗봇 자신의 파일입니다. 적용하면 서비스에 바로 반영됩니다."));
-  const diff = element("pre", "local-code");
-  for (const line of change.diff.split("\n")) {
-    const kind = line.startsWith("+++") || line.startsWith("---") ? "" : line[0] === "+" ? "add" : line[0] === "-" ? "del" : "";
-    diff.appendChild(element("span", kind, line + "\n"));
-  }
   const apply = element("button", "", "적용");
   const other = element("button", "", "취소");
   const status = element("div", "meta", "아직 저장하지 않았습니다.");
@@ -214,7 +256,7 @@ function showProposal(bubble, change, session) {
 
   const buttons = element("div", "proposal-buttons");
   buttons.append(apply, other);
-  card.append(diff, buttons, status);
+  card.append(diffBox(change), buttons, status);
   bubble.appendChild(card);
   scrollDown();
 }

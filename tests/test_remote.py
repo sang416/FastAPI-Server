@@ -178,6 +178,18 @@ class Checks(Folder):
             self.assertIn("'적용' 전", work.call("run_checks", {})[0])
 
 
+class Shown(Folder):
+    def test_whole_text_for_coloring(self):
+        """화면이 색을 맞게 입히도록 파일 전체도 보내되, 긴 파일이면 비운다."""
+        path = self.root / "app" / "a.py"
+        shown = local_files.Change(path, "x = 1\n", "x = 7\n").public()
+        self.assertEqual((shown["before"], shown["after"], shown["new"]), ("x = 1\n", "x = 7\n", False))
+        self.assertEqual(local_files.Change(path, None, "x = 7\n").public()["before"], "")
+        long = local_files.Change(path, "x = 1\n", "#" * local_files.PAINT_CHARS).public()
+        self.assertEqual((long["before"], long["after"]), ("", ""))
+        self.assertIn("-x = 1", long["diff"])
+
+
 class Loop(Folder, unittest.IsolatedAsyncioTestCase):
     async def test_edit_becomes_proposal(self):
         replies = [[{"message": {"tool_calls": [{"function": {"name": "edit_file", "arguments":

@@ -420,8 +420,10 @@ textarea:focus { outline: 2px solid var(--primary-light); border-color: transpar
                border: 1px solid var(--border-strong); border-radius: 8px; background: #fbfbfe; }
 .local-code.dark { background: #1e1e1e; color: #d4d4d4; border-color: #2b2b2b; color-scheme: dark;   /* VS Code Dark+ */
                    font-family: Menlo, Monaco, Consolas, monospace; }
-.local-code .add { background: #e3f6e5; color: #14532d; }
-.local-code .del { background: #fdeaea; color: #7f1d1d; }
+.local-code .diff { width: max-content; min-width: 100%; }              /* 옆으로 밀어도 줄의 바탕색이 끊기지 않게 */
+.local-code .head { color: #858585; }
+.local-code .add  { background: rgba(155, 185, 85, .2); }
+.local-code .del  { background: rgba(255, 0, 0, .2); }
 .bubble:has(.local-code) { width: 100%; min-width: 0; }
 .proposal         { margin-top: 10px; }
 .proposal-warn    { font-size: 12px; color: #b45309; margin-bottom: 4px; }

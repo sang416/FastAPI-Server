@@ -29,6 +29,7 @@ READ_CHARS = 12000                 # 모델이 한 번에 읽는 글자 수
 LIST_MAX = 300                     # 폴더 목록에 보이는 항목 수
 FOUND_MAX = 40                     # 찾기 결과 수
 SCAN_MAX = 30000                   # 찾을 때 훑는 파일 수
+PAINT_CHARS = 200_000              # 수정한 파일이 이보다 길면 화면에서 글자색 없이 보여 준다
 CHANGES_MAX = 50                   # 적용 · 되돌리기를 기다리는 수정의 수
 BACKUP_DIR = BASE_DIR / "backups"  # 고치기 전의 파일
 CHECK_TIMEOUT = 180                # 검사 · 시험 하나에 기다리는 초
@@ -261,9 +262,13 @@ class Change:
     backup: str = ""
 
     def public(self) -> dict:
-        """화면에 보낼 모양."""
+        """화면에 보낼 모양. before · after 는 파일 전체 : 화면이 색을 맞게 입히는 데 쓴다 (길면 비운다)."""
+        old, new = self.old or "", self.new
+        if len(old) + len(new) > PAINT_CHARS:
+            old = new = ""
         return {"id": self.id, "path": show(self.path), "new": self.old is None,
-                "diff": diff_text(show(self.path), self.old, self.new), "live": self.path.is_relative_to(BASE_DIR)}
+                "diff": diff_text(show(self.path), self.old, self.new), "live": self.path.is_relative_to(BASE_DIR),
+                "before": old, "after": new}
 
 
 class Changes:
