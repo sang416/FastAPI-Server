@@ -37,6 +37,7 @@
   POST /api/upload     문서 첨부 → {name, original, size}
   GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG · JPG) 내려받기
   /api/voice/...       음성으로 묻고 듣기 (chatbot/voice.py)
+  /api/local/...       '/file' · '/remote-control' (chatbot/remote.py). Google 로그인한 소유자만
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
@@ -98,7 +99,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from chatbot import auth, external, google_login, models
+from chatbot import auth, external, google_login, models, remote
 from chatbot.access_log import AccessLog, close_log, open_log
 from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
@@ -162,6 +163,7 @@ app.include_router(auth.router)                      # /login · /logout
 app.include_router(google_login.router)              # /auth/google/...
 app.include_router(history_router)                   # /api/history · /share/...
 app.include_router(voice_router)                     # /api/voice/...
+app.include_router(remote.router)                    # /api/local/... (소유자의 파일)
 app.include_router(public_router)                    # /privacy · /terms · /logo.png · /robots.txt
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style.css · js/
 
@@ -203,6 +205,7 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
             "user": {"email": user.email, "name": user.name, "is_owner": user.is_owner},
             "switches": hub.screen_switches(),
             "voice": screen_options(user),              # 음성을 쓸 수 없으면 None (chatbot/voice.py)
+            "local": remote.allowed(user),              # /file · /remote-control 을 쓸 수 있는지 (chatbot/remote.py)
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 

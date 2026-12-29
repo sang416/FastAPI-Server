@@ -1,3 +1,9 @@
+// 원격 제어(local.js)의 답변에 쓰는 정화 규칙 : 글 모양만 남긴다. 파일 속에 숨긴 지시에 속은 모델이
+// 이미지 · 스타일 · 링크의 주소에 파일 내용을 실어 밖으로 보내지 못하게 한다 (이미지는 그리는 순간 주소를 부른다)
+const TEXT_ONLY = { ALLOWED_TAGS: ["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "code",
+                                   "strong", "em", "del", "table", "thead", "tbody", "tr", "th", "td"],
+                    ALLOWED_ATTR: ["start", "align"], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false };
+
 /* =====================================================================
    마크다운 + LaTeX 수식 → 안전한 HTML
    ---------------------------------------------------------------------
@@ -5,7 +11,7 @@
    ① 코드 블록 → ② 수식을 자리표시자로 빼 두고, 마크다운 변환 후 되돌린다.
    ===================================================================== */
 /** links : 서버가 답변 도중에 알려 준 출처 { 번호: 주소 }. 답변 끝의 출처 목록이 오면 그것을 쓴다. */
-function renderMarkdown(src, links = {}) {
+function renderMarkdown(src, links = {}, safe = false) {
   const codes = [], maths = [];
 
   // ① 코드(```...``` / `...`) 안의 $ 는 수식이 아니므로 먼저 보호
@@ -18,6 +24,7 @@ function renderMarkdown(src, links = {}) {
   text = text.replace(
     /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g,
     (m, d1, d2, i1, i2) => {
+      if (safe) return m;                           // TEXT_ONLY 는 수식의 태그를 지워 글이 겹쳐 보인다 → 원문 그대로
       const display = d1 !== undefined || d2 !== undefined;
       // % 는 LaTeX 에서 '줄 끝까지 무시' 라는 뜻이라 \text{(95.1%)} 의 )} 까지 사라져 수식이 깨진다 → \%  (chatbot/latex.py 와 같은 규칙)
       const tex = (d1 ?? d2 ?? i1 ?? i2).replace(/(?<!\\)((?:\\\\)*)%/g, "$1\\%");
@@ -50,7 +57,7 @@ function renderMarkdown(src, links = {}) {
   html = html.replace(/<p>\s*MATHPH(\d+)X\s*<\/p>|MATHPH(\d+)X/g,
                       (_, a, b) => maths[a ?? b]);
   if (sources.size) html = linkCitations(html, sources);
-  return DOMPurify.sanitize(html);
+  return DOMPurify.sanitize(html, safe ? TEXT_ONLY : undefined);
 }
 
 /** 출처 목록에서 번호 → 주소를 찾는다.  '- [1] [제목](https://…)' · '[1] 제목 (https://…)' · '[1] https://…' */

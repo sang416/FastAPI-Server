@@ -9,6 +9,8 @@ downloads/
 .vscode/
 .gitignore.swp
 logs/
+# 원격 제어로 고치기 전의 파일 (chatbot/local_files.py)
+backups/
 evals/results/
 # 목소리와 그 글 (chatbot/voice.py)
 *.wav

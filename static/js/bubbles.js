@@ -133,7 +133,7 @@ function createStepItem(ol, n, thought, thinkEl) {
   if (thought.trim()) {
     const t = document.createElement("div");
     t.className = "thought md";
-    t.innerHTML = renderMarkdown(thought.trim());
+    t.innerHTML = renderMarkdown(thought.trim(), {}, Boolean(ol.closest("[data-safe]")));
     li.appendChild(t);
   }
   ol.appendChild(li);

@@ -279,6 +279,13 @@ class PromptsConfig(_Strict):
     quick_retry: str = ""
 
 
+class LocalConfig(_Strict):
+    enabled: bool = False
+    root: str = "~/python"                        # /file · /remote-control 로 볼 수 있는 폴더 (이 아래만)
+    max_steps: int = Field(20, gt=0)              # 원격 제어 질문 하나에서 모델 호출 최대 횟수
+    prompt: list[str] = []                        # 원격 제어 때의 시스템 프롬프트. {folder} = 작업 폴더
+
+
 class AppConfig(_Strict):
     ollama: OllamaConfig
     external: ExternalConfig = ExternalConfig()
@@ -287,6 +294,7 @@ class AppConfig(_Strict):
     database: DatabaseConfig
     tools: ToolsConfig
     voice: VoiceConfig = VoiceConfig()
+    local: LocalConfig = LocalConfig()
     prompts: PromptsConfig
 
 

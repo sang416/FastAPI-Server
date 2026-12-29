@@ -411,3 +411,25 @@ textarea:focus { outline: 2px solid var(--primary-light); border-color: transpar
 .shared .logo  { color: var(--ink); }
 .shared .foot  { padding: 12px 0 20px; font-size: 12px; text-align: center; color: var(--text-muted); }
 .shared .assistant .bubble { contain: paint; overflow-x: auto; }   /* 답변 속 HTML 이 말풍선 밖을 덮지 못하게. 넓은 표는 옆으로 민다 */
+
+/* ===== 내 컴퓨터의 파일 (js/local.js) : /file · /remote-control ===== */
+.local-title { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; word-break: break-all; }
+.local-code  { margin: 0; max-height: 55vh; overflow: auto; padding: 10px; font-size: 12px; line-height: 1.5; white-space: pre;
+               border: 1px solid var(--border-strong); border-radius: 8px; background: #fbfbfe; }
+.local-code.dark { background: #1e1e1e; color: #d4d4d4; border-color: #2b2b2b; color-scheme: dark;   /* VS Code Dark+ */
+                   font-family: Menlo, Monaco, Consolas, monospace; }
+.local-code .add { background: #e3f6e5; color: #14532d; }
+.local-code .del { background: #fdeaea; color: #7f1d1d; }
+.bubble:has(.local-code) { width: 100%; min-width: 0; }
+.proposal         { margin-top: 10px; }
+.proposal-warn    { font-size: 12px; color: #b45309; margin-bottom: 4px; }
+.proposal-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.proposal-buttons button { padding: 7px 18px; font: inherit; font-size: 14px; font-weight: 600; border-radius: 10px; cursor: pointer;
+                           border: 1px solid var(--border-strong); background: #fff; color: var(--text-strong); }
+.proposal-buttons button:first-child { border: 0; background: var(--primary-grad); color: #fff; }
+.proposal-buttons button[hidden] { display: none; }
+#remoteBanner { align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: #b45309; }
+#remoteBanner[hidden] { display: none; }
+#remoteBanner span   { min-width: 0; word-break: break-all; }
+#remoteBanner button { flex: none; padding: 4px 10px; font-size: 12px; border: 1px solid var(--border-strong); border-radius: 8px;
+                       background: #fff; color: var(--text-strong); cursor: pointer; }

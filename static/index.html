@@ -102,6 +102,8 @@
   <form id="form">
     <!-- 첨부한 이미지 썸네일 · 문서 칩 (비어 있으면 CSS 로 숨김) -->
     <div class="wrap" id="previews"></div>
+    <!-- 원격 제어(/remote-control) 중일 때만 js/local.js 가 보여 준다 -->
+    <div class="wrap" id="remoteBanner" hidden><span></span><button type="button">끝내기</button></div>
 
     <div class="wrap">
       <button id="attach" type="button" title="이미지 · 문서 첨부">+</button>
@@ -141,6 +143,7 @@
   <script src="/static/js/history.js?v=__VERSION__"></script>
   <script src="/static/js/history_menu.js?v=__VERSION__"></script>
   <script src="/static/js/voice.js?v=__VERSION__"></script>
+  <script src="/static/js/local.js?v=__VERSION__"></script>
   <script src="/static/js/app.js?v=__VERSION__"></script>
   <script src="/static/js/thermal.js?v=__VERSION__"></script>
 </body>

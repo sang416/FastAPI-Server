@@ -22,7 +22,7 @@ function markdownPainter(el, links) {
   function paint() {
     timer = null;
     const t0 = performance.now();
-    el.innerHTML = renderMarkdown(text, links);  // 마크다운 + 수식 렌더링
+    el.innerHTML = renderMarkdown(text, links, Boolean(el.closest("[data-safe]")));  // 마크다운 + 수식 렌더링
     cost = performance.now() - t0;
     scrollDown();
   }
