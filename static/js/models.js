@@ -2,7 +2,7 @@
    모델 고르기 : 메뉴의 "모델"
    ---------------------------------------------------------------------
    GET /api/models → { models: [이름], external }  (맨 앞이 기본 모델 = config.json 의 ollama.model)
-     external = { models: [{ model, label, company, limit, spent, left }] } : 외부 모델들과 그 회사의 한 달 한도, 이번 달에 쓴 금액, 남은 금액. 소유자가 아니거나 쓸 수 없으면 null 이고, models 에도 없다
+     external = { models: [{ model, label, company, spent, left }] } : 외부 모델들과 그 회사에 이번 달에 쓴 금액, 계정에 남은 금액. 소유자가 아니거나 쓸 수 없으면 null 이고, models 에도 없다
    고른 모델은 다음 질문부터 쓴다 (chatRequestBody 가 모델 이름을 함께 보낸다).
    스위치처럼 기억하지 않고, 페이지를 열 때마다 기본 모델로 시작한다.
    ===================================================================== */
@@ -25,10 +25,10 @@ function externalNote({ models }) {
   credits.append("이번 달 사용 크레딧 / 남은 크레딧", ...models.map(({ label, spent, left }) => {
     const row = document.createElement("span");
     const value = document.createElement("b");
-    value.textContent = spent === null ? "확인할 수 없음" : `$${spent.toFixed(2)} / $${left.toFixed(2)}`;
+    value.textContent = spent === null ? "확인할 수 없음" : `$${spent.toFixed(2)} / ${left === null ? "모름" : `$${left.toFixed(2)}`}`;
     row.append(label, value);
     return row;
-  }), `남은 크레딧은 회사마다 정한 한 달 한도(${[...new Set(models.map((m) => `${m.company} $${m.limit}`))].join(", ")})에서 남은 금액입니다.`);
+  }), "남은 크레딧은 마지막으로 확인한 회사 계정의 잔액에서 이 챗봇이 쓴 금액을 뺀 것입니다.");
   return [note, credits];
 }
 

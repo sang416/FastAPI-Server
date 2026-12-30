@@ -3,6 +3,7 @@
 import json
 import unittest
 from contextlib import aclosing
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -23,6 +24,8 @@ from config import CONFIG, OWNER_ID
 HOME, (TERRA, SONNET) = CONFIG.ollama.model, [m.model for m in CONFIG.external.models]
 TERRA_SPEC, SONNET_SPEC = CONFIG.external.models
 READ, HISTORY = "docs__read_document", external.HISTORY_TOOL
+ENV = {"OPENAI_BALANCE": "8 2026-01-31 19:00", "ANTHROPIC_BALANCE": "20 2026-01-31 19:00"}      # 잔액과 그것을 본 시각
+SEEN = datetime(2026, 1, 31, 19).astimezone()
 OWNER, GUEST = User(OWNER_ID, "", "주인"), User("g-1", "", "손님")
 USAGE = {"input_tokens": 1_000_000, "input_tokens_details": {"cached_tokens": 200_000}, "output_tokens": 100_000}
 
@@ -65,9 +68,9 @@ class ExternalCase(unittest.IsolatedAsyncioTestCase):
         self.spend = FakeSpend()
         pool = SimpleNamespace(fetch=AsyncMock(return_value=[]))
         for target, name, value in (
-                (external, "read_env", lambda key: "test-key"), (db, "pool", pool), (db, "save_turn", AsyncMock(return_value=True)),
+                (external, "read_env", lambda key: ENV.get(key, "test-key")), (db, "pool", pool), (db, "save_turn", AsyncMock(return_value=True)),
                 (db, "reserve_spend", self.spend.reserve_spend), (db, "settle_spend", self.spend.settle_spend),
-                (db, "month_spends", AsyncMock(return_value={TERRA: 1.5, SONNET: 0.25, "claude-sonnet-5-5": 0.5})), (db, "load_memory", AsyncMock(return_value="다른 대화의 비밀")),
+                (db, "spends_since", AsyncMock(return_value=(0.5, 1.5))), (db, "load_memory", AsyncMock(return_value="다른 대화의 비밀")),
                 (models, "installed", AsyncMock(return_value={HOME: None})), (models, "context", AsyncMock(return_value=CONFIG.ollama.num_ctx)),
                 (agent.ollama, "default_model_ready", AsyncMock(return_value=True)), (CONFIG.agent, "quick_check", False), (external, "log", lambda _: None), (agent, "log", lambda _: None)):
             patcher = patch.object(target, name, value)
@@ -79,17 +82,23 @@ class WhoCanUse(ExternalCase):
     async def test_only_owner_sees_it(self):
         mine, theirs = await agent_main.model_list(OWNER), await agent_main.model_list(GUEST)
         self.assertEqual(mine, {"models": [HOME, TERRA, SONNET], "external": {
-            "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI", "limit": 10, "spent": 1.5, "left": 8.5},
-                       {"model": SONNET, "label": "Claude Sonnet 5.6", "company": "Anthropic", "limit": 10,
-                        "spent": 0.75, "left": 9.25}]}})                      # 이달에 바꾼 예전 모델의 것도 넣는다
+            "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI", "spent": 0.5, "left": 6.5},
+                       {"model": SONNET, "label": "Claude Sonnet 5.6", "company": "Anthropic", "spent": 0.5, "left": 18.5}]}})
+        self.assertEqual([c.args for c in db.spends_since.await_args_list], [(TERRA, SEEN), (SONNET, SEEN)])
         self.assertEqual(theirs, {"models": [HOME], "external": None})
 
     async def test_spending_unknown_or_over(self):
-        for spends, spent, left in ((None, None, None), ({}, 0, 10), ({TERRA: 11.0}, 11, 0)):
-            with patch.object(db, "month_spends", AsyncMock(return_value=spends)):
+        for spends, spent, left in ((None, None, None), ((0, 0), 0, 8), ((1, 11), 1, 0)):
+            with patch.object(db, "spends_since", AsyncMock(return_value=spends)):
                 info = await external.menu_info(OWNER_ID)
                 self.assertEqual((info["models"][0]["spent"], info["models"][0]["left"]), (spent, left))
-                self.assertEqual(info["models"][1]["left"], None if spends is None else 10)      # 다른 회사의 한도는 그대로
+
+    async def test_balance_missing_or_wrong(self):
+        for written in ("", "8", "팔 2026-01-31", "8 어제"):
+            with self.subTest(written), patch.dict(ENV, OPENAI_BALANCE=written):
+                info = await external.menu_info(OWNER_ID)
+                self.assertEqual((info["models"][0]["spent"], info["models"][0]["left"]), (0.5, None))      # 쓴 금액은 그대로 보인다
+                self.assertEqual(info["models"][1]["left"], 18.5)
 
     async def test_guest_request_is_refused(self):
         for model in (TERRA, SONNET):

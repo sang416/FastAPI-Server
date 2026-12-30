@@ -27,7 +27,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
 - **거짓말 검사**: 답변 점검을 켜지 않아도 답변마다 모델이 1초쯤 짧게 확인합니다. 도구 없이 날씨나 시세 같은 최신 정보를 단정했거나, 하지 않은 일(검색, 파일 저장, 그림 등)을 했다고 한 답이면 지우고 한 번 다시 답합니다. 다시 답해도 걸리면 확인이 필요하다는 안내를 붙입니다. 내용이 맞는지까지 보지는 않습니다. 끄려면 `config.json`의 `agent.quick_check`를 `false`로 합니다.
 - **여러 사용자**: Google 계정으로 로그인하며, 대화, 노트, 첨부 문서가 사용자마다 나뉩니다.
 - **모델 고르기**: Ollama에 설치된 모델 가운데 하나를 메뉴에서 골라 대화합니다. 기본값은 `config.json`의 `ollama.model`입니다.
-- **외부 모델** (소유자 전용, 선택): 소유자의 모델 메뉴에만 OpenAI의 `gpt-6.1-terra`(Terra)와 Anthropic의 `claude-sonnet-5-6`(Claude)가 더 보입니다. 직접 고르면 그 대화의 앞 내용과 첨부 문서, 이미지, 읽은 노트까지 그 모델의 회사로 보내 답을 받습니다. 고르지 않은 다른 대화는 보내지 않으며, 지난 대화를 찾아야 하는 답변은 집 모델이 이어받습니다. 그 회사의 한 달 한도(`external.monthly_limit_usd`, 처음 값은 회사마다 10달러)에 닿거나 연결되지 않아도 집 모델이 이어서 답하고 화면에 알립니다. 거짓말 검사와 답변 점검은 늘 집 모델이 하며, 집 모델이 아직 메모리에 없으면 거짓말 검사는 건너뜁니다. 모델 메뉴에는 회사마다 이번 달에 쓴 금액과, 그 한도에서 남은 금액이 나옵니다(회사 계정에 충전한 잔액이 아닙니다). PostgreSQL과 `.env`의 키(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`)가 있어야 보이며, 키가 있는 회사의 모델만 나옵니다. 모델과 요금은 `external.models`에 적고, `external.enabled`를 `false`로 하면 모두 꺼집니다.
+- **외부 모델** (소유자 전용, 선택): 소유자의 모델 메뉴에만 OpenAI의 `gpt-6.1-terra`(Terra)와 Anthropic의 `claude-sonnet-5-6`(Claude)가 더 보입니다. 직접 고르면 그 대화의 앞 내용과 첨부 문서, 이미지, 읽은 노트까지 그 모델의 회사로 보내 답을 받습니다. 고르지 않은 다른 대화는 보내지 않으며, 지난 대화를 찾아야 하는 답변은 집 모델이 이어받습니다. 그 회사의 한 달 한도(`external.monthly_limit_usd`, 처음 값은 회사마다 10달러)에 닿거나 연결되지 않아도 집 모델이 이어서 답하고 화면에 알립니다. 거짓말 검사와 답변 점검은 늘 집 모델이 하며, 집 모델이 아직 메모리에 없으면 거짓말 검사는 건너뜁니다. 모델 메뉴에는 회사마다 이번 달에 쓴 금액과 계정에 남은 금액이 나옵니다. 계정의 잔액은 API 키로 알 수 없어서, `.env`에 `OPENAI_BALANCE=7.5 2026-01-31 19:00`(`ANTHROPIC_BALANCE`도 같습니다)처럼 적은 금액에서 그 시각부터 챗봇이 쓴 금액을 뺍니다. 충전했거나 실제 잔액과 어긋나면 결제 화면에서 본 금액과 시각을 새로 적습니다. 서버를 다시 띄우지 않아도 됩니다. PostgreSQL과 `.env`의 키(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`)가 있어야 보이며, 키가 있는 회사의 모델만 나옵니다. 모델과 요금은 `external.models`에 적고, `external.enabled`를 `false`로 하면 모두 꺼집니다.
 - **내 컴퓨터의 파일** (Google 계정으로 로그인한 소유자 전용): 채팅창에 `/file`을 치면 `config.json`의 `local.root`(처음 값 `~/python/00_webdev/FastAPI-Server`) 아래의 폴더 목록을, `/file 경로`는 파일 내용을 보여 줍니다(`/file 경로 401`처럼 이어 보기). 이름만 쓰면 찾아 줍니다. 화면은 VS Code의 Dark+ 색이고, 파이썬·HTML·CSS·JavaScript·JSON·마크다운 파일은 글자에도 색을 입힙니다. `/remote [폴더]`를 치면 원격 제어가 시작되어, 메뉴에서 고른 모델이 파일을 찾고 읽고 고칠 내용을 만듭니다. 바뀌는 줄(같은 Dark+ 색, 넣는 줄은 초록·지우는 줄은 빨강)을 보고 **적용**을 눌러야 저장되며, 고치기 전 파일은 `backups/`에 남고 **되돌리기**를 할 수 있습니다. `/remote off`로 끝냅니다.
   - 허용한 폴더 밖, 숨김 파일(`.env`, `.ssh`, `.git` 등), 키와 비밀번호 파일, 가상환경, 이 챗봇의 첨부·노트·내려받기·접속 기록 폴더는 열지 않습니다. 앱 비밀번호로 로그인하면 쓸 수 없습니다.
   - 원격 제어 중에는 파일 도구만 쓰고 웹 검색 같은 다른 도구는 쓰지 않습니다. 명령은 Ruff 검사와 시험(`run_checks`)만 실행합니다. 저장된 파일로 돌리므로 **적용**한 뒤 "검사해줘"라고 하세요. 시험은 저장된 코드를 실제로 실행하니 적용하기 전에 바뀌는 줄을 확인하세요. 대화는 DB에 저장하지 않습니다. 다만 외부 모델을 고르면 읽은 파일 내용이 그 회사(OpenAI 또는 Anthropic)로 갑니다.
@@ -106,6 +106,8 @@ ALLOWED_EMAILS=
 CONTACT_EMAIL=
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
+OPENAI_BALANCE=
+ANTHROPIC_BALANCE=
 ```
 
 | 항목 | 설명 |
@@ -117,6 +119,7 @@ ANTHROPIC_API_KEY=
 | `CONTACT_EMAIL` | 소개, 개인정보처리방침, 약관 페이지에 표시할 문의 주소 |
 | `OPENAI_API_KEY` | OpenAI API 키. 있으면 소유자가 외부 모델 Terra를 고를 수 있습니다. |
 | `ANTHROPIC_API_KEY` | Claude API 키. 있으면 소유자가 외부 모델 Claude를 고를 수 있습니다. |
+| `OPENAI_BALANCE`, `ANTHROPIC_BALANCE` | 결제 화면에서 본 계정 잔액(달러)과 그 시각. 예: `7.5 2026-01-31 19:00`. 모델 메뉴의 남은 크레딧에 씁니다. |
 
 Google 로그인을 쓰려면 [Google Cloud Console](https://console.cloud.google.com/apis/credentials)에서 "웹 애플리케이션" OAuth 클라이언트를 만들고, 승인된 리디렉션 URI에 쓸 주소를 등록합니다.
 

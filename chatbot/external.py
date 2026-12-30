@@ -1,4 +1,4 @@
-"""외부 모델 (OpenAI · Claude) : 소유자가 메뉴에서 직접 고를 때만 쓴다. 설정은 config.json 의 external, 키는 .env 의 OPENAI_API_KEY · ANTHROPIC_API_KEY.
+"""외부 모델 (OpenAI · Claude) : 소유자가 메뉴에서 직접 고를 때만 쓴다. 설정은 config.json 의 external, 키와 계정의 잔액은 .env (COMPANIES · read_balance).
 
 - 쓸 수 있는 사람은 USERS 뿐이다. 다른 사용자에게는 메뉴에도 보이지 않고, 이름을 알아내 보내도 받지 않는다 (models.is_usable).
 - 요금은 부르기 전에 '최대로 나올 수 있는 금액'을 DB 에 적고, 끝나면 실제 금액으로 고친다 → 도중에 끊겨도 한도를 넘지 않는다.
@@ -15,6 +15,7 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from datetime import UTC, datetime
 
 import anthropic
 import httpx
@@ -27,7 +28,8 @@ from chatbot.ollama import OllamaError
 from config import CONFIG, OWNER_ID, ExternalModel, read_env, tool_full_name
 
 EXTERNAL = CONFIG.external
-COMPANIES = {"openai": ("OpenAI", "OPENAI_API_KEY"), "anthropic": ("Anthropic", "ANTHROPIC_API_KEY")}    # 회사 이름 · .env 의 키 이름
+COMPANIES = {"openai": ("OpenAI", "OPENAI_API_KEY", "OPENAI_BALANCE"),       # 회사 이름 · .env 의 키 이름 · .env 의 잔액 이름
+             "anthropic": ("Anthropic", "ANTHROPIC_API_KEY", "ANTHROPIC_BALANCE")}
 URL = "https://api.openai.com/v1/responses"
 TIMEOUT = httpx.Timeout(EXTERNAL.read_timeout_sec, connect=10)
 USERS = {OWNER_ID}                # 쓸 수 있는 사용자 id (채점할 때만 evals/ask.py 가 채점용 사용자를 더한다)
@@ -66,27 +68,34 @@ def allowed(user_id: str, model: str) -> bool:
     return any(spec.model == model for spec in usable(user_id))
 
 
+def read_balance(provider: str) -> tuple[float | None, datetime]:
+    """.env 에 "7.5 2026-01-31 19:00" 처럼 적은, 결제 화면에서 본 잔액(달러)과 그때의 시각을 읽는다.
+
+    없거나 틀리게 적었으면 잔액은 None 이고, 시각은 아주 옛날이다 (이번 달에 쓴 금액을 모두 센다).
+    """
+    usd, _, at = read_env(COMPANIES[provider][2]).partition(" ")
+    try:
+        return float(usd), datetime.fromisoformat(at.strip()).astimezone()
+    except ValueError:
+        return None, datetime(2000, 1, 1, tzinfo=UTC)
+
+
 async def menu_info(user_id: str) -> dict | None:
     """메뉴에 보일 정보. 고를 수 있는 외부 모델이 없으면 None.
 
-    spent 는 이번 달에 그 모델의 회사에 쓴 금액, left 는 그 회사의 한도에서 남은 금액이다. 알 수 없으면 None 이다.
-    회사 계정에 충전한 잔액은 일반 API 키로 알 수 없어 보이지 않는다.
+    spent 는 이번 달에 그 모델의 회사에 쓴 금액, left 는 그 회사 계정에 남은 금액이다. 알 수 없으면 None 이다.
+    계정의 잔액은 일반 API 키로 알 수 없다 → .env 에 적은 잔액에서, 그 시각부터 쓴 금액을 뺀다 (read_balance).
+    spent 도 그 시각부터 센다. 한도(reserve)는 이와 상관없이 1일부터 쓴 금액을 모두 센다.
     """
     if not (specs := usable(user_id)):
         return None
-    spends = await db.month_spends()
     info = []
     for s in specs:
-        limit = getattr(EXTERNAL.monthly_limit_usd, s.provider)
-        spent = None if spends is None else sum(usd for name, usd in spends.items() if company_of(name) == s.provider)
-        info.append({"model": s.model, "label": s.label, "company": COMPANIES[s.provider][0], "limit": limit,
-                     "spent": spent, "left": None if spent is None else max(limit - spent, 0)})
+        balance, at = read_balance(s.provider)
+        month, total = await db.spends_since(s.model, at) or (None, None)
+        info.append({"model": s.model, "label": s.label, "company": COMPANIES[s.provider][0], "spent": month,
+                     "left": None if total is None or balance is None else max(balance - total, 0)})
     return {"models": info}
-
-
-def company_of(model: str) -> str:
-    """쓴 기록에 남은 모델 이름으로 회사를 안다 (지금 설정에 없는 예전 모델도 있다)."""
-    return "anthropic" if model.startswith("claude") else "openai"
 
 
 # ── OpenAI 요청 만들기 ───────────────────────────────────────────────
