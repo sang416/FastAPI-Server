@@ -66,8 +66,9 @@ CREATE TABLE IF NOT EXISTS external_usage (
 # 그 모델과 같은 회사의 합계. 회사는 이름으로 가른다 → 이달에 모델을 바꿔도 이어서 센다
 MONTH_SPEND = """SELECT COALESCE(sum(usd), 0) FROM external_usage
                  WHERE created_at >= date_trunc('month', now()) AND (model LIKE 'claude%') = ($1::text LIKE 'claude%')"""
-SPENDS_SINCE = """SELECT COALESCE(sum(usd) FILTER (WHERE created_at >= date_trunc('month', now())), 0) AS month, COALESCE(sum(usd), 0) AS total
-                  FROM external_usage WHERE created_at >= $2 AND (model LIKE 'claude%') = ($1::text LIKE 'claude%')"""
+SPENDS = """SELECT COALESCE(sum(usd) FILTER (WHERE created_at >= greatest(date_trunc('month', now()), $2::timestamptz)), 0) AS month,
+                   COALESCE(sum(usd) FILTER (WHERE created_at >= $3::timestamptz), 0) AS since_balance
+            FROM external_usage WHERE (model LIKE 'claude%') = ($1::text LIKE 'claude%')"""
 
 
 class Database:
@@ -326,11 +327,11 @@ class Database:
         return [{"seconds": r["seconds"], "chars": r["chars"], "timing": json.loads(r["timing"])} for r in rows]
 
     # ── 외부 모델 (chatbot/external.py) ────────────────────────
-    async def spends_since(self, model: str, at: datetime) -> tuple[float, float] | None:
-        """그 모델의 회사에 at 부터 쓴 금액(달러) : (그중 이번 달에 쓴 것, 모두). 알 수 없으면 None."""
+    async def spends(self, model: str, reset_at: datetime | None, balance_at: datetime | None) -> tuple[float, float] | None:
+        """그 모델의 회사에 쓴 금액(달러) : (이번 달에 reset_at 부터 쓴 것, balance_at 부터 쓴 것). 알 수 없으면 None."""
         try:
-            row = await self.pool.fetchrow(SPENDS_SINCE, model, at)
-            return row["month"], row["total"]
+            row = await self.pool.fetchrow(SPENDS, model, reset_at, balance_at)
+            return row["month"], row["since_balance"]
         except Exception as e:
             log(f"[DB] 외부 모델 사용 금액 읽기 실패: {e!r}")
             return None

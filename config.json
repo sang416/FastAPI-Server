@@ -42,6 +42,7 @@
       "외부 모델 (OpenAI · Claude). 소유자의 모델 메뉴에만 보이고, 직접 골랐을 때만 그 대화를 첨부 문서 · 이미지 · 노트까지 그 회사로 보낸다 (chatbot/external.py · claude.py)",
       "                      DB 와 .env 의 키가 있어야 한다 : provider 가 openai 면 OPENAI_API_KEY, anthropic 이면 ANTHROPIC_API_KEY. 키가 없는 회사의 모델은 메뉴에서 빠진다",
       "monthly_limit_usd   : 회사마다 한 달(1일부터 말일)에 쓸 최대 금액(달러). 닿으면 집 모델(ollama.model)이 답한다. 회사 계정의 잔액과는 다르다 (잔액은 .env 의 OPENAI_BALANCE · ANTHROPIC_BALANCE 에 적는다). 쓴 금액은 DB 의 external_usage 에 남는다",
+      "spent_since         : 메뉴의 '이번 달 사용 크레딧'을 0 으로 되돌린 시각. 이보다 먼저 쓴 금액은 메뉴에서 세지 않는다 (한도에서는 센다). 지난달 이전이거나 null 이면 1일부터 센다",
       "read_timeout_sec    : 이 시간(초) 동안 아무것도 오지 않으면 집 모델이 답한다",
       "models 의 값",
       "usd_*               : 100만 토큰의 값(달러) = 입력 · 캐시된 입력 · 캐시에 쓰는 입력(Claude 만) · 출력. 회사가 값을 바꾸면 여기도 고친다. 틀리면 한도도 틀린다",
@@ -52,6 +53,7 @@
     ],
     "enabled": true,
     "monthly_limit_usd": { "openai": 10, "anthropic": 10 },
+    "spent_since": "2026-12-30T19:00:00+09:00",
     "read_timeout_sec": 120,
     "models": [
       {

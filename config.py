@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 BASE_DIR = Path(__file__).parent
 CONFIG_FILE = BASE_DIR / "config.json"
@@ -133,6 +133,7 @@ class MonthlyLimit(_Strict):
 class ExternalConfig(_Strict):
     enabled: bool = False
     monthly_limit_usd: MonthlyLimit = MonthlyLimit()
+    spent_since: AwareDatetime | None = None      # 메뉴의 사용 금액을 0 으로 되돌린 시각 (None = 1일부터)
     read_timeout_sec: float = Field(120, gt=0)    # 이 시간 동안 아무 조각도 안 오면 집 모델이 답한다
     models: list[ExternalModel] = []
 

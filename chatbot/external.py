@@ -15,7 +15,7 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from datetime import UTC, datetime
+from datetime import datetime
 
 import anthropic
 import httpx
@@ -68,16 +68,13 @@ def allowed(user_id: str, model: str) -> bool:
     return any(spec.model == model for spec in usable(user_id))
 
 
-def read_balance(provider: str) -> tuple[float | None, datetime]:
-    """.env 에 "7.5 2026-01-31 19:00" 처럼 적은, 결제 화면에서 본 잔액(달러)과 그때의 시각을 읽는다.
-
-    없거나 틀리게 적었으면 잔액은 None 이고, 시각은 아주 옛날이다 (이번 달에 쓴 금액을 모두 센다).
-    """
+def read_balance(provider: str) -> tuple[float, datetime] | tuple[None, None]:
+    """.env 에 "7.5 2026-01-31 19:00" 처럼 적은, 결제 화면에서 본 잔액(달러)과 그때의 시각을 읽는다. 없거나 틀리게 적었으면 둘 다 None."""
     usd, _, at = read_env(COMPANIES[provider][2]).partition(" ")
     try:
         return float(usd), datetime.fromisoformat(at.strip()).astimezone()
     except ValueError:
-        return None, datetime(2000, 1, 1, tzinfo=UTC)
+        return None, None
 
 
 async def menu_info(user_id: str) -> dict | None:
@@ -85,16 +82,16 @@ async def menu_info(user_id: str) -> dict | None:
 
     spent 는 이번 달에 그 모델의 회사에 쓴 금액, left 는 그 회사 계정에 남은 금액이다. 알 수 없으면 None 이다.
     계정의 잔액은 일반 API 키로 알 수 없다 → .env 에 적은 잔액에서, 그 시각부터 쓴 금액을 뺀다 (read_balance).
-    spent 도 그 시각부터 센다. 한도(reserve)는 이와 상관없이 1일부터 쓴 금액을 모두 센다.
+    spent 는 잔액과 상관없이 센다 (config.json 의 spent_since). 한도(reserve)는 1일부터 쓴 금액을 모두 센다.
     """
     if not (specs := usable(user_id)):
         return None
     info = []
     for s in specs:
         balance, at = read_balance(s.provider)
-        month, total = await db.spends_since(s.model, at) or (None, None)
-        info.append({"model": s.model, "label": s.label, "company": COMPANIES[s.provider][0], "spent": month,
-                     "left": None if total is None or balance is None else max(balance - total, 0)})
+        spent, used = await db.spends(s.model, EXTERNAL.spent_since, at) or (None, None)
+        info.append({"model": s.model, "label": s.label, "company": COMPANIES[s.provider][0], "spent": spent,
+                     "left": None if used is None or balance is None else max(balance - used, 0)})
     return {"models": info}
 
 

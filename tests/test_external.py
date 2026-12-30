@@ -70,7 +70,7 @@ class ExternalCase(unittest.IsolatedAsyncioTestCase):
         for target, name, value in (
                 (external, "read_env", lambda key: ENV.get(key, "test-key")), (db, "pool", pool), (db, "save_turn", AsyncMock(return_value=True)),
                 (db, "reserve_spend", self.spend.reserve_spend), (db, "settle_spend", self.spend.settle_spend),
-                (db, "spends_since", AsyncMock(return_value=(0.5, 1.5))), (db, "load_memory", AsyncMock(return_value="다른 대화의 비밀")),
+                (db, "spends", AsyncMock(return_value=(0.5, 1.5))), (db, "load_memory", AsyncMock(return_value="다른 대화의 비밀")),
                 (models, "installed", AsyncMock(return_value={HOME: None})), (models, "context", AsyncMock(return_value=CONFIG.ollama.num_ctx)),
                 (agent.ollama, "default_model_ready", AsyncMock(return_value=True)), (CONFIG.agent, "quick_check", False), (external, "log", lambda _: None), (agent, "log", lambda _: None)):
             patcher = patch.object(target, name, value)
@@ -84,12 +84,12 @@ class WhoCanUse(ExternalCase):
         self.assertEqual(mine, {"models": [HOME, TERRA, SONNET], "external": {
             "models": [{"model": TERRA, "label": "Terra", "company": "OpenAI", "spent": 0.5, "left": 6.5},
                        {"model": SONNET, "label": "Claude Sonnet 5.6", "company": "Anthropic", "spent": 0.5, "left": 18.5}]}})
-        self.assertEqual([c.args for c in db.spends_since.await_args_list], [(TERRA, SEEN), (SONNET, SEEN)])
+        self.assertEqual([c.args for c in db.spends.await_args_list], [(m, CONFIG.external.spent_since, SEEN) for m in (TERRA, SONNET)])
         self.assertEqual(theirs, {"models": [HOME], "external": None})
 
     async def test_spending_unknown_or_over(self):
         for spends, spent, left in ((None, None, None), ((0, 0), 0, 8), ((1, 11), 1, 0)):
-            with patch.object(db, "spends_since", AsyncMock(return_value=spends)):
+            with patch.object(db, "spends", AsyncMock(return_value=spends)):
                 info = await external.menu_info(OWNER_ID)
                 self.assertEqual((info["models"][0]["spent"], info["models"][0]["left"]), (spent, left))
 
