@@ -318,6 +318,14 @@ textarea {
   box-shadow: 0 18px 40px -24px rgba(30, 40, 90, .35);
 }
 textarea:focus { outline: 2px solid var(--primary-light); border-color: transparent; }
+@supports (field-sizing: content) {
+  @media (pointer: coarse) {                 /* 휴대폰 · 태블릿 : Enter 가 줄바꿈이라 (js/app.js) 쓴 만큼 늘어난다. 6줄이 넘으면 안에서 스크롤 */
+    form .wrap { align-items: flex-end; }
+    textarea { field-sizing: content; height: auto; min-height: 52px; max-height: 142px; }
+    textarea:placeholder-shown { height: 52px; }     /* 비어 있을 때는 안내 글이 두 줄이 되어도 한 줄 높이 */
+    #send, #attach, #mic { height: 52px; }
+  }
+}
 
 #send, #attach, #mic {                       /* 버튼 공통 */
   border: none;

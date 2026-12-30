@@ -305,10 +305,11 @@ form.addEventListener("submit", (e) => {
   send(text || defaultQ, images, docs, aloud ? readAnswer() : null);
 });
 
-// Enter = 전송, Shift+Enter = 줄바꿈
+// Enter = 전송, Shift+Enter = 줄바꿈. 손가락으로 쓰는 기기(휴대폰 · 태블릿)에서는 Enter 도 줄바꿈이고, 전송 버튼으로만 보낸다
 // isComposing: 한글 조합 중 Enter 는 글자 확정용이므로 전송하지 않는다
+const touchDevice = window.matchMedia("(pointer: coarse)");
 input.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touchDevice.matches) {
     e.preventDefault();
     form.requestSubmit();
   }
