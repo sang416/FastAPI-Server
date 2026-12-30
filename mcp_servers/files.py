@@ -5,6 +5,7 @@
 
 - 파일은 부른 사용자의 폴더(config.json 의 tools.files.dir)에 저장하고, 화면에는 '내려받기' 버튼이 생긴다
 - $…$ · $$…$$ 수식은 챗봇 화면처럼 KaTeX 로 그린다 (파일을 열 때 jsDelivr 에서 받는다. 인터넷이 없으면 수식 원문이 보인다)
+- 본문의 출처 번호 [3] 은 문서 끝의 출처 목록에 적힌 웹페이지로 가는 링크가 된다 (목록은 chatbot/sources.py 가 붙인다)
 - content 에 적은 HTML 태그는 글자로 보일 뿐 실행되지 않는다 (웹에서 읽은 내용이 섞여도 안전하게)
 - 사용자마다 최근 keep 개만 남긴다
 - 파일 저장(save_download)과 수식 처리는 infographic 서버도 함께 쓴다
@@ -20,6 +21,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import ResourceLink, TextContent
 
 from chatbot.latex import CODE, MATH, fix_aliases, text_macros
+from chatbot.sources import CITED, listed_pages
 from chatbot.uploads import save_new
 from config import CONFIG, DOWNLOAD_SCHEME, user_folder
 from mcp_servers.common import ToolError, caller_id
@@ -58,7 +60,7 @@ th { background: #eef2ff; }
 pre { background: #f4f5f8; padding: 14px; border-radius: 10px; overflow-x: auto; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: .92em; }
 blockquote { margin: 0; padding: 2px 16px; border-left: 4px solid #c7d2fe; color: #555d6e; }
-a { color: #4f46e5; }
+a { color: #4f46e5; } a.cite { text-decoration: none; }
 .math.display { display: block; margin: 14px 0; overflow-x: auto; overflow-y: hidden; }
 </style>
 __HEAD__</head>
@@ -98,6 +100,34 @@ def take_out_math(text: str) -> tuple[str, list[str]]:
     return re.sub("\0(\\d+)\0", lambda m: codes[int(m.group(1))], text), maths
 
 
+def link_citations(body: str, pages: dict[int, str]) -> str:
+    """본문의 출처 번호 [1] · [1, 2] 를 그 웹페이지로 가는 링크로 바꾼다 (화면의 static/js/markdown.js 와 같은 규칙).
+
+    Args:
+        body: 마크다운을 바꾼 HTML.
+        pages: {번호: 주소}.
+
+    Returns:
+        바꾼 HTML. 주소를 모르는 번호와 코드 · 다른 링크 안은 그대로 둔다.
+    """
+    def link(number: str, label: str) -> str:
+        url = pages.get(int(number))
+        return f'<a class="cite" href="{html.escape(url)}">{label}</a>' if url else label
+
+    def mark(m: re.Match) -> str:
+        if "," not in m[1]:
+            return link(m[1], m[0])
+        return re.sub(r"\d+", lambda n: link(n[0], n[0]), m[0])
+
+    inside, parts = 0, re.split(r"(<[^>]*>)", body)          # 홀수 번째가 태그
+    for i, part in enumerate(parts):
+        if i % 2 == 0:
+            parts[i] = part if inside else CITED.sub(mark, part)
+        elif tag := re.match(r"<(/?)(?:a|code|pre)\b", part):
+            inside += -1 if tag[1] else 1
+    return "".join(parts)
+
+
 def render(title: str, content: str) -> str:
     """마크다운과 수식을 완성된 HTML 문서로 바꾼다."""
     from markdown_it import MarkdownIt          # pip install markdown-it-py
@@ -109,7 +139,9 @@ def render(title: str, content: str) -> str:
     # '**이름(Name)**가' 처럼 표준 마크다운이 굵은 글씨로 보지 않아 남은 별표 (코드 안은 그대로 둔다)
     parts = re.split(r"(<pre>.*?</pre>|<code>.*?</code>)", body, flags=re.DOTALL)
     parts[::2] = [re.sub(r"\*\*(?!\s)([^*\n<]+?)(?<!\s)\*\*", r"<strong>\1</strong>", p) for p in parts[::2]]
-    body = re.sub(r"MATHPH(\d+)X", lambda m: maths[int(m.group(1))], "".join(parts))
+    body = link_citations("".join(parts), {n: url for n, (_, url) in listed_pages(content).items()})
+    body = body.replace(' href="http', ' target="_blank" rel="noopener noreferrer" href="http')      # 눌러도 문서가 사라지지 않게 새 탭에서
+    body = re.sub(r"MATHPH(\d+)X", lambda m: maths[int(m.group(1))], body)
 
     head, policy = "", ""
     if maths:                                   # 수식이 있을 때만 KaTeX 를 받는다

@@ -164,6 +164,18 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(answer, json.dumps(self.requests[2]["messages"], ensure_ascii=False).replace("\\n", "\n"))     # 점검자
         self.assertEqual(self.pool.saved[-1][2], answer)
 
+    async def test_file_from_an_earlier_answer_keeps_its_sources(self):
+        """'방금 답변을 HTML 로' : 이번에는 웹을 찾지 않았어도 파일에 앞 답변의 출처 주소가 들어간다."""
+        hub.routes[agent.HTML_TOOL] = ("files", "create_html")
+        hub.clients["files"] = self.mcp
+        make = [{"message": {"tool_calls": [{"function": {"name": agent.HTML_TOOL, "arguments": {"title": "글", "content": "하늘은 파랗다. [7]"}}}]}},
+                {"done": True}]
+        before = [{"role": "user", "content": "하늘은?"},
+                  {"role": "assistant", "content": "하늘은 파랗다. [7]\n\n**출처**\n\n- [7] [하늘](https://sky.org)"}]
+        with patch.object(self.mcp, "call_tool", AsyncMock(return_value=SimpleNamespace(is_error=False, content=[], structured_content=None))) as call:
+            await self.ask(make, say("만들었습니다"), question="HTML 로 만들어 줘", before=before)
+        self.assertEqual(call.call_args.args[1]["content"], "하늘은 파랗다. [7]\n\n**출처**\n\n- [7] [하늘](https://sky.org)")
+
     async def test_answer_is_saved(self):
         events = await self.ask(use(READ), say("답"))
         self.assertTrue(events[-1]["done"] and events[-1]["saved"])

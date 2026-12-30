@@ -59,10 +59,39 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(self.sources.missing_list("[3][4]").split("\n")[4:],
                          ["- [3] [[단독] 값 &#36;5 &#42;최저&#42;](https://e.com)", "- [4] [짝이 (안 맞음](https://f.com/a%28b)"])
 
+    SOLDER = ("땜질 접합은 열사이클에서 피로 균열이 생긴다. [1]\n보이드는 전류 없이도 핵생성되어 자란다. [2]\n\n**출처**\n\n"
+              "- [1] [열 피로](https://solder.org/1)\n- [2] [보이드](https://solder.org/2_(x))")
+    COFFEE = "커피는 에티오피아에서 처음 마셨다고 전해진다. [1]\n\n**출처**\n\n- [1] [커피](https://coffee.org)"
+
+    def test_file_made_from_an_earlier_answer(self):
+        """앞 답변을 파일로 옮기면 번호만 온다 → 그 답변의 목록에서 주소를 찾는다."""
+        copied = "# 보고서\n\n- 땜질 접합은 열사이클에서 피로 균열이 생긴다. [1]\n- **보이드**는 전류 없이도 핵생성되어 자란다. [2]"
+        for answers in ([self.SOLDER], [self.SOLDER, self.COFFEE], [self.COFFEE, self.SOLDER]):       # 같은 번호가 있는 다른 답변과 섞지 않는다
+            self.assertEqual(Sources().file_list(copied, answers),
+                             "\n\n**출처**\n\n- [1] [열 피로](https://solder.org/1)\n- [2] [보이드](https://solder.org/2_(x))")
+        self.assertEqual(Sources().file_list(copied, []), "")
+        self.assertEqual(Sources().file_list(self.SOLDER, [self.SOLDER]), "")                       # 목록까지 옮겨 왔다
+
+    def test_file_with_rewritten_or_mixed_answers(self):
+        self.assertIn("coffee.org", Sources().file_list("원산지: 아프리카 [1]", [self.COFFEE]))           # 고쳐 썼지만 [1] 은 하나뿐
+        self.assertEqual(Sources().file_list("짧은 요약 [1]", [self.SOLDER, self.COFFEE]), "")            # 어느 답변의 [1] 인지 모른다
+        both = "땜질 접합은 열사이클에서 피로 균열이 생긴다. [1]\n\n커피는 에티오피아에서 처음 마셨다고 전해진다. [1]"
+        self.assertEqual(Sources().file_list(both, [self.SOLDER, self.COFFEE]), "")                  # 한 번호가 두 페이지를 가리킨다
+
+    def test_file_with_new_and_earlier_pages(self):
+        new = "새로 찾은 사실이 여기 있다. [1]"
+        old = "보이드는 전류 없이도 핵생성되어 자란다. [2]"
+        self.assertEqual(self.sources.file_list(new, [self.SOLDER]), "\n\n**출처**\n\n- [1] [가](https://a.com/1)")
+        text = self.sources.file_list(new + "\n" + old, [self.SOLDER])
+        self.assertIn("- [1] [가](https://a.com/1)", text)
+        self.assertIn("- [2] [보이드](https://solder.org/2_(x))", text)                              # 이번 [2] 가 아니라 옮겨 온 문장의 것
+        self.assertNotIn("[2]", self.sources.file_list(new + "\n" + old + "\n전혀 다른 새 문장이다. [2]", [self.SOLDER]))
+
     def test_long_strange_answer_is_quick(self):
         started = time.monotonic()
         for text in ("[1" + ",1" * 50000, "[1]" * 50000, " " * 100000, "- [1] " * 30000, "`" * 50000, "[1] http" * 20000):
             self.sources.missing_list(text)
+            self.sources.file_list(text, [text + "\n- [1] [가](https://a.com/1)"])
         self.assertLess(time.monotonic() - started, 1)
 
 

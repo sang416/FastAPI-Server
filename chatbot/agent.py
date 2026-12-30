@@ -461,7 +461,8 @@ class AgentTurn:
             도구 실행 결과. 웹 출처 번호는 이어지는 번호로 바꿔 둔다.
         """
         if name == HTML_TOOL and isinstance(content := (args := parse_args(args) or {}).get("content"), str):
-            args["content"] = content + self.sources.missing_list(content)       # 내려받는 파일에도 출처 목록을 넣는다
+            answers = [m["content"] for m in self.conversation[:self.turn_start] if m["role"] == "assistant" and m.get("content")]
+            args["content"] = content + self.sources.file_list(content, answers)       # 내려받는 파일에도 출처 목록을 넣는다
         result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
         result.text = self.sources.renumber(name, result.text)
         self.used_tools.append(name)

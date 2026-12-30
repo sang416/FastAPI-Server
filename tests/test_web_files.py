@@ -187,6 +187,20 @@ class HtmlFileTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("<b>", page)
         self.assertNotIn("script", files.render("글", "수식 없음"))
 
+    def test_citations_link_to_their_pages(self):
+        page = files.render("글", "가 [1] · 나 [2, 9] · 다 [3](https://c.com) · 라 [2024]\n\n| 표 |\n|---|\n| 칸 $x[1]$ [2] |\n\n`a[1]`\n\n```\nb[2]\n```\n\n"
+                            "**출처**\n\n- [1] [제목 [1]](https://a.com/?x=1&y=2)\n- [2] 나 (https://b.com/x_(y))")
+        def link(url, label):
+            return f'<a class="cite" target="_blank" rel="noopener noreferrer" href="{url}">{label}</a>'
+        self.assertIn(f"가 {link('https://a.com/?x=1&amp;y=2', '[1]')} · 나 [{link('https://b.com/x_(y)', '2')}, 9]", page)
+        self.assertIn(f'<span class="math">x[1]</span> {link("https://b.com/x_(y)", "[2]")}</td>', page)
+        self.assertIn('<a target="_blank" rel="noopener noreferrer" href="https://a.com/?x=1&amp;y=2">제목 [1]</a>', page)      # 링크 안의 번호는 그대로
+        self.assertIn("<code>a[1]</code>", page)
+        self.assertIn("b[2]\n</code>", page)
+        self.assertIn("라 [2024]", page)
+        self.assertNotIn("cite\"", files.render("글", "목록 없음 [1]"))
+        self.assertNotIn("javascript:", files.render("글", "가 [1]\n\n- [1] [나쁜 것](javascript:alert(1))").replace("(javascript:", ""))
+
     async def test_file_is_safe_and_only_its_owner_downloads_it(self):
         content = "## 표\n\n| 가 | 나 |\n|---|---|\n| **이름(N)**은 | <script>alert(1)</script> |"
         async with Client(files.mcp) as client:
