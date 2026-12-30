@@ -233,7 +233,8 @@ class McpHub:
         for sname, cfg in self.servers.items():
             if not (sw := cfg.switch):
                 continue
-            out.append({"id": sname, "label": sw.label, "title": sw.title, "default": sw.default, "available": self.available(sname)})
+            out.append({"id": sname, "label": sw.label, "title": sw.title, "command": sw.command, "default": sw.default,
+                        "available": self.available(sname)})
         return out
 
     # ── 실행 ─────────────────────────────────────────────────

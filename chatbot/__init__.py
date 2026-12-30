@@ -27,6 +27,7 @@
 '/bible' 질문           agent.py (검색은 mcp_servers/bible.py, 본문 넣기는 mcp_servers/bible_load.py)
 '/info' 인포그래픽       agent.py (그리기는 mcp_servers/infographic.py, 내용 검사는 infographic_spec.py, 모양은 infographic_draw.py · infographic_plot.py)
 그림 그리기             agent.py 의 talks_about_pictures (그리기 · 검사는 mcp_servers/paint.py)
+옵션 명령어 ('/web off')  static/js/switches.js (이름은 mcp_servers.json 의 switch.command)
 내 컴퓨터 파일 보기 · 고치기  remote.py ('/file' · '/remote'), local_files.py (막는 곳 · 저장), static/js/local.js
 음성으로 묻고 듣기       voice.py (모델은 voice_worker.py, 읽을 글로 바꾸기는 speech_text.py, 화면은 static/js/voice.js)
 섞인 중국어 고치기       foreign.py

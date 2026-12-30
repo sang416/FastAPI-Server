@@ -336,6 +336,7 @@ class SwitchConfig(_Strict):
     label: str
     default: bool = False
     title: str = ""
+    command: str = ""            # 채팅창에서 켜고 끄는 명령어 (예: web → /web · /web off). 없으면 메뉴에서만 바꾼다
     hides_tools: bool = True     # false 면 꺼도 도구를 숨기지 않는다 (값은 코드가 따로 읽는다 — 예: bible 의 '성경 우선')
 
 

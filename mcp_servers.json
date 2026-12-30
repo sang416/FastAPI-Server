@@ -16,7 +16,8 @@
     "    hides_tools      : false 면 꺼도 도구를 숨기지 않는다 (스위치 값은 코드가 따로 읽는다. 예: bible 의 성경 우선)",
     "    label            : 스위치 이름 (화면 왼쪽 메뉴의 옵션 체크박스)",
     "    default          : 페이지를 열 때의 켜짐 여부 (페이지를 열 때마다 이 값으로 시작한다)",
-    "    title            : 마우스를 올렸을 때 설명"
+    "    title            : 마우스를 올렸을 때 설명",
+    "    command          : 채팅창에서 켜고 끄는 명령어 (선택. 예: web → /web 은 켜기, /web off 는 끄기)"
   ],
 
   "servers": {
@@ -63,6 +64,7 @@
       "args": ["-m", "mcp_servers.web"],
       "switch": {
         "label": "웹 검색",
+        "command": "web",
         "default": true,
         "title": "대화 · 문서 · 이전 대화에 근거가 없으면 웹을 검색해 답합니다 (한 답변에 최대 10번)"
       },
@@ -105,6 +107,7 @@
       "requires": "db",
       "switch": {
         "label": "성경 우선",
+        "command": "bible",
         "default": false,
         "hides_tools": false,
         "title": "켜면 모든 질문에서 성경(개역한글)을 먼저 찾아 답합니다. 꺼져 있어도 /bible 로 시작하거나 '요한복음 3:16' 처럼 장절을 쓰면 먼저 찾습니다"
@@ -120,6 +123,7 @@
       "_설명": "PNG 인포그래픽 그리기 (mcp_servers/infographic.py). 스위치를 켜거나 /info 로 물으면 답변과 함께 그림을 한 장 그린다. 꺼져 있을 때는 도구를 숨긴다 (설명이 길어 모든 답변이 느려지므로)",
       "switch": {
         "label": "인포그래픽",
+        "command": "info",
         "default": false,
         "title": "켜면 답변과 함께 내용을 정리한 PNG 그림을 한 장 그려 내려받을 수 있습니다. 꺼져 있어도 /info 로 시작하면 그 질문만 그립니다"
       },

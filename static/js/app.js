@@ -8,7 +8,7 @@
      answer.js       답변 말풍선 (AnswerView) : 서버 이벤트 → 화면
      markdown.js     마크다운 + LaTeX 수식 → 안전한 HTML
      attachments.js  첨부 (이미지 · 문서)
-     switches.js     스위치 · 첫 화면
+     switches.js     스위치 · 옵션 명령어(/web · /web off …) · 첫 화면
      models.js       모델 고르기
      menu.js         왼쪽 메뉴 (햄버거 단추) : 열고 닫기 · 항목 펼치기
      history.js      대화이력 : 지난 대화 목록 · 열기
@@ -23,7 +23,7 @@
    서버(agent_main.py)와 주고받는 것
      GET  /api/config     시작할 때 한 번 : { model, user{email,name,is_owner}, attach_mark, doc_ext, reflect, math_macros, switches[], voice }
                           switches[] 는 mcp_servers.json 의 'switch' 가 있는 서버들
-                            { id, label, title, default, available }
+                            { id, label, title, command, default, available }
      GET  /api/models     { models[이름], external }  — 맨 앞이 기본 모델. external 은 소유자의 외부 모델 정보 (없으면 null)
      POST /api/chat       요청 { messages, model, think, reflect, session_id, request_id, switches{id:bool} }
                           응답 NDJSON 스트림 (한 줄에 JSON 하나)
@@ -279,6 +279,7 @@ form.addEventListener("submit", (e) => {
 
   openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
   leaveMenu();                                   // menu.js
+  if (handleOption(text)) return;                // /web · /check off … (switches.js). 첨부는 다음 질문에 쓰게 그대로 둔다
   if (handleLocal(text, images, docs)) return;   // /file · /remote (local.js)
   input.value = "";
   pendingImages = [];

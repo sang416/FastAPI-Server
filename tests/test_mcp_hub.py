@@ -10,7 +10,7 @@ from unittest.mock import patch
 from chatbot import mcp_hub
 from chatbot.mcp_hub import McpHub
 from chatbot.schema import ChatRequest
-from config import load_mcp_servers
+from config import CONFIG, load_mcp_servers
 
 TOOL, ARGS = "lunar__solar_to_lunar", {"year": 2026, "month": 12, "day": 7}
 
@@ -59,6 +59,15 @@ class ReconnectTest(unittest.IsolatedAsyncioTestCase):
         tasks = [c._task for c in self.hub.connections.values()]
         await self.stack.aclose()
         self.assertTrue(all(t.done() for t in tasks))
+
+
+class SwitchCommandTest(unittest.TestCase):
+    def test_commands_reach_the_screen(self):
+        """채팅창의 /web · /bible · /info 가 어느 스위치인지 화면에 알려 준다."""
+        commands = {s["id"]: s["command"] for s in McpHub(load_mcp_servers()).screen_switches()}
+        self.assertEqual(commands, {"web": "web", "bible": "bible", "infographic": "info"})
+        # '/bible 질문' · '/info 질문' 과 같은 이름이어야 한다
+        self.assertEqual([CONFIG.tools.bible.prefix, CONFIG.tools.infographic.prefix], ["/bible", "/info"])
 
 
 class ConnectTest(unittest.IsolatedAsyncioTestCase):
