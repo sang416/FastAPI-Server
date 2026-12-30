@@ -118,7 +118,7 @@
     "quick_check": true,
     "check_tool_chars": 3000,
     "blocked_tools": [],
-    "tool_limits": {"calc__run_python": 5, "web__search": 10, "web__read_page": 6, "files__create_html": 2, "infographic__create_infographic": 6, "paint__draw_picture": 2},
+    "tool_limits": {"calc__run_python": 5, "web__search": 10, "web__read_page": 10, "files__create_html": 2, "infographic__create_infographic": 6, "paint__draw_picture": 2},
     "tool_timeout_sec": 60,
     "check_timeout_sec": 120,
     "mcp_connect_timeout_sec": 30
