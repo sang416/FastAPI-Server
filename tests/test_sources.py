@@ -3,7 +3,7 @@
 import time
 import unittest
 
-from chatbot.sources import READ_PAGE, SEARCH, Sources
+from chatbot.sources import READ_PAGE, SEARCH, Sources, add_list, gather
 from mcp_servers.web import _format_results
 
 
@@ -87,11 +87,46 @@ class SourcesTest(unittest.TestCase):
         self.assertIn("- [2] [보이드](https://solder.org/2_(x))", text)                              # 이번 [2] 가 아니라 옮겨 온 문장의 것
         self.assertNotIn("[2]", self.sources.file_list(new + "\n" + old + "\n전혀 다른 새 문장이다. [2]", [self.SOLDER]))
 
+    def test_file_without_numbers(self):
+        """모델이 번호를 모두 빼고 옮겨도 그 답변의 출처를 붙인다."""
+        copied = "땜질 접합은 열사이클에서 피로 균열이 생긴다."
+        self.assertIn("- [1] [열 피로](https://solder.org/1)", Sources().file_list(copied, [self.SOLDER, self.COFFEE]))
+        self.assertNotIn("coffee", Sources().file_list(copied, [self.SOLDER, self.COFFEE]))
+        self.assertEqual(Sources().file_list("전혀 상관없는 다른 이야기", [self.SOLDER]), "")
+        self.assertIn("solder.org/2", Sources().file_list(copied + " [논문](https://solder.org/1)", [self.SOLDER]))      # 본문에 링크만 남긴 글
+        self.assertEqual(Sources().file_list(copied + "\n\n## 출처\n\n- [논문](https://solder.org/1)", [self.SOLDER]), "")
+        both = Sources().file_list(copied + " 커피는 에티오피아에서 처음 마셨다고 전해진다.", [self.SOLDER, self.COFFEE])
+        self.assertIn("- [3] [커피](https://coffee.org)", both)                                          # 두 답변을 합친 글
+        self.assertIn("찾아본 페이지", self.sources.file_list("이번에 새로 쓴 글", [self.SOLDER]))          # 이번에 찾아서 쓴 글
+
+    def test_gather_whole_conversation(self):
+        third = "코드 `a[1]` 과 모르는 번호 [1, 9] 다.\n\n**찾아본 페이지**\n\n- [1] [열 피로](https://solder.org/1)"
+        texts, pages = gather([self.SOLDER, "출처 없는 답", self.COFFEE, third])
+        self.assertEqual({n: url for n, (_, url) in pages.items()},
+                         {1: "https://solder.org/1", 2: "https://solder.org/2_(x)", 3: "https://coffee.org"})      # 겹친 커피의 [1] → [3]
+        self.assertEqual(texts[3], "코드 `a[1]` 과 모르는 번호 [1](9) 다.")
+        self.assertIn("[3]", texts[2])
+        self.assertFalse(any("https://" in t for t in texts))
+        self.assertEqual(gather(["배열 [1]"]), (["배열 [1]"], {}))
+
+    def test_add_list_always_adds_every_page(self):
+        _, pages = gather([self.SOLDER, self.COFFEE])
+        full = ["- [1] [열 피로](https://solder.org/1)", "- [2] [보이드](https://solder.org/2_(x))"]
+        for content in ("번호를 뺀 글", "글 [2]\n\n## 출처\n\n- [2] [보이드](https://solder.org/2_(x))"):      # 모델이 쓴 목록은 바꾼다
+            text = add_list(content, pages)
+            self.assertEqual(text.count("출처"), 1)
+            self.assertEqual([line for line in text.splitlines() if "solder.org" in line], full)
+            self.assertIn("coffee.org", text)
+        text = add_list("커피 [1]\n\n**출처**\n- [1] https://coffee.org\n\n끝", pages)                    # 모델이 번호를 새로 매겼다
+        self.assertIn("\n- [열 피로](https://solder.org/1)", text)
+        self.assertEqual(add_list("글", {}), "글")
+
     def test_long_strange_answer_is_quick(self):
         started = time.monotonic()
         for text in ("[1" + ",1" * 50000, "[1]" * 50000, " " * 100000, "- [1] " * 30000, "`" * 50000, "[1] http" * 20000):
             self.sources.missing_list(text)
             self.sources.file_list(text, [text + "\n- [1] [가](https://a.com/1)"])
+            add_list(text, gather([text + "\n- [1] [가](https://a.com/1)"])[1])
         self.assertLess(time.monotonic() - started, 1)
 
 

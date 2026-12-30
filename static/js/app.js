@@ -265,13 +265,15 @@ async function send(text, images = [], docs = [], reader = null) {     // reader
    이벤트 연결
    ===================================================================== */
 
+const SAVE_HTML = "지금까지 대화내용을 HTML로 저장해줘";      // '/html' 만 쓰면 대신 보내는 말. 서버는 이 문장이면 지금 대화만 담는다 (chatbot/agent.py 의 SAVE_CHAT 과 같아야 한다)
+
 // 전송 버튼 / 폼 제출
 form.addEventListener("submit", (e) => {
   e.preventDefault();                            // 페이지 새로고침 막기
   if (!CFG) return;                              // 설정을 아직 못 받았으면 무시
   const spoken = askedByVoice;                   // 음성으로 물었는지 (voice.js)
   askedByVoice = false;
-  const text = input.value.trim();
+  let text = input.value.trim();
   const images = pendingImages;
   const docs = pendingDocs;
   if (uploading) { alert("첨부 준비가 끝난 뒤 전송하세요."); return; }
@@ -280,6 +282,15 @@ form.addEventListener("submit", (e) => {
   openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
   leaveMenu();                                   // menu.js
   if (handleOption(text)) return;                // /web · /check off … (switches.js). 첨부는 다음 질문에 쓰게 그대로 둔다
+  if (/^\/html$/i.test(text)) {
+    if (remote || !chatHistory.length) {         // 원격 제어에는 HTML 도구가 없다 (local.js)
+      input.value = "";
+      addMessage("user", text);
+      addMessage("assistant", remote ? "원격 제어 중에는 쓸 수 없습니다. /remote off 로 끝낸 뒤 다시 써 주세요." : "아직 저장할 대화가 없습니다.");
+      return;
+    }
+    text = SAVE_HTML;
+  }
   if (handleLocal(text, images, docs)) return;   // /file · /remote (local.js)
   input.value = "";
   pendingImages = [];

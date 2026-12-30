@@ -47,7 +47,7 @@ def render_prompt(lines: list[str], server: str | None = None) -> str:
     return text
 
 
-async def build_system_prompt(req: ChatRequest, user_id: str, outside: ExternalModel | None = None) -> str:
+async def build_system_prompt(req: ChatRequest, user_id: str, outside: ExternalModel | None = None, memory: bool = True) -> str:
     """시스템 프롬프트를 만든다.
 
     기본 프롬프트 + 서버마다 (켜짐 → prompt / 꺼짐·연결 안 됨 → prompt_off) + 이전 대화 기록 + system_tail + (추론을 켰으면) think.
@@ -59,6 +59,7 @@ async def build_system_prompt(req: ChatRequest, user_id: str, outside: ExternalM
         req: 화면이 보낸 요청 (스위치 값이 들어 있다).
         user_id: 이전 대화를 읽어 올 사용자.
         outside: 외부 모델에게 보낼 것이면 그 모델의 설정. 그러면 다른 대화의 기록을 넣지 않고, 그 모델에게 줄 안내를 붙인다.
+        memory: False 면 다른 대화의 기록을 넣지 않는다 (지금 대화만 파일로 저장할 때).
 
     Returns:
         시스템 프롬프트.
@@ -67,7 +68,7 @@ async def build_system_prompt(req: ChatRequest, user_id: str, outside: ExternalM
     for sname, cfg in hub.servers.items():
         active = hub.active(sname, req)
         lines = cfg.prompt if active else (cfg.prompt_off if cfg.switch else [])
-        if not lines or (outside and cfg.inject_memory):
+        if not lines or ((outside or not memory) and cfg.inject_memory):
             continue
         part = render_prompt(lines, sname)
         if active and cfg.inject_memory:     # 최근 대화 기록을 안내 바로 뒤에

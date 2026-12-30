@@ -9,6 +9,8 @@
 화면은 이 목록을 읽어 본문의 번호를 링크로 만든다 (static/js/markdown.js 의 findSources).
 내려받는 HTML 파일의 번호는 mcp_servers/files.py 가 같은 방법으로 링크로 만든다. 앞 답변을 파일로 옮기면 번호만 오므로
 그 답변의 목록에서 주소를 찾아 붙인다 (file_list).
+모델이 글을 정리하면서 번호까지 빼면 목록도 사라진다 (실측) → 대화를 통째로 저장할 때는 앞 답변들의 출처를 미리 모아 두었다가
+번호가 있든 없든 파일 끝에 모두 붙인다 (gather · add_list). 다른 말로 부탁한 파일은 어느 답변을 옮겼는지 낱말로 가려 붙인다 (_origin_list).
 목록은 답변이 끝나야 오므로, 찾는 즉시 번호와 주소를 따로 보내 답변이 나오는 동안에도 누를 수 있게 한다 (new_links).
 """
 
@@ -23,6 +25,7 @@ FOUND = re.compile(r"^\[\d+\] (.*)\n주소: (https?://\S+)$", re.MULTILINE)     
 PAGE = re.compile(r"\A\[웹 페이지\] (.*)\n주소: (https?://\S+)$", re.MULTILINE)   # 읽은 페이지의 머리말
 CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.DOTALL)                    # 코드 속의 a[1] 은 출처 번호가 아니다
 CITED = re.compile(r"\[(\d{1,3}(?:\s{0,3},\s{0,3}\d{1,3}){0,20})\](?!\()")      # [1] · [1, 2]
+CODE_OR_CITED = re.compile(f"{CODE.pattern}|{CITED.pattern}", re.DOTALL)
 URL = r"https?://(?:[^\s()<>]|\([^\s()<>]*\))+"                                # 주소 안의 짝 맞는 괄호까지 (위키백과 등)
 LIST_ROW = re.compile(r"^[ \t>]{0,20}(?:[-*+][ \t]{1,5}|\d{1,3}\.[ \t]{1,5})?(?:\*\*)?\[(\d{1,3})\](.*)$", re.MULTILINE)   # 출처 목록의 한 줄
 IN_LINK, BARE = re.compile(rf"\]\(<?({URL})"), re.compile(f"({URL})")
@@ -92,6 +95,68 @@ def listed_pages(text: str) -> dict[int, tuple[str, str]]:
         if found := IN_LINK.search(rest) or BARE.search(rest):
             pages[int(number)] = (rest.strip(), found[1])
     return pages
+
+
+def _cut_list(text: str) -> str:
+    """글의 맨 끝에 있는 출처 목록을 뗀다. 목록 뒤에 다른 글이 있으면 그대로 둔다."""
+    titles = list(LIST_TITLE.finditer(text))
+    if titles and all(not line.strip() or LISTED.match(line) for line in text[titles[-1].end():].splitlines()):
+        return text[:titles[-1].start()].rstrip()
+    return text
+
+
+def gather(answers: list[str]) -> tuple[list[str], dict[int, tuple[str, str]]]:
+    """여러 답변의 출처를 한 목록으로 모은다.
+
+    번호는 답변마다 [1] 부터라서 겹친다 → 겹치는 번호만 새 번호로 바꾼다. 같은 주소는 같은 번호다.
+
+    Args:
+        answers: 한 대화의 답변들.
+
+    Returns:
+        (번호를 맞추고 끝의 목록을 뗀 답변들, {번호: (번호 뒤에 적을 글, 주소)}). 출처가 없으면 답변은 그대로다.
+    """
+    gathered: dict[int, tuple[str, str]] = {}
+    numbers: dict[str, int] = {}                          # 주소 → 번호
+    changes = []                                          # 답변마다 {원래 번호: 새 번호}
+    for answer in answers:
+        change = {}
+        for n, (rest, url) in listed_pages(answer).items():
+            if _same(url) not in numbers:
+                numbers[_same(url)] = new = n if n not in gathered else max(gathered) + 1
+                gathered[new] = (rest.lstrip("* :"), url)
+            change[n] = numbers[_same(url)]
+        changes.append(change)
+    if not gathered:
+        return answers, {}
+
+    def renumber(m: re.Match, change: dict[int, int]) -> str:
+        if not m[1]:                                      # 코드
+            return m[0]
+        cited = [int(n) for n in m[1].split(",")]
+        known = ", ".join(str(change[n]) for n in cited if n in change)
+        other = ", ".join(str(n) for n in cited if n not in change)      # 주소를 모르는 번호 : 다른 답변의 페이지로 이어지지 않게 괄호를 바꾼다
+        return (f"[{known}]" if known else "") + (f"({other})" if other else "")
+
+    return [CODE_OR_CITED.sub(lambda m, c=change: renumber(m, c), _cut_list(answer)) for answer, change in zip(answers, changes)], gathered
+
+
+def add_list(content: str, pages: dict[int, tuple[str, str]]) -> str:
+    """파일에 담을 글 끝에 출처를 모두 붙인다.
+
+    Args:
+        content: 모델이 쓴 글 (마크다운).
+        pages: gather 가 모은 출처.
+
+    Returns:
+        출처 목록을 붙인 글. 모델이 끝에 쓴 목록은 이것으로 바꾼다.
+    """
+    if not pages:
+        return content
+    content = _cut_list(content)
+    renumbered = any(n not in pages or _same(pages[n][1]) != _same(url) for n, (_, url) in listed_pages(content).items())
+    rows = [f"- {rest}" if renumbered else f"- [{n}] {rest}" for n, (rest, _) in sorted(pages.items())]      # 모델이 번호를 새로 매겼으면 번호 없이
+    return content + "\n\n**출처**\n\n" + "\n".join(rows)
 
 
 def _places(text: str) -> dict[int, list[set[str]]]:
@@ -213,7 +278,22 @@ class Sources:
                 lines[n] = f"- [{n}] {next(iter(found.values()))}"
             elif found:
                 lines.pop(n, None)
-        return "\n\n**출처**\n\n" + "\n".join(lines[n] for n in sorted(lines)) if lines else ""
+        if lines:
+            return "\n\n**출처**\n\n" + "\n".join(lines[n] for n in sorted(lines))
+        if listed or LIST_TITLE.search(content) or CITED.search(CODE.sub("", content)):
+            return ""
+        return self._origin_list(content, answers) or self.visited_list(content)      # 번호를 모두 빼고 옮긴 글
+
+    @staticmethod
+    def _origin_list(content: str, answers: list[str]) -> str:
+        """번호 없이 옮긴 글이 어느 답변들에서 왔는지 낱말로 찾아, 그 출처를 모은 목록을 만든다 (못 찾으면 빈 글)."""
+        def words(text: str) -> set[str]:
+            return set(re.findall(r"\w{2,}", re.sub(URL, "", text).lower()))
+
+        here = words(content)
+        used = [a for a in answers if (there := words(_cut_list(a))) and here
+                and len(here & there) / min(len(here), len(there)) >= ALIKE]      # 답변 하나를 줄였거나, 여러 답변을 합쳤거나
+        return add_list("", gather(used)[1])
 
     def visited_list(self, answer: str) -> str:
         """웹에서 찾고도 주소를 하나도 쓰지 않은 답에 붙일, 찾아본 페이지 목록을 만든다.

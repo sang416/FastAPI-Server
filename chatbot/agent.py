@@ -29,6 +29,10 @@
   ① 지난 답변에서 그림을 그렸으면 그때의 도구 요청도 대화에 되살려 보낸다 (with_pictures). 글만 보내면 모델이 '그렸습니다'라는 글만 따라 쓴다
   ② 그래도 그리지 않고 답하면 그 답을 지우고 다시 시킨다 (needs_drawing · retry_prompt). 끝내 그리지 않고 그렸다고 하면 그리지 못했다고 알린다
 
+대화를 HTML로 저장 : 질문이 SAVE_CHAT 한 문장이면 ('/html' 을 치면 화면이 이 문장을 보낸다 — static/js/app.js) 지금 대화만 담게 한다.
+모델은 시스템 프롬프트에 있는 다른 대화의 기록까지 '지금까지'로 보고 파일에 섞었다 (실측). 그래서 그 기록을 주지 않고, 도구도 파일 만들기만 준다.
+앞 답변들의 출처는 서버가 모아 파일 끝에 붙인다. 모델은 글을 정리하면서 출처를 빼기도 한다 (실측).
+
 외부 모델 (external.py) : 소유자가 골랐을 때만 self.model 이 외부 모델이 된다. 답변만 맡기고, 짧은 검사와 점검은 집 모델(self.req.model)이 한다.
 아래의 경우에는 집 모델로 바꾸고 화면에 알린다 (use_home). 바꾼 뒤에는 그 답변이 끝날 때까지 외부로 보내지 않는다.
   ① 외부 모델이 지난 대화를 찾으려고 함 → 고르지 않은 다른 대화가 나가지 않게, 도구를 실행하기 전에 바꾼다
@@ -57,7 +61,7 @@ from chatbot.ollama import BadReplyError, OllamaError
 from chatbot.prompts import build_system_prompt, render_prompt
 from chatbot.review import QUICK_ISSUES, auto_check_reason, check_answer, check_enabled, quick_check
 from chatbot.schema import ChatRequest
-from chatbot.sources import Sources
+from chatbot.sources import Sources, add_list, gather
 from chatbot.stream import to_ndjson
 from chatbot.timing import expectation, timing_conditions
 from chatbot.tokens import fit_messages, room_for_messages
@@ -76,6 +80,9 @@ INFO_TOOL = tool_full_name("infographic", "create_infographic")
 PAINT = CONFIG.tools.paint
 PAINT_TOOL = tool_full_name("paint", "draw_picture")
 HTML_TOOL = tool_full_name("files", "create_html")
+SAVE_CHAT = "지금까지 대화내용을 HTML로 저장해줘"      # static/js/app.js 의 SAVE_HTML 과 같아야 한다 (띄어쓰기는 달라도 알아듣는다)
+SAVE_NOTE = "(이 대화에서 묻고 답한 내용만 담으세요. HTML로 저장해 달라는 부탁과 그 답, /html 사용법 이야기는 빼세요.)"
+CITE_NOTE = "(문장과 표에 달린 [3] 같은 출처 번호는 그대로 옮기세요. 출처 목록은 파일 끝에 저절로 붙으니 쓰지 마세요.)"
 PAINT_RETRIES = 2                 # 그리지 않고 그렸다고 답했을 때 다시 시키는 횟수
 ASK_BACK_CHARS = 200              # 물음표로 끝나도 이보다 길면 되묻는 답으로 보지 않는다
 NOT_DRAWN = "그림을 그리지 못했습니다. 이번 답변에서 새로 만들어진 그림이 없습니다. 그릴 내용을 적어 다시 부탁해 주세요."
@@ -175,8 +182,10 @@ class AgentTurn:
         self.turn_start = max(len(self.conversation) - 1, 0)   # 지금 질문의 위치 (이 뒤로 도구 메시지가 붙는다)
         self.info_query = self.take_prefix(INFO.prefix)         # '/info 질문' 이면 질문, 아니면 None
         self.bible_query = self.take_prefix(BIBLE.prefix)       # '/bible 질문' 이면 질문, 아니면 None
+        self.chat_pages: dict[int, tuple[str, str]] = {}        # 지금 대화의 답변들에 적힌 출처 (저장하는 질문일 때만 모은다)
+        self.saving = self.take_saving_request()                # 지금 대화를 HTML 파일로 저장하는 질문인지
         self.must_draw = self.take_drawing_request()            # 인포그래픽을 꼭 그려야 하는지
-        self.about_pictures = self.talks_about_pictures()
+        self.about_pictures = not self.saving and self.talks_about_pictures()
         self.can_paint = self.about_pictures and user_id == OWNER_ID   # 그림 그리기 도구를 줄지 (소유자만)
         self.restore_pictures()
         self.timing = timing_conditions(self.req) | {"model": self.model}   # 예상 시간을 어림할 때 쓰는 조건
@@ -320,7 +329,7 @@ class AgentTurn:
             await ollama.default_model_ready()               # 거짓말 검사와 오류 때 쓸 집 모델을 미리 올려 둔다
         if expected := expectation(await db.recent_timings(), self.timing):
             yield expected
-        self.system = await build_system_prompt(self.req, self.user_id, external.find(self.model))
+        self.system = await build_system_prompt(self.req, self.user_id, external.find(self.model), memory=not self.saving)
         if self.must_draw:
             if hub.active("infographic", self.req) and models.can(self.model, "tools"):
                 self.system += "\n\n" + render_prompt(INFO.mode_prompt, "infographic")
@@ -376,6 +385,8 @@ class AgentTurn:
         if self.is_last_step or not models.can(self.model, "tools"):
             return []
         tools = hub.enabled_tools(self.req, self.used_tools)
+        if self.saving:
+            return [t for t in tools if t["function"]["name"] == HTML_TOOL]
         if not self.can_paint:
             tools = [t for t in tools if t["function"]["name"] != PAINT_TOOL]
         # 찾기만 하다 그릴 차례를 놓치지 않게, 끝이 가까우면 그림 도구만 준다
@@ -462,7 +473,8 @@ class AgentTurn:
         """
         if name == HTML_TOOL and isinstance(content := (args := parse_args(args) or {}).get("content"), str):
             answers = [m["content"] for m in self.conversation[:self.turn_start] if m["role"] == "assistant" and m.get("content")]
-            args["content"] = content + self.sources.file_list(content, answers)       # 내려받는 파일에도 출처 목록을 넣는다
+            # 내려받는 파일에도 출처 목록을 넣는다
+            args["content"] = add_list(content, self.chat_pages) if self.saving else content + self.sources.file_list(content, answers)
         result = await hub.call(name, args, self.req, self.user_id, self.used_tools)
         result.text = self.sources.renumber(name, result.text)
         self.used_tools.append(name)
@@ -472,6 +484,26 @@ class AgentTurn:
         if name == PAINT_TOOL and result.downloads:
             self.picture = parse_args(args)
         return result
+
+    # ── 대화를 HTML로 저장 ────────────────────────────────────
+    def take_saving_request(self) -> bool:
+        """지금 대화를 저장하라는 질문이면 스위치를 모두 끄고, 이 대화만 담으라는 말을 붙인다. 답변들의 출처도 모은다.
+
+        DB 에는 사용자가 쓴 그대로 저장된다.
+
+        Returns:
+            저장하라는 질문이면 True. 앞에 나눈 대화가 없으면 False.
+        """
+        last = self.conversation[self.turn_start] if self.turn_start else {}
+        if last.get("role") != "user" or "".join((last.get("content") or "").split()) != "".join(SAVE_CHAT.split()):
+            return False
+        answers = [m for m in self.conversation[:self.turn_start] if m["role"] == "assistant" and m.get("content")]
+        texts, self.chat_pages = gather([m["content"] for m in answers])
+        for m, text in zip(answers, texts):
+            m["content"] = text
+        last["content"] += f"\n\n{SAVE_NOTE}" + (f"\n{CITE_NOTE}" if self.chat_pages else "")
+        self.req = self.req.model_copy(update={"switches": dict.fromkeys(hub.servers, False)})      # 웹 검색 · 성경 · 인포그래픽
+        return True
 
     # ── 인포그래픽 ────────────────────────────────────────────
     def take_drawing_request(self) -> bool:

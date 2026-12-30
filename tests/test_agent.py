@@ -15,7 +15,7 @@ from chatbot.database import db
 from chatbot.mcp_hub import hub
 from chatbot.schema import ChatRequest
 from chatbot.timing import expectation
-from config import CONFIG, OWNER_ID
+from config import BASE_DIR, CONFIG, OWNER_ID
 
 READ, SEARCH = "docs__read_document", "web__search"
 
@@ -532,6 +532,59 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pool.saved[-2][2], "더 밝게 해 줘")
         await self.ask_to_draw(say("답"), before=before, question="더 밝게 해 줘", user="g-1")     # 도구를 주지 않으면 기록도 뺀다
         self.assertEqual([sorted(m) for m in self.requests[0]["messages"][1:]], [["content", "role"]] * 3)
+
+
+class SaveChatTest(AgentTest):
+    """'지금까지 대화내용을 HTML로 저장해줘' ('/html') : 지금 대화만 담는다."""
+    BEFORE = ({"role": "user", "content": "김치찌개 끓이는 법"}, {"role": "assistant", "content": "볶다가 끓입니다."})
+
+    def connect_files_and_memory(self):
+        hub.clients.update(history=self.mcp, files=self.mcp)
+        for name in (agent.HTML_TOOL, agent.external.HISTORY_TOOL):
+            hub.routes[name] = tuple(name.split("__"))
+            hub.tools.append({"type": "function", "function": {"name": name, "description": "", "parameters": {}}})
+        memory = patch.object(db, "load_memory", AsyncMock(return_value="다른 대화의 비밀"))
+        memory.start()
+        self.addCleanup(memory.stop)
+
+    async def test_only_this_conversation(self):
+        self.connect_files_and_memory()
+        for question in (agent.SAVE_CHAT, "지금까지 대화 내용을 HTML로 저장해 줘"):
+            with self.subTest(question):
+                self.pool.saved.clear()
+                await self.ask(use(agent.HTML_TOOL), say("만들었습니다"), question=question, before=self.BEFORE,
+                               switches={"web": True, "bible": True, "infographic": True})
+                system, *chat = self.requests[0]["messages"]
+                self.assertNotIn("다른 대화의 비밀", system["content"])
+                self.assertEqual(self.tool_names(0), [agent.HTML_TOOL])                # 다른 대화 · 웹을 찾지 못한다
+                self.assertEqual([m["content"] for m in chat], [*(m["content"] for m in self.BEFORE), f"{question}\n\n{agent.SAVE_NOTE}"])
+                self.assertEqual(self.pool.saved[0][2], question)                      # DB 에는 쓴 그대로
+
+    async def test_sources_of_every_answer_are_in_the_file(self):
+        self.connect_files_and_memory()
+        before = [{"role": "user", "content": "가"}, {"role": "assistant", "content": "사실 [1]\n\n**출처**\n\n- [1] [가](https://a.com/1)"},
+                  {"role": "user", "content": "나"}, {"role": "assistant", "content": "다른 사실 [1]\n\n**출처**\n\n- [1] [나](https://b.com/1)"}]
+        make = [{"message": {"tool_calls": [{"function": {"name": agent.HTML_TOOL, "arguments": {"title": "t", "content": "번호를 뺀 정리"}}}]}}, {"done": True}]
+        with patch.object(self.mcp, "call_tool", AsyncMock(side_effect=self.mcp.call_tool)) as call:
+            await self.ask(make, say("만들었습니다"), question=agent.SAVE_CHAT, before=before)
+        self.assertEqual(call.await_args.args[1]["content"],
+                         "번호를 뺀 정리\n\n**출처**\n\n- [1] [가](https://a.com/1)\n- [2] [나](https://b.com/1)")
+        sent = [m["content"] for m in self.requests[0]["messages"][1:]]
+        self.assertEqual(sent[1::2], ["사실 [1]", "다른 사실 [2]"])                        # 겹친 번호를 바꿔 준다
+        self.assertIn(agent.CITE_NOTE, sent[-1])
+
+    async def test_other_questions_are_as_before(self):
+        self.connect_files_and_memory()
+        for question, before in (("그걸 HTML로 저장해줘", self.BEFORE), (agent.SAVE_CHAT, ())):      # 앞에 나눈 대화가 없으면 보통 질문
+            with self.subTest(question):
+                await self.ask(say("답"), question=question, before=before, switches={"web": True})
+                self.assertIn("다른 대화의 비밀", self.requests[0]["messages"][0]["content"])
+                self.assertIn(agent.external.HISTORY_TOOL, self.tool_names(0))
+                self.assertEqual(self.requests[0]["messages"][-1]["content"], question)
+
+    def test_screen_sends_the_same_words(self):
+        script = (BASE_DIR / "static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn(f'const SAVE_HTML = "{agent.SAVE_CHAT}";', script)
 
 
 class BibleFirstTest(AgentTest):
