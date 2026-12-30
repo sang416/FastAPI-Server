@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -60,7 +61,7 @@ class Paths(Folder):
         os.symlink(self.top / "outside.txt", self.root / "app" / "link.txt")
         with self.assertRaises(LocalError):
             local_files.resolve("app/link.txt")
-        self.assertNotIn("link.txt", local_files.view("app")["text"])
+        self.assertNotIn("link.txt", local_files.listing(self.root / "app"))
 
     def test_other_users_folders(self):
         with patch.object(local_files, "private_folders", return_value=[self.root / "uploads"]):
@@ -73,10 +74,26 @@ class Paths(Folder):
         self.assertEqual(local_files.view("app/a.py 2")["text"], "y = 2")
         self.assertEqual(local_files.view("app/a.py 2")["before"], "x = 1")
         self.assertEqual(local_files.view("a.py")["text"], "app/a.py")            # 이름만 쓰면 찾아 준다
-        self.assertIn("app/", local_files.view("")["text"])
+        self.assertIn("app/", local_files.listing(self.root))
         (self.root / "app" / "bin").write_bytes(b"\0\1")
         with self.assertRaises(LocalError):
             local_files.view("app/bin")
+
+
+    def test_folder_looks_like_ls(self):
+        (self.root / ".env").write_text("KEY=비밀")
+        (self.root / unicodedata.normalize("NFD", "한글.txt")).write_text("가" * 500)
+        text = local_files.view("")["text"]
+        self.assertRegex(text, r"^total \d")
+        self.assertRegex(text, r"(?m)^drwx.* app$")
+        self.assertRegex(text, r"(?m)^-rw.* 1\.5K .* 한글\.txt$")
+        self.assertRegex(text, r"(?m)^-rw.* \.env$")                     # 숨김 파일은 이름만 보이고 열리지 않는다
+        self.assertNotIn("비밀", text)
+        with self.assertRaises(LocalError):
+            local_files.view(".env")
+        self.assertNotIn(".env", local_files.listing(self.root))         # 모델에게 주는 목록에는 없다
+        with patch.object(local_files, "LIST_MAX", 2):
+            self.assertIn("그 밖에", local_files.view("")["text"])
 
 
 class Edits(Folder):

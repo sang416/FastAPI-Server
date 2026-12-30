@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -128,7 +129,7 @@ def read_text(path: Path) -> str:
 
 
 def listing(folder: Path) -> str:
-    """폴더 안의 목록 (폴더 먼저, 볼 수 없는 것은 뺀다)."""
+    """모델에게 주는 폴더 목록 (폴더 먼저, 볼 수 없는 것은 뺀다)."""
     try:
         items = [p for p in folder.iterdir() if allowed(p.resolve())]
     except OSError as e:
@@ -138,6 +139,24 @@ def listing(folder: Path) -> str:
     if len(items) > LIST_MAX:
         lines.append(f"… 그 밖에 {len(items) - LIST_MAX}개")
     return "\n".join(lines) or "(비어 있습니다)"
+
+
+def ls(folder: Path) -> str:
+    """/file 이 화면에 보여 주는 폴더 목록 : 'ls -lha' 의 출력 그대로.
+
+    숨김 파일처럼 열 수 없는 것도 이름은 보인다 (여는 것은 resolve 가 막는다). 모델에게는 주지 않는다.
+    """
+    try:
+        done = subprocess.run(["/bin/ls", "-lha", str(folder)], capture_output=True, timeout=10, check=False,
+                              env={"LC_ALL": "C"})             # C : 터미널에서처럼 . 과 .. 이 맨 앞에 온다
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise LocalError("폴더를 열지 못했습니다.") from e
+    if done.returncode and not done.stdout:
+        raise LocalError("폴더를 열지 못했습니다.")
+    lines = unicodedata.normalize("NFC", done.stdout.decode("utf-8", "replace")).splitlines()     # 맥의 한글 이름은 자모가 나뉘어 있다
+    if len(lines) > LIST_MAX:
+        lines[LIST_MAX:] = [f"… 그 밖에 {len(lines) - LIST_MAX}개"]
+    return "\n".join(lines)
 
 
 def walk(folder: Path) -> Iterator[Path]:
@@ -170,7 +189,7 @@ def find_files(name: str, folder: Path) -> list[str]:
 
 
 def view(text: str) -> dict:
-    """/file 명령 : 폴더면 목록, 파일이면 내용.
+    """/file 명령 : 폴더면 'ls -lha' 의 목록, 파일이면 내용.
 
     Args:
         text: '경로' 또는 '경로 시작줄' 또는 '경로 시작줄-끝줄'.
@@ -190,7 +209,7 @@ def view(text: str) -> dict:
             end = int(match[3]) if match[3] else None
     path = resolve(text)
     if path.is_dir():
-        return {"title": f"{show(path)}/", "text": listing(path), "note": ""}
+        return {"title": f"{show(path)}/", "text": ls(path), "note": ""}
     if not path.exists():
         found = find_files(path.name, root())
         if not found:
