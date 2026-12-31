@@ -47,7 +47,7 @@ OPEN_PATHS = {"/login", "/logout", "/auth/google/login", "/auth/google/callback"
               "/", "/privacy", "/terms", "/logo.png", "/robots.txt",   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
               "/static/style.css", "/static/public/theme.css", "/static/js/markdown.js", "/static/js/share.js"}   # 공유 화면이 쓰는 파일
 OPEN_PREFIX = "/share/"                      # 공유한 대화 (chatbot/history.py)
-OWNER_PATHS = {"/api/health", "/api/tools", "/api/thermal",       # 소유자만 열 수 있는 주소 : 서버 상태 · API 문서
+OWNER_PATHS = {"/api/health", "/api/tools", "/api/thermal", "/api/room/alert",   # 소유자만 열 수 있는 주소 : 서버 상태 · 접근 경보 · API 문서
                "/api/docs", "/api/redoc", "/api/openapi.json"}
 
 LOGIN_MAX_FAILS, LOGIN_WINDOW = 5, 600       # 비밀번호 : 접속 IP 별로 LOGIN_WINDOW 초 동안 이만큼만 틀릴 수 있다

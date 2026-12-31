@@ -80,7 +80,7 @@
           <span title="지금 사용 중인 메모리 / 전체 메모리">메모리 용량 <b><i id="memUsed">--</i> / <i id="memTotal">--</i> GB</b></span>
         </div>
       </div>
-      <div id="room" title="방의 온습도 센서가 잰 값 (10초마다 갱신)" hidden>방온도: <b><i id="roomTemp">--.-</i>°C</b> / 방습도: <b><i id="roomHumidity">--</i>%</b></div>   <!-- 로그인한 사람 모두에게 js/app.js 가 보여 준다. 센서 정보가 없으면 js/room.js 가 숨긴다 -->
+      <div id="room" title="방의 센서가 잰 값" hidden>방온도: <b><i id="roomTemp">--.-</i>°C</b> / 방습도: <b><i id="roomHumidity">--</i>%</b><br>방조도: <b><i id="roomLux">--</i>Lux</b></div>   <!-- 로그인한 사람 모두에게 js/app.js 가 보여 준다. 센서 정보가 없으면 js/room.js 가 숨긴다 -->
     </div>
 
     <div id="historyView" hidden>
@@ -129,6 +129,7 @@
     <button type="button" data-do="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8"/></svg><span>공유</span></button>
     <button type="button" data-do="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg><span>삭제</span></button>
   </dialog>
+  <div id="roomAlert" role="alert" title="누르면 닫힙니다" hidden></div>   <!-- 접근 경보 : js/room.js -->
   <div id="toast" role="status" hidden></div>
 
   <!-- 이 앱의 동작 (DOM 이 다 만들어진 뒤 실행되도록 body 맨 끝에 둔다) -->
