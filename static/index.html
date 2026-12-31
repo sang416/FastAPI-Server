@@ -80,6 +80,7 @@
           <span title="지금 사용 중인 메모리 / 전체 메모리">메모리 용량 <b><i id="memUsed">--</i> / <i id="memTotal">--</i> GB</b></span>
         </div>
       </div>
+      <div id="room" title="방의 온습도 센서가 잰 값 (10초마다 갱신)" hidden>방온도: <b><i id="roomTemp">--.-</i>°C</b> / 방습도: <b><i id="roomHumidity">--</i>%</b></div>   <!-- 로그인한 사람 모두에게 js/app.js 가 보여 준다. 센서 정보가 없으면 js/room.js 가 숨긴다 -->
     </div>
 
     <div id="historyView" hidden>
@@ -146,5 +147,6 @@
   <script src="/static/js/local.js?v=__VERSION__"></script>
   <script src="/static/js/app.js?v=__VERSION__"></script>
   <script src="/static/js/thermal.js?v=__VERSION__"></script>
+  <script src="/static/js/room.js?v=__VERSION__"></script>
 </body>
 </html>

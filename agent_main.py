@@ -39,6 +39,7 @@
   /api/voice/...       음성으로 묻고 듣기 (chatbot/voice.py)
   /api/local/...       '/file' · '/remote' (chatbot/remote.py). Google 로그인한 소유자만
   /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
+  GET  /api/room       방의 온도 · 습도 (화면이 10초마다 부른다)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
   GET  /auth/google/login · /auth/google/callback   Google 로그인
@@ -111,6 +112,7 @@ from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
 from chatbot.public_pages import home_page, logo_url, router as public_router, static_version
+from chatbot.room import room
 from chatbot.schema import ChatRequest
 from chatbot.stream import with_heartbeat
 from chatbot.thermal import thermal
@@ -315,6 +317,11 @@ async def download_file(name: str, user: User = Depends(current_user)) -> FileRe
 @app.get("/api/thermal")
 async def thermal_status() -> JSONResponse:
     return JSONResponse(thermal.read(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/room")
+async def room_status() -> JSONResponse:
+    return JSONResponse(await room.read(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/tools")

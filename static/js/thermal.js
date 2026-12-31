@@ -11,11 +11,11 @@ const THERMAL_MS = 1000;
 const thermalBox = document.getElementById("thermal");
 const thermalValues = document.getElementById("thermalValues");
 
-/** 값이 화면에 보일 때까지 기다린다 (메뉴가 닫혔거나 접혔거나 대화이력을 보는 중이면 안 보인다). */
-function whenThermalShown() {
+/** element 가 화면에 보일 때까지 기다린다 (메뉴가 닫혔거나 접혔거나 대화이력을 보는 중이면 안 보인다). room.js 도 쓴다. */
+function whenShown(element) {
   return new Promise((resolve) => {
     const check = () => {
-      if (!thermalValues.getClientRects().length) return;
+      if (!element.getClientRects().length) return;
       document.removeEventListener("menuchange", check);
       resolve();
     };
@@ -36,7 +36,7 @@ function showThermal({ cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_tota
 
 async function watchThermal() {
   while (true) {
-    await whenThermalShown();
+    await whenShown(thermalValues);
     await whenVisible();                         // app.js
     const startedAt = Date.now();
     try {

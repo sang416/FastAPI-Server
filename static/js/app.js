@@ -17,6 +17,7 @@
      local.js        내 컴퓨터의 파일 : /file · /remote (소유자)
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
      thermal.js      컴퓨터 온도 · 팬 속도 · 소비전력 · 메모리 (1초마다 갱신)
+     room.js         방 온도 · 습도 (10초마다 갱신)
 
    share.js 는 이 화면이 아니라 공유된 대화 화면(public/share.html)의 것이다.
 
@@ -34,6 +35,7 @@
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      POST /api/voice/ready · listen · speak   음성 (chatbot/voice.py)
      GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_total_gb }  — 1초마다, 소유자만
+     GET  /api/room       { available, temp, humidity }  — 10초마다
      GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
      DELETE /api/history/{id} · PUT · DELETE …/pin · POST · DELETE …/share   삭제 · 고정 · 공유 (chatbot/history.py)
@@ -413,6 +415,7 @@ async function init() {
   fileInput.accept = fileAccept();
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
+  document.getElementById("room").hidden = false;                                  // 방 온도 · 습도는 모두에게
   showVoiceOptions();                            // voice.js
   micBtn.hidden = !CFG.voice;                    // 음성을 쓸 수 있는 사용자에게만 (chatbot/voice.py 의 screen_options)
   reflectBox.checked = CFG.reflect;              // 답변 점검의 처음 값 (config.json 의 agent.reflect)
