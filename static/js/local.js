@@ -2,7 +2,8 @@
    내 컴퓨터의 파일 : /file (보기) · /remote (고른 모델로 고치기)
    ---------------------------------------------------------------------
    Google 계정으로 로그인한 소유자만 쓴다 (CFG.local, 서버 chatbot/remote.py).
-   여기서 주고받는 것은 대화 기록(chatHistory) · DB 에 남기지 않는다.
+   여기서 주고받는 것은 대화이력(DB)에 남지만, 모델에게 보내는 기록(chatHistory)에는 넣지 않는다
+   → 보통 질문을 하거나 외부 모델을 골라도 파일 내용이 딸려 가지 않는다.
    원격 제어 중에 모델이 고친 것은 '적용'을 눌러야 저장된다.
    ===================================================================== */
 let remote = null;                       // 원격 제어 중이면 { folder, history: [], notes: [] }
@@ -18,7 +19,7 @@ function handleLocal(text, images, docs) {
   addMessage("user", text);
   if (!CFG.local) addLocalNote("Google 계정으로 로그인한 소유자만 쓸 수 있는 명령입니다.");
   else if (file) showFile((file[1] || "").trim());
-  else if (control) switchRemote((control[1] || "").trim());
+  else if (control) switchRemote((control[1] || "").trim(), text);
   else askRemote(text);
   return true;
 }
@@ -27,6 +28,21 @@ function addLocalNote(text) {
   const bubble = addMessage("assistant", text);
   scrollDown();
   return bubble;
+}
+
+/** 서버를 거치지 않고 화면이 바로 답한 명령을 대화이력에 남긴다. 남기지 못해도 명령은 그대로 된다. */
+async function saveNote(text, answer) {
+  try {
+    await postJson("/api/local/note", { text, answer, session_id: sessionId });
+    refreshHistory();                                 // history.js
+  } catch (e) {
+    console.warn("대화이력에 남기지 못했습니다.", e);
+  }
+}
+
+/** 원격 제어 중에 쓴 다른 명령어(/web off · /html …)도 남긴다. 답은 방금 화면에 나온 말풍선이다. */
+function saveRemoteCommand(text) {
+  if (remote) saveNote(text, list.lastElementChild.querySelector(".bubble").textContent);
 }
 
 async function postJson(url, body) {
@@ -102,23 +118,43 @@ async function paintCode(pre, text, before, lang) {
 async function showFile(path) {
   const bubble = addLocalNote("");
   try {
-    const data = await postJson("/api/local/file", { path });
-    const code = element("pre", "local-code dark", data.text);
-    bubble.append(element("div", "local-title", data.title), code);
-    const lang = codeLang(data.title);
-    if (lang) paintCode(code, data.text, data.before, lang);
-    if (data.note) bubble.appendChild(element("div", "meta", data.note));
-    bubble.appendChild(makeCopyButton(data.text));
+    drawFile(bubble, await postJson("/api/local/file", { path, session_id: sessionId }));
   } catch (e) {
     showError(bubble.appendChild(element("div")), e.message);
   }
+  refreshHistory();
   scrollDown();
 }
 
+function drawFile(bubble, { title, text, note, before }) {
+  const code = element("pre", "local-code dark", text);
+  bubble.append(element("div", "local-title", title), code);
+  const lang = codeLang(title);
+  if (lang) paintCode(code, text, before, lang);
+  if (note) bubble.appendChild(element("div", "meta", note));
+  bubble.appendChild(makeCopyButton(text));
+}
+
+/** 대화이력에서 연 /file · /remote 의 답을 다시 그린다 (local 의 모양은 chatbot/remote.py 의 keep). */
+function showSavedLocal(content, local) {
+  if (local.kind === "note") return addMessage("assistant", content);
+  const bubble = addMessage("assistant", "");
+  if (local.kind === "file") return drawFile(bubble, { title: local.name, text: content, note: local.note });
+  bubble.dataset.safe = "1";                     // askRemote 와 같게 : 이미지 · 링크를 뺀다
+  const answer = bubble.appendChild(element("div", "md"));
+  answer.innerHTML = renderMarkdown(content, {}, true);
+  for (const change of local.proposals || []) {
+    const card = bubble.appendChild(element("div", "proposal"));
+    card.append(element("div", "local-title", (change.new ? "새 파일 · " : "수정 · ") + change.path), diffBox(change),
+                element("div", "meta", "그때 제안한 수정입니다. 여기서는 적용할 수 없습니다."));
+  }
+}
+
 /** /remote [폴더] : 켜기 · 폴더 바꾸기.  켜진 상태에서 그냥 치거나 off 를 붙이면 끝낸다. */
-async function switchRemote(arg) {
+async function switchRemote(arg, text) {
+  const answer = (note) => { addLocalNote(note); saveNote(text, note); };
   if (arg === "off" || (!arg && remote)) {
-    addLocalNote(remote ? "원격 제어를 끝냈습니다." : "원격 제어 중이 아닙니다.");
+    answer(remote ? "원격 제어를 끝냈습니다." : "원격 제어 중이 아닙니다.");
     endRemote();
     return;
   }
@@ -127,11 +163,11 @@ async function switchRemote(arg) {
     remote = { folder, history: [], notes: [] };
     remoteBanner.querySelector("span").textContent = "원격 제어 중 · " + full;
     remoteBanner.hidden = false;
-    addLocalNote("원격 제어를 시작합니다. 작업 폴더: " + full
+    answer("원격 제어를 시작합니다. 작업 폴더: " + full
       + "\n메뉴에서 고른 모델이 파일을 읽고 고칩니다. 고친 것은 '적용'을 눌러야 저장됩니다."
       + "\n끝내려면 /remote off");
   } catch (e) {
-    addLocalNote(e.message);
+    answer(e.message);
   }
 }
 
@@ -146,7 +182,7 @@ remoteBanner.querySelector("button").addEventListener("click", () => {
   addLocalNote("원격 제어를 끝냈습니다.");
 });
 
-/** 원격 제어 중의 질문. 대화는 remote.history 에만 둔다. */
+/** 원격 제어 중의 질문. 모델에게 보낼 기록은 remote.history 에만 둔다 (대화이력에는 서버가 남긴다). */
 async function askRemote(text) {
   const session = remote;
   const content = [...session.notes.splice(0), text].join("\n");       // 적용 · 취소한 일을 모델에게 알린다
@@ -157,7 +193,7 @@ async function askRemote(text) {
   sentAt = Date.now();
   showSendButton();
   const body = { messages: session.history.slice(-19), model: chosenModel, think: thinkBox.checked,
-                 folder: session.folder, request_id: newSessionId() };
+                 folder: session.folder, request_id: newSessionId(), text, session_id: sessionId };
   const signal = controller.signal;
   signal.addEventListener("abort", () => {
     fetch(`/api/local/chat/${body.request_id}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
@@ -176,6 +212,7 @@ async function askRemote(text) {
     if (e.name !== "AbortError") showError(view.answer, "요청 실패: " + e.message);
     session.history.pop();
   } finally {
+    refreshHistory();
     view.close();
     controller = null;
     showSendButton();

@@ -17,6 +17,10 @@ from config import CONFIG, OWNER_ID
 
 DB = CONFIG.database            # url · memory_messages · memory_msg_chars
 ATTACH_MARK = CONFIG.upload.attach_mark
+TITLE_CHARS = 40
+# meta 에 이 이름이 있으면 '/file' · '/remote' 의 기록이다 (chatbot/remote.py). 컴퓨터의 파일 내용이 들어 있을 수 있어
+# 대화이력에서만 보인다 : 다른 대화의 기억 · 지난 대화 검색(mcp_servers/history.py) · 공유 화면에는 넣지 않는다
+LOCAL_META = "local"
 
 DB_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS chat_users (
@@ -118,6 +122,45 @@ class Database:
         except Exception as e:
             log(f"[DB] 사용자 저장 실패: {e!r}")
 
+    async def save_messages(self, user_id: str, session_id: str | None, rows: list[tuple[str, str, dict]],
+                            title: str = "") -> bool:
+        """대화에 메시지들을 한 트랜잭션으로 더한다.
+
+        Args:
+            user_id: 사용자 id.
+            session_id: 대화 id. 없으면 저장하지 않는다.
+            rows: (role, content, meta) 들.
+            title: 처음 저장하는 대화의 제목. 비우면 이미 있는 대화에만 더한다 (그새 지운 대화가 되살아나지 않게).
+
+        Returns:
+            정말 저장됐는지. 실패해도 예외를 던지지 않으므로 대화는 계속된다.
+        """
+        if not self.pool or not session_id:
+            return False
+        try:
+            async with self.pool.acquire() as conn, conn.transaction():
+                # 대화 id 는 브라우저가 만든 값이다 → 이미 있는 대화면 주인이 같을 때만 이어 쓴다
+                if title:
+                    mine = await conn.fetchval(
+                        """INSERT INTO chat_sessions (id, title, user_id) VALUES ($1, $2, $3)
+                           ON CONFLICT (id) DO UPDATE SET updated_at = now() WHERE chat_sessions.user_id = $3
+                           RETURNING true""", session_id, title[:TITLE_CHARS], user_id)
+                else:
+                    mine = await conn.fetchval(
+                        "UPDATE chat_sessions SET updated_at = now() WHERE id = $1 AND user_id = $2 RETURNING true",
+                        session_id, user_id)
+                if not mine:
+                    log("[DB] 저장하지 않음: 지웠거나 다른 사용자의 대화 id")
+                    return False
+                await conn.executemany(
+                    """INSERT INTO chat_messages (session_id, role, content, meta)
+                       VALUES ($1, $2, $3, $4::jsonb)""",
+                    [(session_id, role, content, json.dumps(meta, ensure_ascii=False)) for role, content, meta in rows])
+        except Exception as e:
+            log(f"[DB] 저장 실패: {e!r}")
+            return False
+        return True
+
     async def load_memory(self, user_id: str, exclude_session: str | None) -> str:
         """이 사용자의 이전 대화 중 최근 memory_messages 개를 글로 만든다.
 
@@ -132,10 +175,10 @@ class Database:
             return ""
         # 질문과 답변은 같은 트랜잭션이라 created_at 이 같다 → id 로 순서를 확정한다
         rows = await self.pool.fetch(
-            """SELECT m.role, m.content, m.created_at, s.title
+            f"""SELECT m.role, m.content, m.created_at, s.title
                  FROM chat_messages m
                  JOIN chat_sessions s ON s.id = m.session_id
-                WHERE s.user_id = $3 AND m.session_id IS DISTINCT FROM $1
+                WHERE s.user_id = $3 AND m.session_id IS DISTINCT FROM $1 AND NOT m.meta ? '{LOCAL_META}'
                 ORDER BY m.created_at DESC, m.id DESC
                 LIMIT $2""",
             exclude_session, DB.memory_messages, user_id,
@@ -154,7 +197,7 @@ class Database:
         return "\n".join(lines)
 
     async def save_turn(self, user_id: str, req: ChatRequest, answer: str, meta: dict) -> bool:
-        """마지막 질문과 최종 답변을 한 트랜잭션으로 저장한다.
+        """마지막 질문과 최종 답변을 저장한다.
 
         Args:
             user_id: 사용자 id.
@@ -163,36 +206,16 @@ class Database:
             meta: 답변과 함께 남길 부가 정보.
 
         Returns:
-            정말 저장됐는지. 실패해도 예외를 던지지 않으므로 대화는 계속된다.
+            정말 저장됐는지.
         """
-        if not self.pool or not req.session_id or not req.messages:
+        if not req.messages:
             return False
         user = req.messages[-1]
         # 대화 제목 = 첫 질문 앞 40자 (첨부 목록은 빼고). 이미 있는 대화면 updated_at 만 갱신
-        title = (user.content.split(ATTACH_MARK)[0].strip() or "첨부 파일")[:40]
+        title = user.content.split(ATTACH_MARK)[0].strip() or "첨부 파일"
         user_meta = {"images": len(user.images or [])}   # 이미지 자체(base64)는 너무 커서 개수만
-        try:
-            async with self.pool.acquire() as conn, conn.transaction():
-                # 대화 id 는 브라우저가 만든 값이다 → 이미 있는 대화면 주인이 같을 때만 이어 쓴다
-                mine = await conn.fetchval(
-                    """INSERT INTO chat_sessions (id, title, user_id) VALUES ($1, $2, $3)
-                       ON CONFLICT (id) DO UPDATE SET updated_at = now() WHERE chat_sessions.user_id = $3
-                       RETURNING true""",
-                    req.session_id, title, user_id,
-                )
-                if not mine:
-                    log("[DB] 저장하지 않음: 다른 사용자의 대화 id")
-                    return False
-                await conn.executemany(
-                    """INSERT INTO chat_messages (session_id, role, content, meta)
-                       VALUES ($1, $2, $3, $4::jsonb)""",
-                    [(req.session_id, "user", user.content, json.dumps(user_meta)),
-                     (req.session_id, "assistant", answer, json.dumps(meta, ensure_ascii=False))],
-                )
-        except Exception as e:
-            log(f"[DB] 저장 실패: {e!r}")
-            return False
-        return True
+        return await self.save_messages(user_id, req.session_id,
+                                        [("user", user.content, user_meta), ("assistant", answer, meta)], title)
 
     # ── 대화이력 (화면의 메뉴) ─────────────────────────────────
     async def list_sessions(self, user_id: str, before: datetime | None, limit: int) -> list[dict]:
@@ -237,10 +260,11 @@ class Database:
             메시지들 (오래된 → 최근 순). 없거나 다른 사용자의 대화면 None.
             images 는 질문에 붙였던 이미지 수 (이미지 자체는 저장하지 않는다), downloads 는 답변과 함께 만든 파일 이름들,
             picture 는 그림을 그린 답변이면 그때의 도구 인자다 (schema.Message).
+            local 은 '/file' · '/remote' 의 기록이면 화면에 그리는 데 쓰는 값이다 (remote.py). 아니면 None.
         """
         rows = await self.pool.fetch(
-            """SELECT m.role, m.content, (m.meta->>'images')::int AS images, m.meta->>'downloads' AS downloads,
-                      m.meta->>'picture' AS picture
+            f"""SELECT m.role, m.content, (m.meta->>'images')::int AS images, m.meta->>'downloads' AS downloads,
+                      m.meta->>'picture' AS picture, m.meta->>'{LOCAL_META}' AS local
                  FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
                 WHERE s.id = $2 AND s.user_id = $1
                 ORDER BY m.id""", user_id, session_id)
@@ -248,6 +272,7 @@ class Database:
         for message, row in zip(messages, rows):
             message["downloads"] = json.loads(row["downloads"] or "[]")
             message["picture"] = json.loads(row["picture"] or "null")
+            message["local"] = json.loads(row["local"] or "null")
         return messages or None
 
     # 아래 넷은 바꾼 대화가 없으면(없는 대화 · 다른 사용자의 대화) None 을 돌려준다
@@ -297,9 +322,9 @@ class Database:
             질문 · 답변들. 없는 링크면 None.
         """
         rows = await self.pool.fetch(
-            """SELECT m.role, m.content, (m.meta->>'images')::int AS images
+            f"""SELECT m.role, m.content, (m.meta->>'images')::int AS images
                  FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
-                WHERE s.share_token = $1 AND m.id <= s.share_upto
+                WHERE s.share_token = $1 AND m.id <= s.share_upto AND NOT m.meta ? '{LOCAL_META}'
                 ORDER BY m.id""", token)
         return self._messages(rows)
 

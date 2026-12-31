@@ -1,6 +1,7 @@
 """대화이력 : 목록 · 고정 · 삭제 · 공유. 자기 대화만 다룰 수 있고, 공유 화면만 로그인 없이 열린다."""
 
 import asyncio
+import inspect
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
@@ -74,6 +75,33 @@ class HistoryRows(unittest.IsolatedAsyncioTestCase):
             sql, *args = base.pool.fetchval.await_args.args
             self.assertIn("WHERE id = $2 AND user_id = $1", sql)
             self.assertEqual(args[:2], ["g-1", "s"])
+
+
+class LocalRecords(unittest.IsolatedAsyncioTestCase):
+    """'/file' · '/remote' 의 기록에는 컴퓨터의 파일 내용이 있을 수 있다 → 대화이력에서만 보인다."""
+
+    async def test_left_out_of_memory_search_and_share(self):
+        base = Database()
+        base.pool = AsyncMock()
+        base.pool.fetch.return_value = []
+        await base.load_memory("g-1", None)
+        await base.load_shared("abc")
+        for call in base.pool.fetch.await_args_list:
+            self.assertIn("AND NOT m.meta ? 'local'", call.args[0])
+        self.assertIn("AND NOT m.meta ? 'local'", inspect.getsource(history_tool.search))
+
+    async def test_only_local_records_cannot_be_shared(self):
+        for shared, ok in (([{"role": "user"}], True), (None, False)):
+            with patch.object(db, "share_session", AsyncMock(return_value="abc")), \
+                 patch.object(db, "load_shared", AsyncMock(return_value=shared)), \
+                 patch.object(db, "unshare_session", AsyncMock(return_value=True)) as undo:
+                if ok:
+                    self.assertEqual(await history.history_share("s", ME), {"path": "/share/abc"})
+                else:
+                    with self.assertRaises(HTTPException) as e:
+                        await history.history_share("s", ME)
+                    self.assertEqual(e.exception.status_code, 400)
+            self.assertEqual(undo.await_count, 0 if ok else 1)
 
 
 class DeleteWhileAnswering(unittest.IsolatedAsyncioTestCase):

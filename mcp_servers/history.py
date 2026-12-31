@@ -3,7 +3,7 @@
 도구
   search(query, limit)   PostgreSQL 에 저장된 이전 대화에서 단어가 모두 들어간 메시지 찾기
 
-- 부른 사용자의 대화만 찾는다
+- 부른 사용자의 대화만 찾는다. '/file' · '/remote' 의 기록은 찾지 않는다 (chatbot/database.py 의 LOCAL_META)
 - SELECT 만 한다. 저장은 chatbot/database.py 가 한다 (같은 config.database 설정을 쓴다)
 - 도구 호출이 드물어서 연결 풀 없이 호출마다 연결한다
 """
@@ -59,7 +59,7 @@ async def search(query: str, ctx: Context, limit: int = 10) -> str:
         SELECT m.role, m.content, m.created_at, s.title
           FROM chat_messages m
           JOIN chat_sessions s ON s.id = m.session_id
-         WHERE s.user_id = $1 AND {where}
+         WHERE s.user_id = $1 AND NOT m.meta ? 'local' AND {where}
          ORDER BY m.created_at DESC, m.id DESC
          LIMIT {limit}"""
 

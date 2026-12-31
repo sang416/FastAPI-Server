@@ -1,5 +1,7 @@
 """chatbot/remote.py · local_files.py : 파일 명령은 Google 로그인한 소유자만, 정한 폴더 안에서만, '적용'해야 저장한다."""
 
+import asyncio
+import json
 import os
 import subprocess
 import tempfile
@@ -12,6 +14,7 @@ from fastapi import HTTPException
 
 from chatbot import auth, local_files, remote
 from chatbot.auth import OWNER, User
+from chatbot.database import db
 from chatbot.local_files import LocalError, Workspace
 from chatbot.tokens import message_tokens, room_for_messages
 from config import OWNER_ID
@@ -244,3 +247,69 @@ class Loop(Folder, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(sizes), 8)
         self.assertLessEqual(max(sizes), 0)
         self.assertIsNone(events[-1]["tokens_per_sec"])
+
+
+class Kept(Folder, unittest.IsolatedAsyncioTestCase):
+    """입력과 결과가 대화이력에 남는다. 모두 'local' 표시가 붙어 공유 · 기억 · 검색에서 빠진다 (test_history.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.user, self.saved = User(OWNER_ID), []
+
+        async def save(user_id, session_id, rows, title=""):
+            self.assertEqual((user_id, session_id), (OWNER_ID, "s"))
+            self.saved += [(role, content, meta["local"], title) for role, content, meta in rows]
+            return True
+
+        p = patch.object(db, "save_messages", save)
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def test_file(self):
+        await remote.view_file(remote.PathRequest(path="app/a.py", session_id="s"), self.user)
+        self.assertEqual(self.saved, [("user", "/file app/a.py", {"kind": "input"}, "/file app/a.py"),
+                                      ("assistant", "x = 1\ny = 2", {"kind": "file", "name": "app/a.py", "note": ""}, "")])
+        self.saved.clear()
+        with self.assertRaises(HTTPException):
+            await remote.view_file(remote.PathRequest(path=".env", session_id="s"), self.user)
+        self.assertEqual([(role, local["kind"]) for role, _, local, _ in self.saved], [("user", "input"), ("assistant", "note")])
+
+    async def test_note(self):
+        answer = await remote.save_note(remote.Note(text="/remote off", answer="원격 제어를 끝냈습니다.", session_id="s"), self.user)
+        self.assertEqual(answer, {"saved": True})
+        self.assertEqual([row[1] for row in self.saved], ["/remote off", "원격 제어를 끝냈습니다."])
+
+    async def ask(self, *events):
+        async def run(*_args):
+            for event in events:
+                if isinstance(event, Exception):
+                    raise event
+                if event == "멈춤":
+                    await asyncio.Event().wait()
+                yield event
+
+        req = remote.LocalChat(messages=[{"role": "user", "content": "(소유자가 a.py 의 수정을 적용했습니다.)\n고쳐줘"}],
+                               text="고쳐줘", session_id="s")
+        with patch.object(remote, "run", run), patch.object(remote, "log"):
+            return [json.loads(line) async for line in remote.stream(req, self.user, self.root)]
+
+    async def test_answer(self):
+        change = {"id": "1", "path": "a.py", "new": False, "diff": "-x\n+y", "live": True, "before": "x", "after": "y"}
+        events = await self.ask({"content": "읽어 볼게요"}, {"tool_call": {}}, {"content": "바꿨"}, {"content": "습니다."},
+                                {"proposal": change}, {"done": True, "saved": False})
+        self.assertTrue(events[-1]["saved"])
+        self.assertEqual(self.saved, [("user", "고쳐줘", {"kind": "input"}, "고쳐줘"), ("assistant", "바꿨습니다.", {
+            "kind": "answer", "proposals": [{"path": "a.py", "new": False, "diff": "-x\n+y"}]}, "")])
+
+    async def test_question_stays_after_error_or_stop(self):
+        for event in ({"error": "너무 많음"}, RuntimeError("x")):
+            self.saved.clear()
+            events = await self.ask({"content": "음"}, event)
+            self.assertEqual([(row[0], row[2]["kind"]) for row in self.saved], [("user", "input"), ("assistant", "note")])
+            self.assertEqual(self.saved[1][1], events[-1]["error"])
+        self.saved.clear()
+        task = asyncio.create_task(self.ask({"content": "음"}, "멈춤"))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual([row[1] for row in self.saved], ["고쳐줘"])

@@ -10,6 +10,7 @@
 공유
 - 링크를 아는 사람은 누구나 볼 수 있다. 주소의 token 은 추측할 수 없는 무작위 값이다.
 - 공유를 누른 때까지의 대화만 보인다. 그 뒤에 나눈 대화는 다시 공유를 눌러야 같은 링크에 더해진다.
+- '/file' · '/remote' 의 기록은 보이지 않는다. 그것만 있는 대화는 공유할 수 없다.
 - 다른 사람이 쓴 글을 이 사이트의 주소로 보여 주는 화면이라, SHARE_POLICY 로 정해 둔 스크립트만 실행되게 한다.
 """
 
@@ -119,7 +120,11 @@ async def history_unpin(session_id: str, user: User = Depends(current_user)) -> 
 
 @router.post("/api/history/{session_id}/share")
 async def history_share(session_id: str, user: User = Depends(current_user)) -> dict:
-    return {"path": "/share/" + found(await db.share_session(user.id, session_id))}
+    token = found(await db.share_session(user.id, session_id))
+    if not await db.load_shared(token):
+        await db.unshare_session(user.id, session_id)
+        raise HTTPException(400, "/file 과 /remote 의 내용은 공유할 수 없습니다. 이 대화에는 그 밖의 대화가 없습니다.")
+    return {"path": "/share/" + token}
 
 
 @router.delete("/api/history/{session_id}/share")

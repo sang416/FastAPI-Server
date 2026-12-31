@@ -242,7 +242,7 @@ async function send(text, images = [], docs = [], reader = null) {     // reader
     //     그림을 그렸으면 그 기록(picture)도 남긴다 → 없으면 모델이 다음에는 그리지 않고 그렸다고만 한다
     if (view.text && !view.failed) history.push({ role: "assistant", content: view.text, picture: view.picture });
     else { history.pop(); reader?.stop(); }
-    if (!historyView.hidden) loadHistory();      // 펼쳐 둔 대화이력에 방금 대화를 올린다
+    refreshHistory();                            // 펼쳐 둔 대화이력에 방금 대화를 올린다 (history.js)
 
   } catch (e) {
     // 중지 · "새 대화" · 지난 대화 열기로 직접 취소한 경우(AbortError)는 오류로 표시하지 않는다
@@ -284,12 +284,13 @@ form.addEventListener("submit", (e) => {
 
   openTurn++;                                    // 열고 있던 지난 대화가 늦게 와도 이 질문을 덮지 않게 (history.js)
   leaveMenu();                                   // menu.js
-  if (handleOption(text)) return;                // /web · /check off … (switches.js). 첨부는 다음 질문에 쓰게 그대로 둔다
+  if (handleOption(text)) { saveRemoteCommand(text); return; }      // /web · /check off … (switches.js). 첨부는 다음 질문에 쓰게 그대로 둔다
   if (/^\/html$/i.test(text)) {
     if (remote || !chatHistory.length) {         // 원격 제어에는 HTML 도구가 없다 (local.js)
       input.value = "";
       addMessage("user", text);
       addMessage("assistant", remote ? "원격 제어 중에는 쓸 수 없습니다. /remote off 로 끝낸 뒤 다시 써 주세요." : "아직 저장할 대화가 없습니다.");
+      saveRemoteCommand(text);
       return;
     }
     text = SAVE_HTML;

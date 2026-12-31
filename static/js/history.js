@@ -3,7 +3,8 @@
    ---------------------------------------------------------------------
    GET /api/history?before=시각  { pinned, sessions: [{id, title, updated_at}], more }   title = 첫 질문의 앞부분
                                  pinned = 고정한 대화 (모양은 sessions 와 같다. 첫 쪽에만 온다) → 목록 위에 늘 보인다
-   GET /api/history/{id}         { messages: [{role, content, images, downloads, picture}] }   images = 붙였던 이미지 수
+   GET /api/history/{id}         { messages: [{role, content, images, downloads, picture, local}] }   images = 붙였던 이미지 수
+                                 local = '/file' · '/remote' 의 기록 (local.js 가 그린다. 이어서 물어도 모델에게 보내지 않는다)
    고정 · 공유 · 삭제 메뉴는 history_menu.js
    연 대화는 이어서 질문할 수 있다 (같은 대화 id 로 저장된다).
    ===================================================================== */
@@ -19,6 +20,10 @@ function showHistory(open) {
   historyView.hidden = !open;
   document.dispatchEvent(new Event("menuchange"));
   if (open) loadHistory();
+}
+/** 펼쳐 둔 대화이력이 있으면 목록을 새로 받는다. */
+function refreshHistory() {
+  if (!historyView.hidden) loadHistory();
 }
 document.getElementById("historyOpen").addEventListener("click", () => showHistory(true));
 document.getElementById("historyBack").addEventListener("click", () => showHistory(false));
@@ -156,8 +161,11 @@ function splitAttachments(content) {
 }
 
 /** 저장된 메시지 하나를 말풍선으로 그린다. */
-function showSavedMessage({ role, content, images, downloads = [] }) {
-  if (role === "user") {
+function showSavedMessage({ role, content, images, downloads = [], local }) {
+  if (local) {
+    if (role === "user") addMessage("user", content);
+    else showSavedLocal(content, local);         // local.js
+  } else if (role === "user") {
     const { text, docs } = splitAttachments(content);
     const bubble = addMessage("user", text, [], docs);
     if (images) {
@@ -189,7 +197,7 @@ async function openConversation(id) {
   }
   if (turn !== openTurn) return;                 // 그새 다른 대화를 골랐거나 질문을 보냈다
   if (controller && !confirm("답변을 만드는 중입니다. 멈추고 이 대화를 열까요?")) return;
-  switchConversation(id, messages.map(({ role, content, picture }) => ({ role, content, picture })));   // app.js
+  switchConversation(id, messages.filter((m) => !m.local).map(({ role, content, picture }) => ({ role, content, picture })));   // app.js
   list.replaceChildren();
   messages.forEach(showSavedMessage);
   scrollDown();
