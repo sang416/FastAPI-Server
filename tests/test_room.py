@@ -151,6 +151,15 @@ class RoomTest(unittest.IsolatedAsyncioTestCase):
         await self.until(self.csv.exists)
         self.assertTrue(self.csv.read_text(encoding="utf-8").endswith(",,,\n"))
 
+    async def test_hidden_values_are_still_saved_and_watched(self):
+        module.ROOM = RoomConfig(show=False)                                 # setUp 의 patch 가 되돌린다
+        self.assertEqual(await self.room.read(), {**NOTHING, "available": False})
+        self.assertTrue(self.room.read_alert()["available"])
+        await self.until(lambda: self.room.shown)
+        self.room.log_turn -= 1
+        await self.until(self.csv.exists)
+        self.assertTrue(self.csv.read_text(encoding="utf-8").endswith(",21.2,43,1113\n"))
+
     async def test_no_settings(self):
         with patch.object(module, "settings", lambda: None):
             self.assertFalse(self.room.start())

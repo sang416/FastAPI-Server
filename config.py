@@ -319,6 +319,7 @@ class LocalConfig(_Strict):
 
 
 class RoomConfig(_Strict):
+    show: bool = True                             # 메뉴에 방 온도 · 습도 · 조도를 보여 줄지 (저장과 접근 경보는 상관없다)
     read_sec: int = Field(60, ge=1, le=86400)     # 방 온도 · 습도 · 조도를 새로 읽는 주기
     screen_sec: int = Field(60, ge=1, le=86400)   # 메뉴 화면의 값을 갱신하는 주기
     log_sec: int = Field(60, ge=1, le=86400)      # logs/room.csv 에 쓰는 주기

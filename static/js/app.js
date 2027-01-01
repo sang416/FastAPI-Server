@@ -419,7 +419,7 @@ async function init() {
   fileInput.accept = fileAccept();
   document.getElementById("logout").title = CFG.user.email || CFG.user.name;     // 로그인한 계정
   document.getElementById("thermal").hidden = !CFG.user.is_owner;                 // 서버정보는 소유자에게만
-  watchRoom();                                   // 방 온도 · 습도 · 조도는 모두에게 (room.js)
+  if (CFG.room_sec) watchRoom();                 // 방 온도 · 습도 · 조도는 모두에게 (room.js). config.json 의 room.show 가 false 면 null
   if (CFG.user.is_owner) watchAlert();           // 접근 경보는 소유자에게만 (room.js)
   showVoiceOptions();                            // voice.js
   micBtn.hidden = !CFG.voice;                    // 음성을 쓸 수 있는 사용자에게만 (chatbot/voice.py 의 screen_options)

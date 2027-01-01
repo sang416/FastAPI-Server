@@ -7,6 +7,7 @@
   움직임은 센서가 스스로 보내는 알림으로 오기 때문에, 연결을 유지해야 놓치지 않는다.
 - GET /api/room         온도 · 습도 · 조도. 로그인한 사람 모두, 메뉴가 열린 동안 room.screen_sec 마다 (static/js/room.js)
 - GET /api/room/alert   마지막으로 움직임을 감지한 시각. 소유자만 (집에 사람이 있는지 알 수 있는 값이라서), 2초마다
+- config.json 의 room.show 가 false 면 온도 · 습도 · 조도를 화면에 주지 않는다. 센서 읽기 · 경보 · 기록은 그대로 한다.
 - 센서 정보는 .env 의 TUYA_DEVICE_ID · TUYA_ADDRESS · TUYA_LOCAL_KEY · TUYA_VERSION. 없으면 화면이 이 줄을 숨긴다.
 - 읽지 못한 값은 None 으로 준다 → 화면에는 "--".
 - 움직임을 감지할 때마다 logs/alert.log 에 시각을 한 줄씩 남긴다 (room.alert_log 가 true 일 때).
@@ -111,8 +112,8 @@ class Room:
         return True
 
     async def read(self) -> dict:
-        """지금 온도 · 습도 · 조도를 돌려준다. 막 연결했으면 첫 값이 올 때까지 기다린다."""
-        if not self.start():
+        """지금 온도 · 습도 · 조도를 돌려준다. 막 연결했으면 첫 값이 올 때까지 기다린다. room.show 가 false 면 주지 않는다."""
+        if not self.start() or not ROOM.show:
             return {"available": False, "temp": None, "humidity": None, "lux": None}
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self.tried.wait(), TIMEOUT_SEC * 2)

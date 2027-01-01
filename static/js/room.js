@@ -2,6 +2,7 @@
    방 온도 · 습도 · 조도 : 메뉴의 "서버정보" 아래 두 줄  /  접근 경보 : '로그아웃' 아래의 빨간 상자
    ---------------------------------------------------------------------
    온도 · 습도 · 조도   로그인한 사람 모두에게 보인다 (app.js 의 init 이 watchRoom 을 부른다).
+                       config.json 의 room.show 가 false 면 CFG.room_sec 가 null 이라 부르지 않고, 칸은 숨은 채로 있다.
                        이 칸이 실제로 보이는 동안에만 CFG.room_sec 초(config.json 의 room.screen_sec)마다
                        GET /api/room 을 불러 값을 바꾼다. 읽지 못했을 때는 10초 안에 다시 묻는다.
                        응답 { available, temp, humidity, lux }  — 읽지 못한 값은 null → "--"
@@ -37,7 +38,7 @@ async function pollRoom(url, every, ready, show) {
       if (res.status === 401) return show({});
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
-      if (!data.available) { roomBox.hidden = true; return; }         // .env 에 센서 정보가 없다
+      if (!data.available) { roomBox.hidden = true; return; }         // .env 에 센서 정보가 없다 · room.show 를 껐다
       ok = show(data);
     } catch (e) {
       ok = show({});                             // 서버가 다시 뜨는 중 등 → 다음 번에 다시

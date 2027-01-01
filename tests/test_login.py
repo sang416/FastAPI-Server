@@ -139,6 +139,9 @@ class Google(LoginTest):
                     self.assertIn(owner.get(path).status_code, (200, 503))      # 503 : Ollama 가 꺼진 컴퓨터의 health
         with patch("chatbot.room.settings", lambda: None):    # 방 온도 · 습도 · 조도는 로그인한 사람 모두에게
             self.assertEqual([c.get("/api/room").status_code for c in (nobody, guest, owner)], [401, 200, 200])
+        for show, sec in ((True, agent_main.CONFIG.room.screen_sec), (False, None)):   # 보여 주지 않으면 화면이 묻지도 않는다
+            with patch.object(agent_main.CONFIG.room, "show", show):
+                self.assertEqual(owner.get("/api/config").json()["room_sec"], sec)
         for path in ("/docs", "/redoc", "/openapi.json"):     # FastAPI 의 원래 문서 주소는 없다
             self.assertEqual(owner.get(path).status_code, 404)
         self.assertEqual([c.get("/api/config").json()["user"]["is_owner"] for c in (guest, owner)], [False, True])

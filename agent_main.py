@@ -223,7 +223,7 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
             "switches": hub.screen_switches(),
             "voice": screen_options(user),              # 음성을 쓸 수 없으면 None (chatbot/voice.py)
             "local": remote.allowed(user),              # /file · /remote 를 쓸 수 있는지 (chatbot/remote.py)
-            "room_sec": CONFIG.room.screen_sec,        # 방 온도 · 습도 · 조도를 갱신하는 주기
+            "room_sec": CONFIG.room.screen_sec if CONFIG.room.show else None,   # 방 온도 · 습도 · 조도를 갱신하는 주기. 보여 주지 않으면 None
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 
