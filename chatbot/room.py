@@ -168,7 +168,11 @@ class Room:
             while True:
                 started, wait = time.monotonic(), INTERVAL_SEC
                 try:
-                    link = link or connect(settings())
+                    if link is None:
+                        device = settings()
+                        if device is None:       # 켜져 있는 동안 .env 의 센서 정보가 지워졌다
+                            raise LookupError
+                        link = connect(device)
                     pushes, answer = await asyncio.to_thread(read_sensor, link)
                     self.take(pushes, answer)
                     reason = answer.get("Error") or ("" if pushes or answer.get("dps") else "응답이 없습니다")
