@@ -97,8 +97,8 @@
       "alert_log  : 접근 경보를 logs/alert.log 에 쓸지 (true · false). false 여도 화면의 경보는 뜬다",
       "접근 감지는 이 값들과 상관없이 언제나 1초마다 확인한다"
     ],
-    "read_sec": 60,
-    "screen_sec": 60,
+    "read_sec": 10,
+    "screen_sec": 10,
     "log_sec": 60,
     "alert_log": true
   },
