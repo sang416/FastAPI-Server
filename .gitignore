@@ -16,3 +16,4 @@ evals/results/
 *.wav
 /answer*.txt
 /voice_*.txt
+AGENTS.md
