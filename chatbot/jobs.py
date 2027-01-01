@@ -96,13 +96,13 @@ class Jobs:
         if job := self.get(user_id, request_id):
             job.task.cancel()
 
-    async def cancel_conversation(self, user_id: str, session_id: str) -> None:
-        """이 대화의 답변을 만드는 중이면 멈춘다 (대화를 지우기 전에).
+    async def cancel_conversation(self, user_id: str, *session_ids: str) -> None:
+        """이 대화들의 답변을 만드는 중이면 멈춘다 (대화를 지우기 전에).
 
         정말 멈출 때까지 기다린다.
         """
         running = [job.task for (uid, _), job in self.jobs.items()
-                   if uid == user_id and job.session_id == session_id and job.finished_at is None]
+                   if uid == user_id and job.session_id in session_ids and job.finished_at is None]
         for task in running:
             task.cancel()
         await asyncio.gather(*running, return_exceptions=True)

@@ -14,6 +14,7 @@ import asyncpg
 from chatbot.log import log
 from chatbot.schema import ChatRequest
 from config import CONFIG, OWNER_ID
+from mcp_servers.common import like
 
 DB = CONFIG.database            # url · memory_messages · memory_msg_chars
 ATTACH_MARK = CONFIG.upload.attach_mark
@@ -21,6 +22,10 @@ TITLE_CHARS = 40
 # meta 에 이 이름이 있으면 '/file' · '/remote' 의 기록이다 (chatbot/remote.py). 컴퓨터의 파일 내용이 들어 있을 수 있어
 # 대화이력에서만 보인다 : 다른 대화의 기억 · 지난 대화 검색(mcp_servers/history.py) · 공유 화면에는 넣지 않는다
 LOCAL_META = "local"
+
+# 대화이력 검색 : 제목이나 질문 · 답변에 찾는 글이 있는 대화 (pattern 이 NULL 이면 모두). 이력에 보이는 것이라 '/file' · '/remote' 의 기록도 찾는다
+FOUND = """({pattern}::text IS NULL OR title ILIKE {pattern} OR EXISTS (
+                      SELECT 1 FROM chat_messages m WHERE m.session_id = chat_sessions.id AND m.content ILIKE {pattern}))"""
 
 DB_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS chat_users (
@@ -218,31 +223,34 @@ class Database:
                                         [("user", user.content, user_meta), ("assistant", answer, meta)], title)
 
     # ── 대화이력 (화면의 메뉴) ─────────────────────────────────
-    async def list_sessions(self, user_id: str, before: datetime | None, limit: int) -> list[dict]:
+    async def list_sessions(self, user_id: str, before: datetime | None, limit: int, text: str = "") -> list[dict]:
         """고정하지 않은 대화들을 최근 것부터 돌려준다.
 
         Args:
             user_id: 사용자 id.
             before: 이 시각보다 먼저 쓴 대화만 (다음 쪽을 받을 때, 앞쪽 마지막 대화의 updated_at).
             limit: 최대 개수.
+            text: 이 글이 들어 있는 대화만. 비우면 모두.
 
         Returns:
             대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
         """
         rows = await self.pool.fetch(
-            """SELECT id, title, updated_at FROM chat_sessions
+            f"""SELECT id, title, updated_at FROM chat_sessions
                 WHERE user_id = $1 AND pinned_at IS NULL AND ($2::timestamptz IS NULL OR updated_at < $2)
-                ORDER BY updated_at DESC LIMIT $3""", user_id, before, limit)
+                  AND {FOUND.format(pattern="$4")}
+                ORDER BY updated_at DESC LIMIT $3""", user_id, before, limit, like(text) if text else None)
         return [self._session(r) for r in rows]
 
-    async def list_pinned(self, user_id: str) -> list[dict]:
-        """고정한 대화들을 돌려준다.
+    async def list_pinned(self, user_id: str, text: str = "") -> list[dict]:
+        """고정한 대화들을 돌려준다. text 가 있으면 그 글이 들어 있는 것만.
 
         먼저 고정한 것이 위 → 이어서 대화해도, 새로 고정해도 순서가 바뀌지 않는다.
         """
         rows = await self.pool.fetch(
-            """SELECT id, title, updated_at FROM chat_sessions
-                WHERE user_id = $1 AND pinned_at IS NOT NULL ORDER BY pinned_at, id""", user_id)
+            f"""SELECT id, title, updated_at FROM chat_sessions
+                WHERE user_id = $1 AND pinned_at IS NOT NULL AND {FOUND.format(pattern="$2")}
+                ORDER BY pinned_at, id""", user_id, like(text) if text else None)
         return [self._session(r) for r in rows]
 
     @staticmethod
@@ -288,6 +296,17 @@ class Database:
         """
         return await self.pool.fetchval(
             "DELETE FROM chat_sessions WHERE id = $2 AND user_id = $1 RETURNING true", user_id, session_id)
+
+    async def unpinned_ids(self, user_id: str) -> list[str]:
+        """고정하지 않은 대화들의 id. '전체 삭제'가 지울 대화다."""
+        rows = await self.pool.fetch("SELECT id FROM chat_sessions WHERE user_id = $1 AND pinned_at IS NULL", user_id)
+        return [r["id"] for r in rows]
+
+    async def clear_sessions(self, user_id: str) -> list[str]:
+        """고정하지 않은 대화를 모두 지우고, 지운 대화들의 id 를 돌려준다."""
+        rows = await self.pool.fetch(
+            "DELETE FROM chat_sessions WHERE user_id = $1 AND pinned_at IS NULL RETURNING id", user_id)
+        return [r["id"] for r in rows]
 
     async def share_session(self, user_id: str, session_id: str) -> str | None:
         """지금까지의 대화를 공유한다. 이미 공유한 대화면 같은 링크에 새 대화까지 더한다.

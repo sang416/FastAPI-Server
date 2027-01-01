@@ -131,7 +131,18 @@ header {
 #historyPinned { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }     /* 많이 고정해도 목록을 다 가리지 않게 */
 #historyPinned:not(:empty) { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 #historyPinned:not(:empty)::before { content: "고정됨"; display: block; padding: 4px 12px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
-#menu #historyBack { padding-left: 32px; }
+#historyHead { display: flex; align-items: center; gap: 4px; }
+#menu #historyBack { flex: 1 1 0; min-width: 0; padding-left: 32px; padding-right: 8px; }
+#menu :is(#historySearchBtn, #historyClear) { flex: none; padding: 11px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+#menu #historySearchBtn:hover { color: var(--primary); background: var(--primary-soft); }
+#menu #historyClear:hover { color: var(--error); background: var(--primary-soft); }
+#historyHead.searching #historyClear { display: none; }      /* 찾은 것만 지우는 단추로 오해하지 않게 */
+#historySearch { padding: 2px 12px 10px; }
+#historyQuery { display: block; width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
+                background: #fff; font: inherit; font-size: 14px; color: var(--ink); }
+#historyQuery:focus { outline: 2px solid var(--primary-light); border-color: transparent; }
+@media (pointer: coarse) { #historyQuery { font-size: 16px; } }      /* 아이폰은 16px 보다 작으면 누를 때 화면을 키운다 */
+#menu #historyClear:disabled { opacity: .5; cursor: default; }
 #historyBack::before { content: "‹"; position: absolute; left: 13px; top: 9px; font-size: 18px; line-height: 1.2; color: var(--text-muted); }
 .history-item { display: flex; align-items: center; border-radius: 10px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* 길게 눌러도 글자가 선택되지 않게 */
 #menu .history-item .open { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; font-size: 14px; }

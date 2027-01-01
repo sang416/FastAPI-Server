@@ -38,7 +38,7 @@
   GET  /api/files/{name}  챗봇이 만든 파일(HTML · PNG · JPG) 내려받기
   /api/voice/...       음성으로 묻고 듣기 (chatbot/voice.py)
   /api/local/...       '/file' · '/remote' (chatbot/remote.py). Google 로그인한 소유자만
-  /api/history...      대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (chatbot/history.py)
+  /api/history...      대화이력 : 목록 · 검색 · 열기 · 고정 · 삭제 · 전체 삭제 · 공유 (chatbot/history.py)
   GET  /api/room       방의 온도 · 습도 · 조도 (화면이 config.json 의 room.screen_sec 마다 부른다)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃

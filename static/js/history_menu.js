@@ -1,5 +1,5 @@
 /* =====================================================================
-   대화이력의 추가 메뉴 : 고정 · 공유 · 삭제
+   대화이력의 추가 메뉴 : 고정 · 공유 · 삭제, 그리고 제목 줄의 '전체 삭제'
    ---------------------------------------------------------------------
    마우스   줄에 올리면 시간 오른쪽에 ⋯ 이 보이고, 누르면 열린다 (단추는 history.js 의 makeHistoryItem)
    손가락   줄을 길게 누르면(HOLD_MS) 열린다
@@ -152,3 +152,32 @@ const historyActions = {
     }
   },
 };
+
+
+/* ----- 전체 삭제 (고정한 대화는 남긴다) ----- */
+const historyClear = document.getElementById("historyClear");
+
+async function clearHistory() {
+  const res = await fetch("/api/history");       // 몇 개를 지울지 지금 다시 센다 (목록은 한 쪽씩 받아 전체 수를 모른다)
+  if (!res.ok) throw new Error(await errorText(res));
+  const { pinned, total } = await res.json();
+  if (!total) return showToast(pinned.length ? "지울 대화가 없습니다. 고정한 대화는 지우지 않습니다." : "지울 대화가 없습니다.");
+  const kept = pinned.length ? `\n고정한 대화 ${pinned.length}개는 남습니다.` : "";
+  if (!confirm(`대화 ${total}개를 모두 지울까요?\n지우면 되돌릴 수 없고, 공유한 링크도 열리지 않습니다.${kept}`)) return;
+  const done = await fetch("/api/history/clear", { method: "POST" });
+  if (!done.ok) throw new Error(await errorText(done));
+  const { deleted } = await done.json();
+  if (deleted.includes(sessionId)) startNewConversation();           // app.js : 보고 있던 대화도 지웠다
+  refreshHistory();                              // history.js
+  showToast(`대화 ${deleted.length}개를 지웠습니다.`);
+}
+historyClear.addEventListener("click", async () => {
+  historyClear.disabled = true;                  // 두 번 눌리지 않게
+  try {
+    await clearHistory();
+  } catch (e) {
+    showToast("지우지 못했습니다: " + e.message);
+  } finally {
+    historyClear.disabled = false;
+  }
+});

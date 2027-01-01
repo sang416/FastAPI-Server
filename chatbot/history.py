@@ -1,8 +1,10 @@
-"""대화이력 : 목록 · 열기 · 고정 · 삭제 · 공유 (화면은 static/js/history.js · history_menu.js).
+"""대화이력 : 목록 · 검색 · 열기 · 고정 · 삭제 · 전체 삭제 · 공유 (화면은 static/js/history.js · history_menu.js).
 
   GET    /api/history?before=시각   한 쪽씩 (최근 순). 고정한 대화는 첫 쪽에만 따로 담아 보낸다
+  POST   /api/history/search       {text, before} 찾는 글이 들어 있는 대화만. 모양은 목록과 같다
   GET    /api/history/{id}         대화 하나
   DELETE /api/history/{id}         삭제 (공유 링크도 함께 사라진다)
+  POST   /api/history/clear        전체 삭제. 고정한 대화는 남긴다
   PUT · DELETE /api/history/{id}/pin     고정 · 고정 해제
   POST · DELETE /api/history/{id}/share  공유 링크 만들기 · 없애기
   GET    /share/{token}            공유 화면 (로그인 없이 열린다 : auth.py 의 OPEN_PREFIX)
@@ -16,10 +18,11 @@
 
 import json
 import re
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from chatbot.auth import User, current_user
 from chatbot.database import ATTACH_MARK, db
@@ -82,12 +85,37 @@ async def history_list(before: AwareDatetime | None = None, user: User = Depends
         user: 로그인한 사용자.
 
     Returns:
-        고정한 대화(pinned) · 대화들(sessions) · 다음 쪽이 있는지(more).
+        고정한 대화(pinned) · 대화들(sessions) · 다음 쪽이 있는지(more) · '전체 삭제'가 지울 대화 수(total. 첫 쪽에만 맞는 값).
         more 가 참이면 마지막 대화의 updated_at 을 before 로 다시 부른다.
     """
     rows = await db.list_sessions(user.id, before, HISTORY_PAGE + 1)     # 하나 더 읽어 다음 쪽이 있는지 안다
     pinned = [] if before else await db.list_pinned(user.id)
+    total = 0 if before else len(await db.unpinned_ids(user.id))
+    return {"pinned": pinned, "sessions": rows[:HISTORY_PAGE], "more": len(rows) > HISTORY_PAGE, "total": total}
+
+
+class HistorySearch(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=200)          # 단어나 문구. 빈칸까지 쓴 그대로 찾는다 (대문자 · 소문자는 가리지 않는다)
+    before: AwareDatetime | None = None
+
+
+# 찾는 글을 주소에 넣지 않으려고 POST 로 받는다 (주소는 여러 곳의 접속 기록에 남는다)
+@router.post("/api/history/search")
+async def history_search(req: HistorySearch, user: User = Depends(current_user)) -> dict:
+    """제목이나 질문 · 답변에 찾는 글이 들어 있는 대화를 한 쪽씩 돌려준다."""
+    text = unicodedata.normalize("NFC", req.text)            # 맥에서 복사한 파일 이름은 한글 자모가 풀려 있다
+    rows = await db.list_sessions(user.id, req.before, HISTORY_PAGE + 1, text)
+    pinned = [] if req.before else await db.list_pinned(user.id, text)
     return {"pinned": pinned, "sessions": rows[:HISTORY_PAGE], "more": len(rows) > HISTORY_PAGE}
+
+
+# DELETE /api/history 로 하지 않는다 : 대화 하나를 지우는 주소에서 id 가 빠지면 전체가 지워진다
+@router.post("/api/history/clear")
+async def history_clear(user: User = Depends(current_user)) -> dict:
+    """고정하지 않은 대화를 모두 지운다. 아직 저장되지 않은 대화(첫 답을 만드는 중)는 그대로 둔다."""
+    await jobs.cancel_conversation(user.id, *await db.unpinned_ids(user.id))
+    return {"deleted": await db.clear_sessions(user.id)}
 
 
 @router.get("/api/history/{session_id}")

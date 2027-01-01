@@ -85,7 +85,14 @@
 
     <div id="historyView" hidden>
       <div id="historyTop">                                   <!-- 목록을 내려도 위에 남는다 -->
-        <button id="historyBack" class="item" type="button" title="메뉴로 돌아가기">대화이력</button>
+        <div id="historyHead">
+          <button id="historyBack" class="item" type="button" title="메뉴로 돌아가기">대화이력</button>
+          <button id="historySearchBtn" type="button" aria-expanded="false" aria-controls="historySearch">검색</button>
+          <button id="historyClear" type="button" title="고정한 대화만 남기고 모두 지웁니다">전체 삭제</button>
+        </div>
+        <form id="historySearch" role="search" hidden>
+          <input id="historyQuery" type="search" maxlength="200" placeholder="찾을 단어나 문구" aria-label="대화이력에서 찾을 단어나 문구" autocomplete="off" enterkeyhint="search">
+        </form>
         <div id="historyPinned" aria-label="고정한 대화" role="group"></div>
       </div>
       <div id="historyList"></div>

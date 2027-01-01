@@ -24,6 +24,7 @@ class HistoryApi(unittest.IsolatedAsyncioTestCase):
     async def test_pages(self):
         for found, more in ((history.HISTORY_PAGE, False), (history.HISTORY_PAGE + 1, True)):
             with patch.object(db, "list_sessions", AsyncMock(return_value=[{"id": str(i)} for i in range(found)])) as rows, \
+                 patch.object(db, "unpinned_ids", AsyncMock(return_value=["a"] * 70)), \
                  patch.object(db, "list_pinned", AsyncMock(return_value=[{"id": "p"}])) as pinned:
                 page = await history.history_list(None, ME)
                 next_page = await history.history_list(datetime.now(timezone.utc), ME)
@@ -31,6 +32,7 @@ class HistoryApi(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(rows.await_args.args[0], ME.id)
             pinned.assert_awaited_once_with(ME.id)               # 고정한 대화는 첫 쪽에만
             self.assertEqual((page["pinned"], next_page["pinned"]), ([{"id": "p"}], []))
+            self.assertEqual(page["total"], 70)                  # 한 쪽보다 많아도 전체 수를 알린다
 
     async def test_missing_conversation_is_404(self):
         for query, call in (("load_session", history.history_open), ("delete_session", history.history_delete),
@@ -75,6 +77,66 @@ class HistoryRows(unittest.IsolatedAsyncioTestCase):
             sql, *args = base.pool.fetchval.await_args.args
             self.assertIn("WHERE id = $2 AND user_id = $1", sql)
             self.assertEqual(args[:2], ["g-1", "s"])
+
+
+class SearchHistory(unittest.IsolatedAsyncioTestCase):
+    async def test_same_shape_and_own_conversations(self):
+        with patch.object(db, "list_sessions", AsyncMock(return_value=[{"id": str(i)} for i in range(history.HISTORY_PAGE + 1)])) as rows, \
+             patch.object(db, "list_pinned", AsyncMock(return_value=[{"id": "p"}])) as pinned:
+            page = await history.history_search(history.HistorySearch(text="  \u1100\u1161 고장 "), ME)
+            next_page = await history.history_search(history.HistorySearch(text="고장", before=datetime.now(timezone.utc)), ME)
+        self.assertEqual((len(page["sessions"]), page["more"], page["pinned"]), (history.HISTORY_PAGE, True, [{"id": "p"}]))
+        self.assertEqual(next_page["pinned"], [])
+        pinned.assert_awaited_once_with(ME.id, "가 고장")          # 앞뒤 빈칸은 떼고, 풀린 자모는 합친다
+        self.assertEqual(rows.await_args_list[0].args, (ME.id, None, history.HISTORY_PAGE + 1, "가 고장"))
+
+    def test_text_is_required(self):
+        for text in ("", "   ", "가" * 201):
+            with self.assertRaises(ValueError):
+                history.HistorySearch(text=text)
+
+    async def test_signs_are_searched_as_they_are(self):
+        base = Database()
+        base.pool = AsyncMock()
+        base.pool.fetch.return_value = []
+        for call in (base.list_sessions("g-1", None, 5, "100%_a"), base.list_pinned("g-1", "100%_a")):
+            await call
+            sql, *args = base.pool.fetch.await_args.args
+            self.assertIn("WHERE user_id = $1", sql)
+            self.assertEqual((args[0], args[-1]), ("g-1", "%100\\%\\_a%"))
+            self.assertIn(f"m.content ILIKE ${len(args)}", sql)
+        await base.list_pinned("g-1")
+        self.assertIsNone(base.pool.fetch.await_args.args[-1])   # 검색하지 않으면 모두
+
+
+class ClearHistory(unittest.IsolatedAsyncioTestCase):
+    async def test_only_own_unpinned_conversations(self):
+        base = Database()
+        base.pool = AsyncMock()
+        base.pool.fetch.return_value = [{"id": "a"}, {"id": "b"}]
+        for call in (base.unpinned_ids, base.clear_sessions):
+            self.assertEqual(await call("g-1"), ["a", "b"])
+            sql, *args = base.pool.fetch.await_args.args
+            self.assertIn("WHERE user_id = $1 AND pinned_at IS NULL", sql)
+            self.assertEqual(args, ["g-1"])
+
+    async def test_answers_stop_before_deleting(self):
+        """지운 뒤에 답이 저장되면 대화가 되살아난다."""
+        order = []
+        with patch.object(db, "unpinned_ids", AsyncMock(return_value=["a", "b"])), \
+             patch.object(history.jobs, "cancel_conversation", AsyncMock(side_effect=lambda *a: order.append(a))), \
+             patch.object(db, "clear_sessions", AsyncMock(side_effect=lambda u: order.append(u) or ["a", "b"])):
+            self.assertEqual(await history.history_clear(ME), {"deleted": ["a", "b"]})
+        self.assertEqual(order, [(ME.id, "a", "b"), ME.id])
+
+    async def test_no_conversation_id_never_means_everything(self):
+        """대화 하나를 지우는 주소에서 id 가 빠져도 전체 삭제로 이어지지 않는다."""
+        with patch.object(auth, "APP_PASSWORD", ""), patch.object(auth, "GOOGLE_ON", False), patch.object(db, "pool", object()), \
+             patch.object(db, "clear_sessions", AsyncMock()) as clear:
+            client = TestClient(agent_main.app)
+            for path in ("/api/history", "/api/history/"):
+                self.assertIn(client.delete(path).status_code, (404, 405), path)
+        clear.assert_not_awaited()
 
 
 class LocalRecords(unittest.IsolatedAsyncioTestCase):
@@ -151,7 +213,8 @@ class SharePage(unittest.TestCase):
             self.assertEqual(self.client.get(file).status_code, 200, file)
         for closed in ("/static/js/app.js", "/api/history", "/api/history/s", "/share"):
             self.assertEqual(self.client.get(closed).status_code, 401, closed)
-        self.assertEqual(self.client.post("/api/history/s/share").status_code, 401)
+        for closed in ("/api/history/s/share", "/api/history/clear", "/api/history/search"):
+            self.assertEqual(self.client.post(closed).status_code, 401, closed)
 
     def test_unknown_link_is_404(self):
         with patch.object(db, "load_shared", AsyncMock(return_value=None)):
