@@ -59,16 +59,16 @@ function element(tag, className, text) {
 }
 
 /* /file 화면과 /remote 의 수정 상자 색 : VS Code 의 Dark+. 바탕은 언제나 어둡고, 아래 종류의 파일은 글자에도 색을 입힌다.
-   색칠 도구 Shiki 는 VS Code 와 같은 문법 파일을 쓴다. 코드 파일을 처음 열 때만 받는다. */
+   색칠 도구 Shiki 는 VS Code 와 같은 문법 파일을 쓴다. 코드 파일을 처음 열 때만 받는다 (받아 둔 파일 : chatbot/vendor.py). */
 const CODE_LANGS = { py: "python", html: "html", css: "css", js: "javascript", json: "json", md: "markdown" };      // 확장자 → Shiki 의 언어 이름
-const SHIKI = "https://cdn.jsdelivr.net/npm/@shikijs";
+const SHIKI = "/static/vendor/@shikijs";
 let painter = null;
 
 function loadPainter() {
   painter ??= (async () => {
     const [core, engine, theme, ...langs] = await Promise.all([
-      import(`${SHIKI}/core@4.8.3/+esm`),
-      import(`${SHIKI}/engine-javascript@4.8.3/+esm`),
+      import(`${SHIKI}/core@4.8.3/dist/index.mjs`),
+      import(`${SHIKI}/engine-javascript@4.8.3/dist/index.mjs`),
       import(`${SHIKI}/themes@4.8.3/dist/dark-plus.mjs`),
       ...Object.values(CODE_LANGS).map((name) => import(`${SHIKI}/langs@4.8.3/dist/${name}.mjs`)),
     ]);

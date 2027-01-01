@@ -7,7 +7,7 @@
   POST   /api/history/clear        전체 삭제. 고정한 대화는 남긴다
   PUT · DELETE /api/history/{id}/pin     고정 · 고정 해제
   POST · DELETE /api/history/{id}/share  공유 링크 만들기 · 없애기
-  GET    /share/{token}            공유 화면 (로그인 없이 열린다 : auth.py 의 OPEN_PREFIX)
+  GET    /share/{token}            공유 화면 (로그인 없이 열린다 : auth.py 의 OPEN_PREFIXES)
 
 공유
 - 링크를 아는 사람은 누구나 볼 수 있다. 주소의 token 은 추측할 수 없는 무작위 값이다.
@@ -33,13 +33,13 @@ from config import CONFIG, user_folder
 
 HISTORY_PAGE = 50      # 한 번에 몇 개씩 보낼지
 
-# 공유 화면이 쓸 수 있는 것 : 이 사이트의 js · css 와, share.html 이 부르는 jsDelivr 의 정해진 파일
+# 공유 화면이 쓸 수 있는 것 : 이 사이트의 js · css 와 jsDelivr 의 본문 글꼴 (스크립트는 이 사이트의 것만)
 CDN = "https://cdn.jsdelivr.net"
 SHARE_POLICY = "; ".join([
     "default-src 'none'",
-    f"script-src 'self' {CDN}/npm/katex@0.16.11/dist/ {CDN}/npm/marked@12.0.2/ {CDN}/npm/dompurify@3.1.6/dist/",
+    "script-src 'self'",
     f"style-src 'self' 'unsafe-inline' {CDN}",        # KaTeX 는 수식마다 style 속성을 쓴다
-    f"font-src {CDN}", "img-src 'self' data:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+    f"font-src 'self' {CDN}", "img-src 'self' data:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ])
 SHARE_HEADERS = {
     "Content-Security-Policy": SHARE_POLICY,

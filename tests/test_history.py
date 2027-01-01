@@ -208,7 +208,7 @@ class SharePage(unittest.TestCase):
     def test_page_files_open_and_others_stay_closed(self):
         page = (agent_main.STATIC_DIR / "public" / "share.html").read_text(encoding="utf-8")
         files = [part.split("?")[0] for part in page.split('"') if part.startswith("/static/")]
-        self.assertEqual(len(files), 4)
+        self.assertEqual(len(files), 8)
         for file in files:
             self.assertEqual(self.client.get(file).status_code, 200, file)
         for closed in ("/static/js/app.js", "/api/history", "/api/history/s", "/share"):

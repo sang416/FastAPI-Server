@@ -24,11 +24,12 @@
   <title>홈 챗봇</title>
   <link rel="icon" type="image/png" href="__LOGO_URL__">
 
-  <!-- 외부 라이브러리 : 마크다운(marked) · 수식(KaTeX) · HTML 정화(DOMPurify) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <!-- 외부 라이브러리 : 마크다운(marked) · 수식(KaTeX) · HTML 정화(DOMPurify). 받아 둔 파일만 쓴다 (chatbot/vendor.py).
+       다른 사이트의 스크립트는 보안 정책(agent_main.py 의 CHAT_POLICY)이 막는다 -->
+  <link rel="stylesheet" href="/static/vendor/katex@0.16.11/dist/katex.min.css">
+  <script src="/static/vendor/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="/static/vendor/marked@12.0.2/marked.min.js"></script>
+  <script src="/static/vendor/dompurify@3.1.6/dist/purify.min.js"></script>
 
   <!-- 이 앱의 스타일 : 홈페이지와 함께 쓰는 테마 → 챗봇 화면 (순서를 바꾸면 안 된다) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">

@@ -46,7 +46,8 @@ AUTH_MAX_AGE = 30 * 24 * 3600
 OPEN_PATHS = {"/login", "/logout", "/auth/google/login", "/auth/google/callback",
               "/", "/privacy", "/terms", "/logo.png", "/robots.txt",   # 로그인 없이 열리는 주소 (/ 는 소개 화면이 나온다)
               "/static/style.css", "/static/public/theme.css", "/static/js/markdown.js", "/static/js/share.js"}   # 공유 화면이 쓰는 파일
-OPEN_PREFIX = "/share/"                      # 공유한 대화 (chatbot/history.py)
+OPEN_PREFIXES = ("/share/",                  # 공유한 대화 (chatbot/history.py)
+                 "/static/vendor/")          # 공유 화면도 쓰는 공개 라이브러리 (chatbot/vendor.py)
 OWNER_PATHS = {"/api/health", "/api/tools", "/api/thermal", "/api/room/alert",   # 소유자만 열 수 있는 주소 : 서버 상태 · 접근 경보 · API 문서
                "/api/docs", "/api/redoc", "/api/openapi.json"}
 
@@ -174,7 +175,7 @@ def password_allowed(request: Request) -> bool:
 async def require_login(request: Request, call_next: RequestResponseEndpoint) -> Response:
     """로그인하지 않은 요청을 막는 미들웨어.
 
-    로그인하지 않았으면 OPEN_PATHS · OPEN_PREFIX 만 통과시킨다.
+    로그인하지 않았으면 OPEN_PATHS · OPEN_PREFIXES 만 통과시킨다.
 
     Args:
         request: 받은 요청.
@@ -192,7 +193,7 @@ async def require_login(request: Request, call_next: RequestResponseEndpoint) ->
     path = request.url.path
     if path in OWNER_PATHS and request.state.user and not request.state.user.is_owner:
         return JSONResponse({"detail": "소유자만 볼 수 있습니다."}, 403)
-    if request.state.user or path in OPEN_PATHS or path.startswith(OPEN_PREFIX):
+    if request.state.user or path in OPEN_PATHS or path.startswith(OPEN_PREFIXES):
         return await call_next(request)
     return JSONResponse({"detail": "로그인이 필요합니다."}, 401)
 

@@ -36,7 +36,7 @@ BACKUP_DIR = BASE_DIR / "backups"  # 고치기 전의 파일
 CHECK_TIMEOUT = 180                # 검사 · 시험 하나에 기다리는 초
 CHECK_OUTPUT = 6000                # 실패했을 때 모델에게 주는 글자 수 (끝부분)
 
-SKIP_DIRS = {"venv", "node_modules", "__pycache__", "site-packages"}
+SKIP_DIRS = {"venv", "node_modules", "vendor", "__pycache__", "site-packages"}      # 남이 만든 코드 · 자동으로 생긴 파일
 SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".env")
 SECRET_NAME = re.compile(r"^env[._-]|\.env\.|^id_(rsa|dsa|ecdsa|ed25519)|"
                          r"(secret|credential|password|passwd|token)[^/]*\.(json|ya?ml|txt|toml|ini|cfg|csv)$")

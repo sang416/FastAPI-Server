@@ -153,7 +153,7 @@ https://<내 도메인>/auth/google/callback
 
 - 대화는 PostgreSQL에, 노트와 첨부 문서는 `notes/`와 `uploads/`에 저장됩니다.
 - 웹 검색을 켜면 모델이 만든 검색어가 외부 검색 엔진으로 전송되고, 앞쪽 검색 결과의 웹 페이지(검색 한 번에 최대 5개)에 자동으로 접속합니다.
-- 화면의 글꼴과 마크다운, 수식 라이브러리는 jsDelivr에서 내려받습니다.
+- 화면의 본문 글꼴과, 챗봇이 만든 HTML 파일의 수식은 jsDelivr에서 내려받습니다. 마크다운, 수식, 코드 색칠 라이브러리는 [static/vendor/](static/vendor/)에 받아 둔 것을 쓰며, 채팅 화면은 다른 사이트의 스크립트를 실행하지 않습니다(버전 올리기: `chatbot/vendor.py`).
 
 ### 접속 기록
 
@@ -263,6 +263,7 @@ chatbot/           답변 순서, 모델 호출, 로그인, DB 저장 등
 mcp_servers/       기본 MCP 도구 서버
 static/            챗봇 화면 (index.html, style.css, js/)
 static/public/     로그인 없이 보는 페이지와 공통 테마
+static/vendor/     화면이 쓰는 외부 라이브러리 (chatbot/vendor.py 가 받는다)
 backups/           원격 제어로 고치기 전의 파일 (자동으로 생기며 Git에는 올라가지 않음)
 logs/              접속 기록 · 접근 경보 · 방 온도/습도/조도 기록 (자동으로 생기며 Git에는 올라가지 않음)
 tests/             자동 테스트

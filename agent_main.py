@@ -106,7 +106,7 @@ from chatbot.access_log import AccessLog, close_log, open_log
 from chatbot.agent import stream_agent
 from chatbot.auth import User, current_user
 from chatbot.database import db
-from chatbot.history import router as history_router
+from chatbot.history import CDN, router as history_router
 from chatbot.jobs import Job, jobs
 from chatbot.latex import macros as math_macros
 from chatbot.log import add_time_to_uvicorn_logs
@@ -170,12 +170,24 @@ app.include_router(history_router)                   # /api/history · /share/..
 app.include_router(voice_router)                     # /api/voice/...
 app.include_router(remote.router)                    # /api/local/... (소유자의 파일)
 app.include_router(public_router)                    # /privacy · /terms · /logo.png · /robots.txt
+app.mount("/static/vendor", StaticFiles(directory=STATIC_DIR / "vendor"), name="vendor")   # 로그인 없이 열린다 → 따로 붙여 이 폴더 밖은 못 보게 한다
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")   # style.css · js/
 
 
 # ──────────────────────────────────────────────────────────────
 # 화면
 # ──────────────────────────────────────────────────────────────
+# 채팅 화면이 쓸 수 있는 것 (브라우저가 지킨다). 스크립트와 요청은 이 서버만 → 답변이나 외부 파일에 섞인 코드가 소유자 권한으로 실행되지 않는다.
+# 화면에서 다른 사이트의 스크립트를 부르려면 받아서 static/vendor/ 에 둔다 (chatbot/vendor.py)
+CHAT_POLICY = "; ".join([
+    "default-src 'none'", "script-src 'self'", "connect-src 'self'",
+    f"style-src 'self' 'unsafe-inline' {CDN}",        # KaTeX 는 수식마다 style 속성을 쓴다
+    f"font-src 'self' {CDN}",                         # 본문 글꼴은 jsDelivr
+    "img-src 'self' data: blob: https:",              # 첨부 · 그래프 · 답변 속의 웹 그림
+    "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+])
+
+
 def render_index() -> str:
     """static/index.html 의 자리표시자를 채운다.
 
@@ -199,7 +211,7 @@ async def index(request: Request, user: User | None = Depends(current_user)) -> 
     if user is None:                                 # 비밀번호도 쓸 수 있는 곳(localhost)이면 로그인 화면으로 보낸다
         return home_page("/login" if auth.password_allowed(request) else "/auth/google/login")
     # index.html 자체는 캐시하지 않게 해야 ?v= 가 바뀐 새 주소를 브라우저가 받아 간다
-    return HTMLResponse(render_index(), headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(render_index(), headers={"Cache-Control": "no-cache", "Content-Security-Policy": CHAT_POLICY})
 
 
 @app.get("/api/config")

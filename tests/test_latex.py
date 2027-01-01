@@ -93,7 +93,7 @@ class KatexVersionTest(unittest.TestCase):
         """KaTeX 버전은 여러 파일에 적혀 있다. 하나만 올리면 화면 · 공유 · 내려받은 파일의 수식이 달라지거나 막힌다."""
         root = Path(__file__).resolve().parent.parent
         found = {name: set(re.findall(r"katex@([\d.]+)", (root / name).read_text(encoding="utf-8")))
-                 for name in ("static/index.html", "static/public/share.html", "chatbot/history.py", "mcp_servers/files.py")}
+                 for name in ("static/index.html", "static/public/share.html", "chatbot/vendor.py", "mcp_servers/files.py")}
         found["chatbot/katex_commands.txt"] = set(re.findall(
             r"^# KaTeX ([\d.]+)", (root / "chatbot/katex_commands.txt").read_text(encoding="utf-8")))
         version = found["static/index.html"]
