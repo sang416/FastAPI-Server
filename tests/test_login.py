@@ -49,6 +49,13 @@ class Password(LoginTest):
         self.client.get("/logout")
         self.assertEqual(self.client.get("/api/me").status_code, 401)
 
+    def test_image_cannot_log_out(self):
+        self.client.post("/login", data={"password": "pw"})
+        self.assertEqual(self.client.get("/logout", headers={"sec-fetch-mode": "no-cors"}).status_code, 403)     # 그림
+        self.assertEqual(self.client.get("/api/me").json(), "owner")
+        self.assertEqual(self.client.get("/logout", headers={"sec-fetch-mode": "navigate"}).status_code, 303)    # 링크
+        self.assertEqual(self.client.get("/api/me").status_code, 401)
+
     def test_too_many_failures_are_blocked(self):
         for _ in range(auth.LOGIN_MAX_FAILS):
             self.assertEqual(self.client.post("/login", data={"password": "x"}).status_code, 401)

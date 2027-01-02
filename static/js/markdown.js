@@ -3,6 +3,9 @@
 const TEXT_ONLY = { ALLOWED_TAGS: ["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "code",
                                    "strong", "em", "del", "table", "thead", "tbody", "tr", "th", "td"],
                     ALLOWED_ATTR: ["start", "align"], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false };
+// 보통 답변의 정화 규칙 : 웹 페이지나 문서에 숨긴 지시에 속은 모델이 투명한 단추로 화면을 덮어 대화를 지우게 하거나,
+// CSS 로 화면의 이메일 · 대화 제목을 밖으로 보내지 못하게 한다
+const NO_CONTROLS = { FORBID_TAGS: ["style", "form", "button", "select", "textarea"] };
 
 /* =====================================================================
    마크다운 + LaTeX 수식 → 안전한 HTML
@@ -57,7 +60,7 @@ function renderMarkdown(src, links = {}, safe = false) {
   html = html.replace(/<p>\s*MATHPH(\d+)X\s*<\/p>|MATHPH(\d+)X/g,
                       (_, a, b) => maths[a ?? b]);
   if (sources.size) html = linkCitations(html, sources);
-  return DOMPurify.sanitize(html, safe ? TEXT_ONLY : undefined);
+  return DOMPurify.sanitize(html, safe ? TEXT_ONLY : NO_CONTROLS);
 }
 
 /** 출처 목록에서 번호 → 주소를 찾는다.  '- [1] [제목](https://…)' · '[1] 제목 (https://…)' · '[1] https://…' */
@@ -103,6 +106,11 @@ function linkCitations(html, sources) {
 
 // 취소선은 ~~두 개~~ 로 쓴 것만 인정한다. marked 는 한 개도 취소선으로 봐서 '3.75~4.00%에서 4.00~4.25%로' 의 가운데가 지워진 것처럼 보였다.
 marked.use({ tokenizer: { del: (src) => (src.startsWith("~~") ? false : undefined) } });      // false : 원래 방식대로,  undefined : 취소선 아님
+
+// 입력 칸은 할 일 목록(- [ ])의 체크 상자만 남긴다 (NO_CONTROLS 에 넣으면 체크 상자까지 사라진다)
+DOMPurify.addHook("uponSanitizeElement", (node, { tagName }) => {
+  if (tagName === "input" && node.getAttribute("type") !== "checkbox") node.remove();
+});
 
 // 답변 속 링크(출처 등)는 새 탭에서 연다 → 눌러도 대화 화면이 사라지지 않는다.
 // 정화(sanitize)가 끝난 뒤 붙이므로 target 을 허용 목록에 넣을 필요가 없다. noopener 로 새 탭이 이 창을 건드리지 못하게 한다.

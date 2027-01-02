@@ -260,7 +260,10 @@ async def login(request: Request, password: str = Form("")) -> Response:
 
 
 @router.get("/logout")
-async def logout() -> RedirectResponse:
+async def logout(request: Request) -> Response:
+    # 답변이나 공유된 대화에 넣은 그림(![](/logout))이 로그아웃시키지 못하게, 화면을 옮기는 요청만 받는다
+    if request.headers.get("sec-fetch-mode", "navigate") != "navigate":      # 이 헤더가 없는 옛 브라우저는 그대로 받는다
+        return Response(status_code=403)
     resp = RedirectResponse("/login", 303)
     resp.delete_cookie(AUTH_COOKIE)
     return resp
