@@ -16,7 +16,7 @@
      voice.js        음성으로 묻고 듣기 (마이크 단추)
      local.js        내 컴퓨터의 파일 : /file · /remote (소유자)
      app.js          스트림 읽기 · 메시지 전송 · 이벤트 연결 · 시작   ← 이 파일
-     thermal.js      컴퓨터 온도 · 팬 속도 · 소비전력 · 메모리 (1초마다 갱신)
+     thermal.js      컴퓨터 온도 · 팬 속도 · 소비전력 · 메모리 · 켜진 시간 (1초마다 갱신)
 
    share.js 는 이 화면이 아니라 공유된 대화 화면(public/share.html)의 것이다.
 
@@ -33,7 +33,7 @@
      POST /api/local/...  /file · /remote (chatbot/remote.py, local.js)
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      POST /api/voice/ready · listen · speak   음성 (chatbot/voice.py)
-     GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_total_gb }  — 1초마다, 소유자만
+     GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_total_gb, uptime_days }  — 1초마다, 소유자만
      GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
      POST /api/history/search       { text, before } → 목록과 같은 모양    — 찾는 글이 들어 있는 대화만
