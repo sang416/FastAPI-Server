@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -56,8 +57,12 @@ class AccessLogTest(unittest.TestCase):
         (line,) = self.lines()
         self.assertIn("/x fake", line)
 
-    def test_old_files_are_deleted_by_date(self):
-        old = self.file.with_name(f"access.log.{date.today() - timedelta(days=91)}")
-        new = self.file.with_name(f"access.log.{date.today() - timedelta(days=89)}")
-        old.touch(), new.touch()
-        self.assertEqual(access_log.logger.handlers[0].getFilesToDelete(), [str(old)])
+    def test_old_files_are_deleted_at_midnight(self):
+        def dated(days):
+            return f"access.log.{date.today() - timedelta(days=days)}"
+        for name in (dated(366), dated(364), "access.log.1", f"{dated(500)}.gz", "room.csv", "alert.log"):
+            self.file.with_name(name).touch()
+        access_log.logger.handlers[0].rolloverAt = int(time.time())        # 자정이 된 것처럼
+        self.client.get("/privacy")
+        self.assertEqual({f.name for f in self.file.parent.iterdir()},     # 1년이 지난 접속 기록만 없어진다
+                         {"access.log", dated(1), dated(364), "access.log.1", f"{dated(500)}.gz", "room.csv", "alert.log"})

@@ -22,7 +22,7 @@ from chatbot.log import LOG_TIME_FMT
 from config import BASE_DIR
 
 LOG_FILE = BASE_DIR / "logs" / "access.log"
-KEEP_DAYS = 90
+KEEP_DAYS = 365
 QUIET_PATHS = ("/static/", "/logo.png", "/api/thermal", "/api/voice/speak")   # 성공하면 남기지 않는 주소
 
 logger = logging.getLogger("chatbot.access")
@@ -36,14 +36,14 @@ class DailyFile(TimedRotatingFileHandler):
     def getFilesToDelete(self) -> list[str]:  # noqa: N802  (표준 라이브러리가 부르는 이름이라 바꿀 수 없다)
         """지울 파일을 개수가 아니라 날짜로 고른다.
 
-        접속이 없던 날이 있어도 KEEP_DAYS 일을 넘기지 않게 한다.
+        접속이 없던 날이 있어도 KEEP_DAYS 일을 넘기지 않게 한다. 이름에 날짜가 붙은 접속 기록만 지운다 (logs/ 의 다른 파일은 둔다).
 
         Returns:
             지울 파일의 경로들.
         """
         path = Path(self.baseFilename)
         oldest = f"{path.name}.{date.today() - timedelta(days=KEEP_DAYS):%Y-%m-%d}"
-        return [str(f) for f in path.parent.glob(f"{path.name}.*") if f.name < oldest]
+        return [str(f) for f in path.parent.glob(f"{path.name}.????-??-??") if f.name < oldest]
 
 
 def open_log() -> None:
@@ -53,8 +53,10 @@ def open_log() -> None:
     """
     close_log()
     LOG_FILE.parent.mkdir(mode=0o700, exist_ok=True)
+    # backupCount 가 0 이면 지울 파일을 찾지도 않는다 → 1 로 켠다. 몇 개를 남길지는 getFilesToDelete 가 날짜로 정한다
+    daily = DailyFile(LOG_FILE, when="midnight", backupCount=1, encoding="utf-8")
     formatter = logging.Formatter("%(asctime)s | %(message)s", LOG_TIME_FMT)
-    for handler in (logging.StreamHandler(sys.stdout), DailyFile(LOG_FILE, when="midnight", encoding="utf-8")):
+    for handler in (logging.StreamHandler(sys.stdout), daily):
         handler.setFormatter(formatter)
         logger.addHandler(handler)
     logging.getLogger("uvicorn.access").disabled = True     # 같은 요청이 두 줄로 나오지 않게
