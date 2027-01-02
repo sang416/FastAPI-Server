@@ -35,9 +35,7 @@ FastAPI · Ollama · MCP · PostgreSQL · 순수 HTML/CSS/JavaScript(빌드 과�
   - 원격 제어 중에는 파일 도구만 쓰고 웹 검색 같은 다른 도구는 쓰지 않습니다. 명령은 Ruff 검사와 시험(`run_checks`)만 실행합니다. 저장된 파일로 돌리므로 **적용**한 뒤 "검사해줘"라고 하세요. 시험은 저장된 코드를 실제로 실행하니 적용하기 전에 바뀌는 줄을 확인하세요. 외부 모델을 고르면 읽은 파일 내용이 그 회사(OpenAI 또는 Anthropic)로 갑니다.
   - 이 챗봇 자신의 코드도 고칠 수 있습니다. 적용하면 서비스에 바로 반영되므로, 파이썬과 JSON의 문법 오류는 저장 전에 막지만 실행 중에 나는 오류까지 막지는 못합니다. 서비스가 멈추면 컴퓨터에서 `backups/`의 파일로 되돌리세요.
 - **컴퓨터 상태 표시**: CPU와 GPU의 최고 온도, 팬 속도, 소비전력, 사용 중인 메모리와 전체 메모리를 메뉴의 서버정보에서 1초마다 보여 줍니다(소유자에게만, Apple Silicon 맥에 `macmon`이 있을 때).
-- **방 온도·습도·조도 표시**: 같은 공유기에 연결된 Tuya 센서를 읽어 메뉴의 서버정보 아래에 보여 줍니다(로그인한 모든 사용자에게, `.env`에 센서 정보가 있을 때). 읽지 못하면 `--`로 표시합니다. 화면을 보지 않아도 `logs/room.csv`에 날짜, 시각과 함께 저장합니다(읽지 못한 값은 빈칸). 읽기와 화면 갱신은 10초마다, 저장은 1분마다이며 `config.json`의 `room`에서 바꿉니다. `room.show`를 `false`로 하면 세 값의 표시를 한꺼번에 끕니다(저장과 접근 경보는 이어집니다).
-- **접근 경보**: 센서가 움직임을 감지하면 `로그아웃` 아래에 감지한 시각과 함께 빨간 경보를 10초 동안 띄웁니다(소유자에게만). 화면을 보지 않아도 서버가 켜져 있는 동안에는 계속 감시하며, 감지할 때마다 `logs/alert.log`에 한 줄씩 기록합니다(`config.json`의 `room.alert_log`로 끌 수 있습니다). 주기 설정과 상관없이 언제나 1초마다 확인합니다.
-- **소유자 전용 주소**: 서버 상태(`/api/health`, `/api/tools`, `/api/thermal`), 접근 경보(`/api/room/alert`)와 API 문서(`/api/docs`, `/api/redoc`)는 소유자만 열 수 있습니다.
+- **소유자 전용 주소**: 서버 상태(`/api/health`, `/api/tools`, `/api/thermal`)와 API 문서(`/api/docs`, `/api/redoc`)는 소유자만 열 수 있습니다.
 - **추론 과정 보기**: 옵션에서 켜면 모델이 답하기 전에 생각한 과정을 한국어로 보여 줍니다. 가끔 영어가 섞일 수 있습니다.
 - 실시간 답변, 마크다운과 수식 표시, 답변의 경과 시간과 예상 시간 표시
 
@@ -112,10 +110,6 @@ OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 OPENAI_BALANCE=
 ANTHROPIC_BALANCE=
-TUYA_DEVICE_ID=
-TUYA_ADDRESS=
-TUYA_LOCAL_KEY=
-TUYA_VERSION=
 ```
 
 | 항목 | 설명 |
@@ -128,7 +122,6 @@ TUYA_VERSION=
 | `OPENAI_API_KEY` | OpenAI API 키. 있으면 소유자가 외부 모델 Terra를 고를 수 있습니다. |
 | `ANTHROPIC_API_KEY` | Claude API 키. 있으면 소유자가 외부 모델 Claude를 고를 수 있습니다. |
 | `OPENAI_BALANCE`, `ANTHROPIC_BALANCE` | 결제 화면에서 본 계정 잔액(달러)과 그 시각. 예: `7.5 2026-01-31 19:00`. 모델 메뉴의 남은 크레딧에 씁니다. |
-| `TUYA_DEVICE_ID`, `TUYA_ADDRESS`, `TUYA_LOCAL_KEY`, `TUYA_VERSION` | 방 센서의 기기 ID, 공유기 안의 IP 주소, 로컬 키, 프로토콜 버전(비우면 3.5). 움직임을 1번(`pir`), 온도를 7번(°C × 10), 습도를 8번(%), 조도를 11번(Lux)에 싣는 센서에서 확인했습니다. |
 
 Google 로그인을 쓰려면 [Google Cloud Console](https://console.cloud.google.com/apis/credentials)에서 "웹 애플리케이션" OAuth 클라이언트를 만들고, 승인된 리디렉션 URI에 쓸 주소를 등록합니다.
 
@@ -265,7 +258,7 @@ static/            챗봇 화면 (index.html, style.css, js/)
 static/public/     로그인 없이 보는 페이지와 공통 테마
 static/vendor/     화면이 쓰는 외부 라이브러리 (chatbot/vendor.py 가 받는다)
 backups/           원격 제어로 고치기 전의 파일 (자동으로 생기며 Git에는 올라가지 않음)
-logs/              접속 기록 · 접근 경보 · 방 온도/습도/조도 기록 (자동으로 생기며 Git에는 올라가지 않음)
+logs/              접속 기록 (자동으로 생기며 Git에는 올라가지 않음)
 tests/             자동 테스트
 evals/             답변 채점 (대표 질문과 채점 프로그램)
 config.py          설정 파일을 읽고 검사

@@ -11,7 +11,7 @@ const THERMAL_MS = 1000;
 const thermalBox = document.getElementById("thermal");
 const thermalValues = document.getElementById("thermalValues");
 
-/** element 가 화면에 보일 때까지 기다린다 (메뉴가 닫혔거나 접혔거나 대화이력을 보는 중이면 안 보인다). room.js 도 쓴다. */
+/** element 가 화면에 보일 때까지 기다린다 (메뉴가 닫혔거나 접혔거나 대화이력을 보는 중이면 안 보인다). */
 function whenShown(element) {
   return new Promise((resolve) => {
     const check = () => {

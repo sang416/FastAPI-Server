@@ -39,14 +39,12 @@
   /api/voice/...       음성으로 묻고 듣기 (chatbot/voice.py)
   /api/local/...       '/file' · '/remote' (chatbot/remote.py). Google 로그인한 소유자만
   /api/history...      대화이력 : 목록 · 검색 · 열기 · 고정 · 삭제 · 전체 삭제 · 공유 (chatbot/history.py)
-  GET  /api/room       방의 온도 · 습도 · 조도 (화면이 config.json 의 room.screen_sec 마다 부른다)
   GET  /share/{token}  공유한 대화 (로그인 없이 열림)
   GET  /login          로그인 화면  /  POST /login 비밀번호 로그인  /  GET /logout 로그아웃
   GET  /auth/google/login · /auth/google/callback   Google 로그인
   GET  /privacy · /terms   개인정보처리방침 · 서비스 약관 (로그인 없이 열림)
   ── 소유자만 (다른 사용자는 403, 목록은 chatbot/auth.py 의 OWNER_PATHS) ──
   GET  /api/thermal    컴퓨터의 CPU · GPU 최고 온도 · 팬 속도 · 소비전력 · 메모리 (화면이 1초마다 부른다)
-  GET  /api/room/alert   방에서 마지막으로 움직임을 감지한 때 (화면이 2초마다 부른다)
   GET  /api/tools      연결된 MCP 도구 목록
   GET  /api/health     Ollama · MCP · DB · 컨텍스트 상태
   GET  /api/docs · /api/redoc   API 문서 (둘 다 /api/openapi.json 을 읽는다)
@@ -113,7 +111,6 @@ from chatbot.log import add_time_to_uvicorn_logs
 from chatbot.mcp_hub import hub
 from chatbot.ollama import ensure_ollama_context, loaded_context
 from chatbot.public_pages import home_page, logo_url, router as public_router, static_version
-from chatbot.room import room
 from chatbot.schema import ChatRequest
 from chatbot.stream import with_heartbeat
 from chatbot.thermal import thermal
@@ -136,7 +133,7 @@ add_time_to_uvicorn_logs()
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """서버가 켜질 때 준비하고, 꺼질 때 모두 닫고 비운다.
 
-    켜질 때: ① DB 연결 ② Ollama 컨텍스트 확인 ③ MCP 서버 연결 ④ 방 센서 읽기 시작.
+    켜질 때: ① DB 연결 ② Ollama 컨텍스트 확인 ③ MCP 서버 연결.
 
     Args:
         _app: FastAPI 가 넘겨주는 앱 (쓰지 않는다).
@@ -149,11 +146,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await ensure_ollama_context()
     async with AsyncExitStack() as stack:
         await hub.connect(stack)
-        room.start()                                 # 접근 경보는 보는 사람이 없어도 기록한다
         yield                                        # ← 이 동안 서버가 요청을 받는다
         await jobs.shutdown(RELOAD_WAIT_SEC)         # 도구를 닫기 전에 답변 작업부터 정리
     await thermal.stop()
-    await room.stop()
     await voice.stop()
     hub.clear()
     await db.close()
@@ -223,7 +218,6 @@ async def ui_config(user: User = Depends(current_user)) -> dict:
             "switches": hub.screen_switches(),
             "voice": screen_options(user),              # 음성을 쓸 수 없으면 None (chatbot/voice.py)
             "local": remote.allowed(user),              # /file · /remote 를 쓸 수 있는지 (chatbot/remote.py)
-            "room_sec": CONFIG.room.screen_sec if CONFIG.room.show else None,   # 방 온도 · 습도 · 조도를 갱신하는 주기. 보여 주지 않으면 None
             "math_macros": math_macros()}            # 수식 오타 → 바른 명령 (chatbot/latex.py)
 
 
@@ -333,16 +327,6 @@ async def download_file(name: str, user: User = Depends(current_user)) -> FileRe
 @app.get("/api/thermal")
 async def thermal_status() -> JSONResponse:
     return JSONResponse(thermal.read(), headers={"Cache-Control": "no-store"})
-
-
-@app.get("/api/room")
-async def room_status() -> JSONResponse:
-    return JSONResponse(await room.read(), headers={"Cache-Control": "no-store"})
-
-
-@app.get("/api/room/alert")
-async def room_alert() -> JSONResponse:
-    return JSONResponse(room.read_alert(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/tools")

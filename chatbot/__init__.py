@@ -38,7 +38,6 @@
 로그인 · 사용자 구분     auth.py · google_login.py
 접속 기록               access_log.py
 컴퓨터 온도 표시         thermal.py (화면은 static/js/thermal.js)
-방 온도 · 접근 경보       room.py (화면은 static/js/room.js, 센서 정보는 .env 의 TUYA_…)
 소개 · 개인정보 · 약관   public_pages.py (글은 static/public/)
 화면의 외부 라이브러리    vendor.py (받아서 static/vendor/ 에 두는 도구), 보안 정책은 agent_main.py 의 CHAT_POLICY
 """

@@ -88,22 +88,6 @@
       }
     ]
   },
-  "room": {
-    "_설명": [
-      "방 센서 : 온도 · 습도 · 조도와 접근 경보 (chatbot/room.py). 센서의 주소와 키는 .env 의 TUYA_… 에 있다. 시간은 모두 초이고 1 이상의 정수",
-      "show       : 메뉴에 방온도 · 방습도 · 방조도를 보여 줄지 (true · false). false 여도 logs/room.csv 저장과 접근 경보는 이어진다",
-      "read_sec   : 온도 · 습도 · 조도를 새로 읽는 주기",
-      "screen_sec : 메뉴 화면의 값을 갱신하는 주기. read_sec 보다 짧게 해도 값은 read_sec 마다 바뀐다",
-      "log_sec    : logs/room.csv 에 한 줄 쓰는 주기",
-      "alert_log  : 접근 경보를 logs/alert.log 에 쓸지 (true · false). false 여도 화면의 경보는 뜬다",
-      "접근 감지는 이 값들과 상관없이 언제나 1초마다 확인한다"
-    ],
-    "show": false,
-    "read_sec": 10,
-    "screen_sec": 10,
-    "log_sec": 60,
-    "alert_log": true
-  },
   "local": {
     "_설명": [
       "'/file' (보기) · '/remote' (고른 모델로 고치기). Google 계정으로 로그인한 소유자만 쓴다 (chatbot/remote.py)",

@@ -318,14 +318,6 @@ class LocalConfig(_Strict):
     prompt: list[str] = []                        # 원격 제어 때의 시스템 프롬프트. {folder} = 작업 폴더
 
 
-class RoomConfig(_Strict):
-    show: bool = True                             # 메뉴에 방 온도 · 습도 · 조도를 보여 줄지 (저장과 접근 경보는 상관없다)
-    read_sec: int = Field(60, ge=1, le=86400)     # 방 온도 · 습도 · 조도를 새로 읽는 주기
-    screen_sec: int = Field(60, ge=1, le=86400)   # 메뉴 화면의 값을 갱신하는 주기
-    log_sec: int = Field(60, ge=1, le=86400)      # logs/room.csv 에 쓰는 주기
-    alert_log: bool = True                        # 접근 경보를 logs/alert.log 에 쓸지
-
-
 class AppConfig(_Strict):
     ollama: OllamaConfig
     external: ExternalConfig = ExternalConfig()
@@ -335,7 +327,6 @@ class AppConfig(_Strict):
     tools: ToolsConfig
     voice: VoiceConfig = VoiceConfig()
     local: LocalConfig = LocalConfig()
-    room: RoomConfig = RoomConfig()
     prompts: PromptsConfig
 
 
