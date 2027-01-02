@@ -150,7 +150,7 @@ header {
 #menu .history-more { display: block; width: 100%; padding: 10px; border-radius: 10px; font-size: 13px; text-align: center; color: var(--primary); }
 .note-line { padding: 10px 12px; font-size: 13px; color: var(--text-muted); }
 
-/* 대화이력의 추가 메뉴 (고정 · 공유 · 삭제). 자리는 js/history_menu.js 가 정한다 */
+/* 대화이력의 추가 메뉴 (고정 · 공유 · 공유 취소 · 삭제). 자리는 js/history_menu.js 가 정한다 */
 #historyMenu { position: fixed; width: 150px; padding: 6px; border: 1px solid var(--border); border-radius: 14px;
                background: #fff; box-shadow: 0 18px 40px -12px rgba(30, 40, 90, .35); }
 #historyMenu::backdrop { background: none; }

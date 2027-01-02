@@ -55,9 +55,10 @@ class HistoryRows(unittest.IsolatedAsyncioTestCase):
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
         base = Database()
         base.pool = AsyncMock()
-        base.pool.fetch.return_value = [{"id": "s", "title": "질문", "updated_at": now}]
-        self.assertEqual(await base.list_sessions("g-1", now + timedelta(1), 5),
-                         [{"id": "s", "title": "질문", "updated_at": now.isoformat()}])
+        base.pool.fetch.return_value = [{"id": "s", "title": "질문", "updated_at": now, "shared": True}]
+        row = {"id": "s", "title": "질문", "updated_at": now.isoformat(), "shared": True}      # 공유 링크의 token 은 목록에 싣지 않는다
+        self.assertEqual(await base.list_pinned("g-1"), [row])
+        self.assertEqual(await base.list_sessions("g-1", now + timedelta(1), 5), [row])
         sql, *args = base.pool.fetch.await_args.args
         self.assertIn("user_id = $1", sql)
         self.assertEqual(args[0], "g-1")

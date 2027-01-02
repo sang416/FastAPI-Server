@@ -233,10 +233,10 @@ class Database:
             text: 이 글이 들어 있는 대화만. 비우면 모두.
 
         Returns:
-            대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분이다.
+            대화들 (최근 → 오래된 순). title 은 첫 질문의 앞부분, shared 는 공유 중인지다.
         """
         rows = await self.pool.fetch(
-            f"""SELECT id, title, updated_at FROM chat_sessions
+            f"""SELECT id, title, updated_at, share_token IS NOT NULL AS shared FROM chat_sessions
                 WHERE user_id = $1 AND pinned_at IS NULL AND ($2::timestamptz IS NULL OR updated_at < $2)
                   AND {FOUND.format(pattern="$4")}
                 ORDER BY updated_at DESC LIMIT $3""", user_id, before, limit, like(text) if text else None)
@@ -248,14 +248,14 @@ class Database:
         먼저 고정한 것이 위 → 이어서 대화해도, 새로 고정해도 순서가 바뀌지 않는다.
         """
         rows = await self.pool.fetch(
-            f"""SELECT id, title, updated_at FROM chat_sessions
+            f"""SELECT id, title, updated_at, share_token IS NOT NULL AS shared FROM chat_sessions
                 WHERE user_id = $1 AND pinned_at IS NOT NULL AND {FOUND.format(pattern="$2")}
                 ORDER BY pinned_at, id""", user_id, like(text) if text else None)
         return [self._session(r) for r in rows]
 
     @staticmethod
     def _session(row: asyncpg.Record) -> dict:
-        return {"id": row["id"], "title": row["title"], "updated_at": row["updated_at"].isoformat()}
+        return {"id": row["id"], "title": row["title"], "updated_at": row["updated_at"].isoformat(), "shared": row["shared"]}
 
     async def load_session(self, user_id: str, session_id: str) -> list[dict] | None:
         """대화 하나의 질문 · 답변을 읽는다.

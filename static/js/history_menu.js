@@ -1,5 +1,5 @@
 /* =====================================================================
-   대화이력의 추가 메뉴 : 고정 · 공유 · 삭제, 그리고 제목 줄의 '전체 삭제'
+   대화이력의 추가 메뉴 : 고정 · 공유 · 공유 취소(공유 중인 대화만) · 삭제, 그리고 제목 줄의 '전체 삭제'
    ---------------------------------------------------------------------
    마우스   줄에 올리면 시간 오른쪽에 ⋯ 이 보이고, 누르면 열린다 (단추는 history.js 의 makeHistoryItem)
    손가락   줄을 길게 누르면(HOLD_MS) 열린다
@@ -15,6 +15,7 @@ function openHistoryMenu(row, x, y) {
   menuRow = row;
   row.classList.add("menu-open");
   historyMenu.querySelector("[data-do=pin] span").textContent = isPinned(row) ? "고정 해제" : "고정";
+  historyMenu.querySelector("[data-do=unshare]").hidden = !row.classList.contains("shared");
   historyMenu.showModal();
   const { width, height } = historyMenu.getBoundingClientRect();
   historyMenu.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + "px";
@@ -118,7 +119,10 @@ const historyActions = {
   },
 
   async share(row) {
-    const link = callHistory("POST", row, "/share").then(({ path }) => location.origin + path);
+    const link = callHistory("POST", row, "/share").then(({ path }) => {
+      markShared(row.dataset.id, true);          // history.js. 링크를 복사하지 못해도 공유는 된 것이다
+      return location.origin + path;
+    });
     try {
       if (await copyWhenReady(link)) {
         showToast("공유 링크를 복사했습니다. 링크를 아는 사람은 누구나 이 대화를 볼 수 있습니다.",
@@ -135,6 +139,7 @@ const historyActions = {
   async unshare(row) {
     try {
       await callHistory("DELETE", row, "/share");
+      markShared(row.dataset.id, false);
       showToast("공유를 취소했습니다. 링크가 더는 열리지 않습니다.");
     } catch (e) {
       showToast("공유를 취소하지 못했습니다: " + e.message);

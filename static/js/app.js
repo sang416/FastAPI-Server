@@ -34,7 +34,7 @@
      POST /api/upload     문서 파일 → { name: 서버 저장 이름, original, size }
      POST /api/voice/ready · listen · speak   음성 (chatbot/voice.py)
      GET  /api/thermal    { available, cpu_max, gpu_max, fan_rpm, power_w, mem_used_gb, mem_total_gb, uptime_days }  — 1초마다, 소유자만
-     GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at}], more }  — 대화이력 (최근 순)
+     GET  /api/history?before=시각   { pinned[], sessions[{id, title, updated_at, shared}], more }  — 대화이력 (최근 순)
      GET  /api/history/{id}         { messages[{role, content, images}] }       — 지난 대화 하나
      POST /api/history/search       { text, before } → 목록과 같은 모양    — 찾는 글이 들어 있는 대화만
      POST /api/history/clear        전체 삭제 (고정한 대화는 남는다)

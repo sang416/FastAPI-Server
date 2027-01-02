@@ -1,7 +1,7 @@
 /* =====================================================================
    대화이력 : 메뉴 자리에 지난 대화 목록을 보여 주고, 고른 대화를 연다
    ---------------------------------------------------------------------
-   GET /api/history?before=시각  { pinned, sessions: [{id, title, updated_at}], more, total }   title = 첫 질문의 앞부분
+   GET /api/history?before=시각  { pinned, sessions: [{id, title, updated_at, shared}], more, total }   title = 첫 질문의 앞부분, shared = 공유 중인지
                                  pinned = 고정한 대화 (모양은 sessions 와 같다. 첫 쪽에만 온다) → 목록 위에 늘 보인다
    POST /api/history/search      { text, before } → 위와 같은 모양 (total 없음). 제목이나 질문 · 답변에 text 가 들어 있는 대화만
    GET /api/history/{id}         { messages: [{role, content, images, downloads, picture, local}] }   images = 붙였던 이미지 수
@@ -101,6 +101,7 @@ function makeHistoryItem(session) {
   item.dataset.id = session.id;
   item.dataset.at = session.updated_at;
   item.title = session.title;
+  item.classList.toggle("shared", session.shared);              // 추가 메뉴에 '공유 취소'가 나온다
   const open = document.createElement("button");
   open.type = "button";
   open.className = "open";
@@ -127,6 +128,13 @@ function makeHistoryItem(session) {
 
 function isPinned(row) {
   return row.parentElement === historyPinned;
+}
+
+/** 대화를 공유했거나 취소했다. 그새 목록을 새로 받았을 수 있어 줄을 id 로 찾는다. */
+function markShared(id, shared) {
+  for (const item of historyView.querySelectorAll(".history-item")) {
+    if (item.dataset.id === id) item.classList.toggle("shared", shared);
+  }
 }
 
 /** 줄을 고정 칸의 맨 아래로, 또는 고정을 풀어 목록의 제 날짜 자리로 옮긴다. */
