@@ -119,7 +119,7 @@ header {
 #thermalValues span { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-sub); }
 #thermalValues b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
 #thermalValues i { font-style: normal; }
-#room { padding: 6px 12px 11px; font-size: 13px; color: var(--text-sub); line-height: 1.7; white-space: nowrap; }      /* 서버정보 아래 : 방 온도 · 습도 */
+#room { padding: 6px 12px 11px; font-size: 13px; color: var(--text-sub); line-height: 1.7; white-space: nowrap; }      /* 서버정보 아래 : 방 온도 · 습도 · 배터리 잔량 */
 #room b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
 #room i { font-style: normal; }
 

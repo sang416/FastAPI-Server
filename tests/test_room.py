@@ -9,11 +9,11 @@ from unittest.mock import patch
 
 from chatbot import room as module
 from chatbot.room import Room
-from chatbot.room_worker import parse
+from chatbot.room_worker import parse, parse_battery
 from config import RoomConfig
 
 MAC = bytes.fromhex("AABBCCDDEEFF")
-SAY = "import json, sys, time; print(json.dumps({'temp': 22.3, 'humidity': 32, 'mac': sys.argv[1]}), flush=True); "
+SAY = "import json, sys, time; print(json.dumps({'temp': 22.3, 'humidity': 32, 'battery': 100, 'mac': sys.argv[1]}), flush=True); "
 
 
 class Parse(unittest.TestCase):
@@ -22,6 +22,10 @@ class Parse(unittest.TestCase):
                              ("4103050382", {"temp": -3.5, "humidity": 2}),         # 영하. 습도의 맨 윗자리는 화씨 표시
                              ("4103008000", None)):                                 # 잰 값이 없다
             self.assertEqual(parse(MAC + bytes.fromhex(tail), MAC), values)
+
+    def test_battery(self):
+        for data, level in (("69006406961f", 100), ("690094", 20), ("6900", None), ("", None)):     # 첫 번째는 실제 센서가 보낸 것
+            self.assertEqual(parse_battery(bytes.fromhex(data)), level)
 
     def test_other_broadcasts(self):
         for data in (b"", MAC, MAC + b"\x41\x03", bytes(6) + bytes.fromhex("4103039620")):
@@ -44,7 +48,7 @@ class RoomTest(unittest.IsolatedAsyncioTestCase):
         room = Room()
         self.addAsyncCleanup(room.stop)
         with patch.object(module, "COMMAND", [sys.executable, "-c", code]):
-            self.assertEqual(room.read(), {"available": True, "temp": None, "humidity": None})      # 첫 방송 전
+            self.assertEqual(room.read(), {"available": True, "temp": None, "humidity": None, "battery": None})      # 첫 방송 전
             async with asyncio.timeout(10):
                 while not until(room):
                     await asyncio.sleep(0.02)
@@ -52,8 +56,9 @@ class RoomTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_last_value_and_stop(self):
         room = await self.run_with(SAY + "time.sleep(60)", lambda r: r.values["temp"])
-        self.assertEqual(room.read(), {"available": True, "temp": 22.3, "humidity": 32, "mac": "aabbccddeeff"})
+        self.assertEqual(room.read(), {"available": True, "temp": 22.3, "humidity": 32, "battery": 100, "mac": "aabbccddeeff"})
         room.heard_at -= module.STALE_SEC + 1
+        self.assertIsNone(room.read()["battery"])
         self.assertIsNone(room.read()["temp"])                        # 오래된 값은 보여 주지 않는다
         await room.stop()
         self.assertIsNone(room.task)

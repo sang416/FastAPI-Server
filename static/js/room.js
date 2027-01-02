@@ -1,17 +1,18 @@
 /* =====================================================================
-   방 온도 · 습도 : 메뉴의 "서버정보" 아래 한 줄
+   방 온도 · 습도와 온습도계의 배터리 잔량 : 메뉴의 "서버정보" 아래 두 줄
    ---------------------------------------------------------------------
    소유자에게만 보인다 (app.js 의 init 이 watchRoom 을 부른다. 서버도 다른 사용자의 요청은 403 으로 막는다).
    메뉴가 열려 이 칸이 실제로 보이는 동안에만 CFG.room_sec 초(config.json 의 room.screen_sec)마다
    GET /api/room 을 불러 값을 바꾼다. 값을 받지 못했을 때는 늦어도 10초 뒤에 다시 묻는다.
-   응답 { available, temp, humidity }  — 읽지 못한 값은 null → "--"
+   응답 { available, temp, humidity, battery }  — 읽지 못한 값은 null → "--"
    ===================================================================== */
 const ROOM_RETRY_MS = 10000;
 const roomBox = document.getElementById("room");
 
-function showRoom({ temp, humidity }) {
+function showRoom({ temp, humidity, battery }) {
   document.getElementById("roomTemp").textContent = temp == null ? "--.-" : temp.toFixed(1);
   document.getElementById("roomHumidity").textContent = humidity == null ? "--" : humidity.toFixed(0);
+  document.getElementById("roomBattery").textContent = battery == null ? "--" : battery.toFixed(0);
 }
 
 async function watchRoom() {

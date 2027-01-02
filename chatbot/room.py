@@ -1,4 +1,4 @@
-"""방의 온도 · 습도 (SwitchBot 온습도계).
+"""방의 온도 · 습도와 온습도계의 배터리 잔량 (SwitchBot 온습도계).
 
 온습도계가 블루투스로 내보내는 방송을 이 컴퓨터가 직접 듣는다 (room_worker.py). 허브 · 클라우드 · 인터넷을 거치지 않는다.
 
@@ -8,7 +8,7 @@
 - 센서 번호는 .env 의 SWITCHBOT_DEVICE_ID. 없으면 화면이 이 줄을 숨긴다.
 - STALE_SEC 동안 방송이 없으면 값을 주지 않는다 → 화면에는 "--".
 - room.log_sec 마다(60 이면 매분 0초) logs/room.csv 에 한 줄씩 남긴다. 화면을 보지 않아도 남기고, 그때 값이 없으면 빈칸으로 둔다.
-  조도 칸은 예전 센서 때의 기록과 모양을 맞추려고 비워 둔다.
+  조도 칸은 예전 센서 때의 기록과 모양을 맞추려고 비워 둔다. 배터리 잔량은 화면에만 보여 준다.
 """
 
 import asyncio
@@ -25,7 +25,7 @@ STALE_SEC = 300       # 이만큼 방송이 없으면 값을 버리고 듣기를
 RETRY_SEC = 60        # 듣지 못했을 때 다시 켜기까지 쉬는 시간
 LOG_FILE = BASE_DIR / "logs" / "room.csv"
 LOG_HEADER = "\ufeff날짜,시각,방온도(°C),방습도(%),방조도(Lux)\n"      # 맨 앞의 글자(BOM)가 있어야 Excel 에서 한글이 깨지지 않는다
-NOTHING = {"temp": None, "humidity": None}
+NOTHING = {"temp": None, "humidity": None, "battery": None}
 
 
 def device_id() -> str:
@@ -55,7 +55,7 @@ class Room:
         return self.task is not None
 
     def read(self) -> dict:
-        """지금 온도와 습도를 돌려준다."""
+        """지금 온도와 습도, 배터리 잔량을 돌려준다."""
         return {"available": self.start(), **self.recent()}
 
     def recent(self) -> dict:
