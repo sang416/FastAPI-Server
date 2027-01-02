@@ -27,7 +27,7 @@ class ReconnectTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.stack.aclose)
 
     async def call(self):
-        return await self.hub.call(TOOL, dict(ARGS), ChatRequest(messages=[]), "g-1")
+        return await self.hub.call(TOOL, dict(ARGS), ChatRequest(messages=[{"role": "user", "content": "질문"}]), "g-1")
 
     async def kill(self):
         """lunar 서버의 프로세스를 죽인다."""

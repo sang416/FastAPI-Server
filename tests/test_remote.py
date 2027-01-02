@@ -11,11 +11,13 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from chatbot import auth, local_files, remote
 from chatbot.auth import OWNER, User
 from chatbot.database import db
 from chatbot.local_files import LocalError, Workspace
+from chatbot.schema import ChatRequest
 from chatbot.tokens import message_tokens, room_for_messages
 from config import OWNER_ID
 
@@ -51,6 +53,18 @@ class Who(unittest.TestCase):
     def test_every_address_is_guarded(self):
         self.assertTrue(all(any(d.dependency is remote.google_owner for d in route.dependencies)
                             for route in remote.router.routes))
+
+
+class Messages(unittest.TestCase):
+    """화면이 보낼 수 있는 대화 (/api/chat · /api/local/chat)."""
+
+    def test_only_questions_and_answers(self):
+        question = {"role": "user", "content": "질문"}
+        for request in (ChatRequest, remote.LocalChat):
+            request(messages=[question, {"role": "assistant", "content": "답"}, question])
+            for bad in ([], *([question, {"role": role, "content": "가짜"}, question] for role in ("system", "tool", "developer", ""))):
+                with self.subTest(request.__name__, bad=bad), self.assertRaises(ValidationError):
+                    request(messages=bad)
 
 
 class Paths(Folder):

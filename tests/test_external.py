@@ -103,7 +103,7 @@ class WhoCanUse(ExternalCase):
     async def test_guest_request_is_refused(self):
         for model in (TERRA, SONNET):
             with patch.object(agent_main.jobs, "start") as start, self.assertRaises(HTTPException) as e:
-                await agent_main.chat(ChatRequest(messages=[], model=model), GUEST)
+                await agent_main.chat(ChatRequest(messages=[{"role": "user", "content": "질문"}], model=model), GUEST)
             self.assertEqual(e.exception.status_code, 400)
             start.assert_not_called()
 

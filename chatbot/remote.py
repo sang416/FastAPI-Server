@@ -61,7 +61,7 @@ class Note(BaseModel):
 
 
 class LocalChat(BaseModel):
-    messages: list[Message]
+    messages: list[Message] = Field(min_length=1)
     model: str = Field(CONFIG.ollama.model, max_length=200)
     think: bool = False
     folder: str = Field("", max_length=2000)           # 작업 폴더 (local.root 기준)
