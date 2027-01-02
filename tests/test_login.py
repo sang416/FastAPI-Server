@@ -136,7 +136,8 @@ class Google(LoginTest):
         guest, owner, nobody = self.new_client(), self.new_client(), self.new_client()
         self.google_login(guest)
         self.google_login(owner, sub="3", email="me@x.com")
-        with patch.object(agent_main.thermal, "read", lambda: {"available": False}):
+        with (patch.object(agent_main.thermal, "read", lambda: {"available": False}),
+              patch("chatbot.room.read_env", lambda _: "")):
             for path in auth.OWNER_PATHS:
                 with self.subTest(path):
                     self.assertEqual(nobody.get(path).status_code, 401)

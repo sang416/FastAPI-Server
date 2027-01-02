@@ -32,3 +32,6 @@ asyncpg
 
 # 인포그래픽의 함수 그래프 (infographic 서버) : x² + y² = 1 같은 식의 곡선 찾기. numpy 도 함께 설치된다
 contourpy
+
+# 방 온도 · 습도 (chatbot/room_worker.py) : SwitchBot 온습도계의 블루투스 방송 듣기
+bleak>=3.1,<4

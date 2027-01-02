@@ -88,6 +88,17 @@
       }
     ]
   },
+  "room": {
+    "_설명": [
+      "방 온도 · 습도 (chatbot/room.py). 센서 번호는 .env 의 SWITCHBOT_DEVICE_ID. 시간은 모두 초이고 1 이상의 정수",
+      "read_sec   : 센서의 값을 새로 받아들이는 간격. 센서가 6~20초에 한 번 값을 내보내므로(실측) 더 짧게 해도 그보다 자주 바뀌지 않는다",
+      "screen_sec : 메뉴 화면의 값을 갱신하는 간격. read_sec 보다 짧게 해도 값은 read_sec 마다 바뀐다",
+      "log_sec    : logs/room.csv 에 한 줄 쓰는 간격"
+    ],
+    "read_sec": 10,
+    "screen_sec": 10,
+    "log_sec": 60
+  },
   "local": {
     "_설명": [
       "'/file' (보기) · '/remote' (고른 모델로 고치기). Google 계정으로 로그인한 소유자만 쓴다 (chatbot/remote.py)",

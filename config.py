@@ -318,6 +318,12 @@ class LocalConfig(_Strict):
     prompt: list[str] = []                        # 원격 제어 때의 시스템 프롬프트. {folder} = 작업 폴더
 
 
+class RoomConfig(_Strict):
+    read_sec: int = Field(10, ge=1, le=86400)     # 센서의 온도 · 습도를 새로 받아들이는 간격
+    screen_sec: int = Field(10, ge=1, le=86400)   # 메뉴 화면의 값을 갱신하는 간격
+    log_sec: int = Field(60, ge=1, le=86400)      # logs/room.csv 에 쓰는 간격
+
+
 class AppConfig(_Strict):
     ollama: OllamaConfig
     external: ExternalConfig = ExternalConfig()
@@ -327,6 +333,7 @@ class AppConfig(_Strict):
     tools: ToolsConfig
     voice: VoiceConfig = VoiceConfig()
     local: LocalConfig = LocalConfig()
+    room: RoomConfig = RoomConfig()
     prompts: PromptsConfig
 
 

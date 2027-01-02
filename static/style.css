@@ -119,6 +119,9 @@ header {
 #thermalValues span { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-sub); }
 #thermalValues b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
 #thermalValues i { font-style: normal; }
+#room { padding: 6px 12px 11px; font-size: 13px; color: var(--text-sub); line-height: 1.7; white-space: nowrap; }      /* 서버정보 아래 : 방 온도 · 습도 */
+#room b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
+#room i { font-style: normal; }
 
 /* 대화이력 : 메뉴 내용 자리에 */
 #historyTop { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 0; padding: 10px 10px 0; background: var(--bg); }   /* 목록을 내려도 남는다 */
